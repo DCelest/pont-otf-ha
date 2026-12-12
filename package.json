@@ -14,7 +14,8 @@
     "faux-plan:generer": "node scripts/generer-faux-plan.ts",
     "otf:verifier": "node src/otf/verifier.ts",
     "zones:brouillon": "node src/zones/brouillon-cli.ts",
-    "zones:valider": "node src/zones/valider-cli.ts"
+    "zones:valider": "node src/zones/valider-cli.ts",
+    "cultures:generer": "node scripts/generer-cultures-reference.ts"
   },
   "dependencies": {
     "mqtt": "^5.17.0",
