@@ -1,0 +1,29 @@
+{
+  "hydra:member": [
+    {
+      "id": 1,
+      "name": "Tomate"
+    },
+    {
+      "id": 2,
+      "name": "Salade"
+    },
+    {
+      "id": 3,
+      "name": "Carotte"
+    },
+    {
+      "id": 4,
+      "name": "Poireau"
+    },
+    {
+      "id": 5,
+      "name": "Courge"
+    },
+    {
+      "id": 6,
+      "name": "Plante-sans-Kc (fictive)"
+    }
+  ],
+  "count": 6
+}

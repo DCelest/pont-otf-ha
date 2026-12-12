@@ -1,0 +1,299 @@
+{
+  "hydra:member": [
+    {
+      "id": 1,
+      "series": 1,
+      "bed": 1,
+      "length": 30
+    },
+    {
+      "id": 2,
+      "series": 1,
+      "bed": 2,
+      "length": 30
+    },
+    {
+      "id": 3,
+      "series": 1,
+      "bed": 3,
+      "length": 30
+    },
+    {
+      "id": 4,
+      "series": 1,
+      "bed": 4,
+      "length": 30
+    },
+    {
+      "id": 5,
+      "series": 1,
+      "bed": 5,
+      "length": 30
+    },
+    {
+      "id": 6,
+      "series": 1,
+      "bed": 6,
+      "length": 30
+    },
+    {
+      "id": 7,
+      "series": 1,
+      "bed": 7,
+      "length": 30
+    },
+    {
+      "id": 8,
+      "series": 1,
+      "bed": 8,
+      "length": 30
+    },
+    {
+      "id": 9,
+      "series": 2,
+      "bed": 17,
+      "length": 30
+    },
+    {
+      "id": 10,
+      "series": 2,
+      "bed": 18,
+      "length": 30
+    },
+    {
+      "id": 11,
+      "series": 2,
+      "bed": 19,
+      "length": 30
+    },
+    {
+      "id": 12,
+      "series": 2,
+      "bed": 20,
+      "length": 30
+    },
+    {
+      "id": 13,
+      "series": 2,
+      "bed": 21,
+      "length": 30
+    },
+    {
+      "id": 14,
+      "series": 2,
+      "bed": 22,
+      "length": 30
+    },
+    {
+      "id": 15,
+      "series": 2,
+      "bed": 23,
+      "length": 30
+    },
+    {
+      "id": 16,
+      "series": 2,
+      "bed": 24,
+      "length": 30
+    },
+    {
+      "id": 17,
+      "series": 3,
+      "bed": 33,
+      "length": 30
+    },
+    {
+      "id": 18,
+      "series": 3,
+      "bed": 34,
+      "length": 30
+    },
+    {
+      "id": 19,
+      "series": 3,
+      "bed": 35,
+      "length": 30
+    },
+    {
+      "id": 20,
+      "series": 3,
+      "bed": 36,
+      "length": 30
+    },
+    {
+      "id": 21,
+      "series": 4,
+      "bed": 35,
+      "length": 30
+    },
+    {
+      "id": 22,
+      "series": 4,
+      "bed": 36,
+      "length": 30
+    },
+    {
+      "id": 23,
+      "series": 5,
+      "bed": 129,
+      "length": 30
+    },
+    {
+      "id": 24,
+      "series": 5,
+      "bed": 130,
+      "length": 30
+    },
+    {
+      "id": 25,
+      "series": 5,
+      "bed": 131,
+      "length": 30
+    },
+    {
+      "id": 26,
+      "series": 5,
+      "bed": 132,
+      "length": 30
+    },
+    {
+      "id": 27,
+      "series": 5,
+      "bed": 133,
+      "length": 30
+    },
+    {
+      "id": 28,
+      "series": 5,
+      "bed": 134,
+      "length": 30
+    },
+    {
+      "id": 29,
+      "series": 6,
+      "bed": 145,
+      "length": 30
+    },
+    {
+      "id": 30,
+      "series": 6,
+      "bed": 146,
+      "length": 30
+    },
+    {
+      "id": 31,
+      "series": 6,
+      "bed": 147,
+      "length": 30
+    },
+    {
+      "id": 32,
+      "series": 6,
+      "bed": 148,
+      "length": 30
+    },
+    {
+      "id": 33,
+      "series": 6,
+      "bed": 149,
+      "length": 30
+    },
+    {
+      "id": 34,
+      "series": 6,
+      "bed": 150,
+      "length": 30
+    },
+    {
+      "id": 35,
+      "series": 6,
+      "bed": 151,
+      "length": 30
+    },
+    {
+      "id": 36,
+      "series": 6,
+      "bed": 152,
+      "length": 30
+    },
+    {
+      "id": 37,
+      "series": 7,
+      "bed": 193,
+      "length": 30
+    },
+    {
+      "id": 38,
+      "series": 7,
+      "bed": 194,
+      "length": 30
+    },
+    {
+      "id": 39,
+      "series": 7,
+      "bed": 195,
+      "length": 30
+    },
+    {
+      "id": 40,
+      "series": 7,
+      "bed": 196,
+      "length": 30
+    },
+    {
+      "id": 41,
+      "series": 7,
+      "bed": 197,
+      "length": 30
+    },
+    {
+      "id": 42,
+      "series": 7,
+      "bed": 198,
+      "length": 30
+    },
+    {
+      "id": 43,
+      "series": 7,
+      "bed": 199,
+      "length": 30
+    },
+    {
+      "id": 44,
+      "series": 7,
+      "bed": 200,
+      "length": 30
+    },
+    {
+      "id": 45,
+      "series": 7,
+      "bed": 201,
+      "length": 30
+    },
+    {
+      "id": 46,
+      "series": 7,
+      "bed": 202,
+      "length": 30
+    },
+    {
+      "id": 47,
+      "series": 8,
+      "bed": 209,
+      "length": 30
+    },
+    {
+      "id": 48,
+      "series": 8,
+      "bed": 210,
+      "length": 30
+    },
+    {
+      "id": 49,
+      "series": 8,
+      "bed": 211,
+      "length": 30
+    }
+  ],
+  "count": 49
+}

@@ -1,0 +1,261 @@
+{
+  "hydra:member": [
+    {
+      "id": 1,
+      "name": "Tomate précoce",
+      "season": 2027,
+      "use": "bed",
+      "cycle": "annual",
+      "cultivations": [
+        {
+          "id": 1,
+          "plant": 1,
+          "harvestWeeks": [
+            "2027-W24",
+            "2027-W25",
+            "2027-W26",
+            "2027-W27",
+            "2027-W28",
+            "2027-W29",
+            "2027-W30",
+            "2027-W31",
+            "2027-W32",
+            "2027-W33",
+            "2027-W34",
+            "2027-W35",
+            "2027-W36"
+          ],
+          "harvestWeeksExpected": [
+            "2027-W24",
+            "2027-W25",
+            "2027-W26",
+            "2027-W27",
+            "2027-W28",
+            "2027-W29",
+            "2027-W30",
+            "2027-W31",
+            "2027-W32",
+            "2027-W33",
+            "2027-W34",
+            "2027-W35",
+            "2027-W36"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Tomate tardive",
+      "season": 2027,
+      "use": "bed",
+      "cycle": "annual",
+      "cultivations": [
+        {
+          "id": 2,
+          "plant": 1,
+          "harvestWeeks": [
+            "2027-W28",
+            "2027-W29",
+            "2027-W30",
+            "2027-W31",
+            "2027-W32",
+            "2027-W33",
+            "2027-W34",
+            "2027-W35",
+            "2027-W36",
+            "2027-W37",
+            "2027-W38",
+            "2027-W39",
+            "2027-W40"
+          ],
+          "harvestWeeksExpected": [
+            "2027-W28",
+            "2027-W29",
+            "2027-W30",
+            "2027-W31",
+            "2027-W32",
+            "2027-W33",
+            "2027-W34",
+            "2027-W35",
+            "2027-W36",
+            "2027-W37",
+            "2027-W38",
+            "2027-W39",
+            "2027-W40"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Salade de printemps",
+      "season": 2027,
+      "use": "bed",
+      "cycle": "annual",
+      "cultivations": [
+        {
+          "id": 3,
+          "plant": 2,
+          "harvestWeeks": [
+            "2027-W16",
+            "2027-W17",
+            "2027-W18",
+            "2027-W19"
+          ],
+          "harvestWeeksExpected": [
+            "2027-W16",
+            "2027-W17",
+            "2027-W18",
+            "2027-W19"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Salade d'été",
+      "season": 2027,
+      "use": "bed",
+      "cycle": "annual",
+      "cultivations": [
+        {
+          "id": 4,
+          "plant": 2,
+          "harvestWeeks": [
+            "2027-W26",
+            "2027-W27",
+            "2027-W28",
+            "2027-W29",
+            "2027-W30"
+          ],
+          "harvestWeeksExpected": [
+            "2027-W26",
+            "2027-W27",
+            "2027-W28",
+            "2027-W29",
+            "2027-W30"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Carotte de saison",
+      "season": 2027,
+      "use": "bed",
+      "cycle": "annual",
+      "cultivations": [
+        {
+          "id": 5,
+          "plant": 3,
+          "harvestWeeks": [
+            "2027-W27",
+            "2027-W28",
+            "2027-W29",
+            "2027-W30",
+            "2027-W31",
+            "2027-W32",
+            "2027-W33"
+          ],
+          "harvestWeeksExpected": [
+            "2027-W27",
+            "2027-W28",
+            "2027-W29",
+            "2027-W30",
+            "2027-W31",
+            "2027-W32",
+            "2027-W33"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Poireau d'automne",
+      "season": 2027,
+      "use": "bed",
+      "cycle": "annual",
+      "cultivations": [
+        {
+          "id": 6,
+          "plant": 4,
+          "harvestWeeks": [
+            "2027-W40",
+            "2027-W41",
+            "2027-W42",
+            "2027-W43",
+            "2027-W44",
+            "2027-W45",
+            "2027-W46",
+            "2027-W47",
+            "2027-W48"
+          ],
+          "harvestWeeksExpected": [
+            "2027-W40",
+            "2027-W41",
+            "2027-W42",
+            "2027-W43",
+            "2027-W44",
+            "2027-W45",
+            "2027-W46",
+            "2027-W47",
+            "2027-W48"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Courge de garde",
+      "season": 2027,
+      "use": "bed",
+      "cycle": "annual",
+      "cultivations": [
+        {
+          "id": 7,
+          "plant": 5,
+          "harvestWeeks": [
+            "2027-W36",
+            "2027-W37",
+            "2027-W38",
+            "2027-W39",
+            "2027-W40",
+            "2027-W41"
+          ],
+          "harvestWeeksExpected": [
+            "2027-W36",
+            "2027-W37",
+            "2027-W38",
+            "2027-W39",
+            "2027-W40",
+            "2027-W41"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Culture d'essai sans Kc",
+      "season": 2027,
+      "use": "bed",
+      "cycle": "annual",
+      "cultivations": [
+        {
+          "id": 8,
+          "plant": 6,
+          "harvestWeeks": [
+            "2027-W30",
+            "2027-W31",
+            "2027-W32"
+          ],
+          "harvestWeeksExpected": [
+            "2027-W30",
+            "2027-W31",
+            "2027-W32"
+          ]
+        }
+      ]
+    }
+  ],
+  "count": 8
+}

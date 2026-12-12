@@ -1,0 +1,50 @@
+# PLAN : pont-otf-ha
+
+Une étape = une session Claude Code. Estimations en sessions. « Relecture » = lancer le sous-agent relecteur avant le commit final.
+
+Les étapes 1 à 5 ne touchent pas à l'arrosage et peuvent avancer pendant que le maraîcher est loin de la ferme. Les étapes 6 et 7 attendent que le plan du dimanche (phase 2, dans HA) soit en service.
+
+## Étape 0 : mise en place (½ session)
+Voir le guide de démarrage (fichier privé). `git init`, `scripts/sources.ps1`, lecture de la bibliothèque d'expérience, squelette Node/TS, `vitest`, relecteur créé, premier commit.
+Fini quand : `npm test` passe (un test vide), `vendor/` contient les trois dépôts aux bons commits.
+
+## Étape 1 : faux plan OTF (1 session)
+- Écrire `exemples/otf-faux/` : réponses JSON **inventées** pour chaque route de SPEC § 3, au format réel (s'inspirer de `vendor/module-otf/lib/adapters/mock-*.ts` et des tests). Ferme fictive : 2 serres de 4 jardins, 3 îlots de jardins de plein champ, 16 planches par jardin, quelques séries (tomate, salade, carotte, poireau, courge), une planche vide, une espèce sans Kc.
+- Fini quand : un test charge le faux plan et compte jardins, planches, séries.
+
+## Étape 2 : lecture OTF (1 session, relecture)
+- Client en lecture seule (SPEC § 3) : liste blanche, pagination, 250 ms, 429, 401, lecture atomique, cache `donnees/`.
+- `SOURCE_OTF=faux` lit les fichiers, `vrai` l'API.
+- Commande `npm run otf:verifier` : affiche le nombre de jardins, planches et séries et les noms des jardins, sans rien publier. **C'est le maraîcher qui la lance avec la vraie clé.**
+- Fini quand : tests sur le faux plan (dont 401, 429, page manquante) verts ; le maraîcher a lancé la vérification réelle et collé le résumé.
+
+## Étape 3 : correspondance planches → vannes (1 session)
+- Lire `config/zones.yaml`, valider (vanne inconnue, jardin OTF introuvable, planche orpheline, système inconnu).
+- `npm run zones:brouillon` : génère un brouillon de `zones.yaml` à partir des noms de jardins OTF et de la liste des vannes (fichier privé de la ferme), à faire relire par le maraîcher.
+- Fini quand : Le maraîcher a relu et corrigé `zones.yaml` ; validation sans erreur.
+
+## Étape 4 : Kc du jour (1 à 2 sessions, relecture)
+- Reprendre dans `src/repris/` les tables de Kc et la logique de stade du module OTF (origine citée en tête de fichier).
+- Kc par planche, puis par vanne (SPEC § 5), paillage, serre, vergers.
+- Tests chiffrés : une série à chaque stade, planche vide, deux cultures sur une planche, espèce inconnue, changement de stade.
+- Fini quand : `npm run kc -- 2027-06-15` affiche le Kc de chaque vanne sur le faux plan, valeurs vérifiées à la main pour 3 cas.
+
+## Étape 5 : publication dans HA (1 session)
+- MQTT discovery (SPEC § 7, entités de l'étape 5 seulement), `expire_after` 36 h, sujets `pont-otf-dev/` en dev.
+- Boucle quotidienne 02 h 30 + au démarrage ; état `ok` / `perime` / `erreur`.
+- Fini quand : en dev, les capteurs apparaissent dans HA (le maraîcher vérifie l'appareil « Pont OTF » et envoie une capture). **Premier résultat utile.**
+
+## Étape 6 : moteur hydrique (2 sessions, relecture) — après la phase 2
+- Session a, sans code : `docs/PROPOSITION-6.md` (entrées du moteur par vanne, sol, arrosages lus dans l'historique HA, risques). Le maraîcher valide.
+- Session b : branchement de `suivre()`, capteurs manque et remplissage, tests sur les cas partagés `vendor/moteur/cas/`.
+
+## Étape 7 : besoin de la semaine (1 session, relecture)
+- Besoin des 7 jours à venir (prévision Open-Meteo / Smart Irrigation), converti en durée selon l'intensité du système de la vanne.
+- Fini quand : capteurs besoin et durée proposée en dev ; le maraîcher compare avec le plan du dimanche.
+
+## Étape 8 : mise en service sur le NAS (1 session)
+- Avant de coder : relire la fiche « hébergement Docker sur le NAS » de `Y:\bibliotheque-projets`. Essai du conteneur d'abord dans Docker Desktop sur le PC.
+- `Dockerfile`, `compose.yaml` (nom de pile distinct : `pont-otf-ha`), redémarrage automatique, journaux tournants, volume `donnees/` sauvegardé.
+- Fichiers de mise en service copiés dans `D:\pont-otf-ha` (= `/volume1/Docker/pont-otf-ha` sur le NAS, un dossier par projet comme les autres) ; `.env` créé à la main par le maraîcher, jamais écrasé.
+- Guide pas à pas pour le maraîcher dans `docs/MISE-EN-SERVICE.md` (Container Manager du NAS Synology), sujets MQTT `pont-otf/`.
+- Fini quand : le pont tourne sur le NAS depuis 3 nuits sans erreur.

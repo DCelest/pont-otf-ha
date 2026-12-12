@@ -1,0 +1,158 @@
+{
+  "hydra:member": [
+    {
+      "id": 1,
+      "action": 2,
+      "series": 1,
+      "cultivation": 1,
+      "plannedWeek": "2027-W14",
+      "doneWeek": "2027-W14",
+      "status": "done"
+    },
+    {
+      "id": 2,
+      "action": 3,
+      "series": 1,
+      "cultivation": 1,
+      "plannedWeek": "2027-W24",
+      "doneWeek": null,
+      "status": "todo"
+    },
+    {
+      "id": 3,
+      "action": 2,
+      "series": 2,
+      "cultivation": 2,
+      "plannedWeek": "2027-W18",
+      "doneWeek": "2027-W18",
+      "status": "done"
+    },
+    {
+      "id": 4,
+      "action": 3,
+      "series": 2,
+      "cultivation": 2,
+      "plannedWeek": "2027-W28",
+      "doneWeek": null,
+      "status": "todo"
+    },
+    {
+      "id": 5,
+      "action": 2,
+      "series": 3,
+      "cultivation": 3,
+      "plannedWeek": "2027-W10",
+      "doneWeek": "2027-W10",
+      "status": "done"
+    },
+    {
+      "id": 6,
+      "action": 3,
+      "series": 3,
+      "cultivation": 3,
+      "plannedWeek": "2027-W16",
+      "doneWeek": null,
+      "status": "todo"
+    },
+    {
+      "id": 7,
+      "action": 2,
+      "series": 4,
+      "cultivation": 4,
+      "plannedWeek": "2027-W22",
+      "doneWeek": null,
+      "status": "todo"
+    },
+    {
+      "id": 8,
+      "action": 3,
+      "series": 4,
+      "cultivation": 4,
+      "plannedWeek": "2027-W26",
+      "doneWeek": null,
+      "status": "todo"
+    },
+    {
+      "id": 9,
+      "action": 1,
+      "series": 5,
+      "cultivation": 5,
+      "plannedWeek": "2027-W16",
+      "doneWeek": "2027-W16",
+      "status": "done"
+    },
+    {
+      "id": 10,
+      "action": 3,
+      "series": 5,
+      "cultivation": 5,
+      "plannedWeek": "2027-W27",
+      "doneWeek": null,
+      "status": "todo"
+    },
+    {
+      "id": 11,
+      "action": 2,
+      "series": 6,
+      "cultivation": 6,
+      "plannedWeek": "2027-W20",
+      "doneWeek": "2027-W20",
+      "status": "done"
+    },
+    {
+      "id": 12,
+      "action": 3,
+      "series": 6,
+      "cultivation": 6,
+      "plannedWeek": "2027-W40",
+      "doneWeek": null,
+      "status": "todo"
+    },
+    {
+      "id": 13,
+      "action": 1,
+      "series": 7,
+      "cultivation": 7,
+      "plannedWeek": "2027-W21",
+      "doneWeek": null,
+      "status": "todo"
+    },
+    {
+      "id": 14,
+      "action": 3,
+      "series": 7,
+      "cultivation": 7,
+      "plannedWeek": "2027-W36",
+      "doneWeek": null,
+      "status": "todo"
+    },
+    {
+      "id": 15,
+      "action": 1,
+      "series": 8,
+      "cultivation": 8,
+      "plannedWeek": "2027-W19",
+      "doneWeek": "2027-W19",
+      "status": "done"
+    },
+    {
+      "id": 16,
+      "action": 3,
+      "series": 8,
+      "cultivation": 8,
+      "plannedWeek": "2027-W30",
+      "doneWeek": null,
+      "status": "todo"
+    },
+    {
+      "id": 17,
+      "action": 4,
+      "series": null,
+      "cultivation": null,
+      "plannedWeek": "2027-W12",
+      "doneWeek": "2027-W12",
+      "status": "done"
+    }
+  ],
+  "count": 17
+}

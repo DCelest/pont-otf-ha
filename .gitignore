@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+config/zones.yaml
+vendor/
+journaux/
+*.log
+donnees/
+prive/

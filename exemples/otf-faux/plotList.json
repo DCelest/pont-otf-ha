@@ -1,0 +1,205 @@
+{
+  "hydra:member": [
+    {
+      "id": 1,
+      "zone": 1,
+      "name": "Érable 1",
+      "mode": "greenhouse",
+      "length": 30,
+      "width": 9,
+      "area": 270,
+      "zoneFill": false
+    },
+    {
+      "id": 2,
+      "zone": 1,
+      "name": "Érable 2",
+      "mode": "greenhouse",
+      "length": 30,
+      "width": 9,
+      "area": 270,
+      "zoneFill": false
+    },
+    {
+      "id": 3,
+      "zone": 1,
+      "name": "Érable 3",
+      "mode": "greenhouse",
+      "length": 30,
+      "width": 9,
+      "area": 270,
+      "zoneFill": false
+    },
+    {
+      "id": 4,
+      "zone": 1,
+      "name": "Érable 4",
+      "mode": "greenhouse",
+      "length": 30,
+      "width": 9,
+      "area": 270,
+      "zoneFill": false
+    },
+    {
+      "id": 5,
+      "zone": 2,
+      "name": "Frêne 1",
+      "mode": "greenhouse",
+      "length": 30,
+      "width": 9,
+      "area": 270,
+      "zoneFill": false
+    },
+    {
+      "id": 6,
+      "zone": 2,
+      "name": "Frêne 2",
+      "mode": "greenhouse",
+      "length": 30,
+      "width": 9,
+      "area": 270,
+      "zoneFill": false
+    },
+    {
+      "id": 7,
+      "zone": 2,
+      "name": "Frêne 3",
+      "mode": "greenhouse",
+      "length": 30,
+      "width": 9,
+      "area": 270,
+      "zoneFill": false
+    },
+    {
+      "id": 8,
+      "zone": 2,
+      "name": "Frêne 4",
+      "mode": "greenhouse",
+      "length": 30,
+      "width": 9,
+      "area": 270,
+      "zoneFill": false
+    },
+    {
+      "id": 9,
+      "zone": 3,
+      "name": "Sureau 1",
+      "mode": "garden",
+      "length": 40,
+      "width": 12,
+      "area": 480,
+      "zoneFill": false
+    },
+    {
+      "id": 10,
+      "zone": 3,
+      "name": "Sureau 2",
+      "mode": "garden",
+      "length": 40,
+      "width": 12,
+      "area": 480,
+      "zoneFill": false
+    },
+    {
+      "id": 11,
+      "zone": 3,
+      "name": "Sureau 3",
+      "mode": "garden",
+      "length": 40,
+      "width": 12,
+      "area": 480,
+      "zoneFill": false
+    },
+    {
+      "id": 12,
+      "zone": 3,
+      "name": "Sureau 4",
+      "mode": "garden",
+      "length": 40,
+      "width": 12,
+      "area": 480,
+      "zoneFill": false
+    },
+    {
+      "id": 13,
+      "zone": 4,
+      "name": "Genêt 1",
+      "mode": "garden",
+      "length": 40,
+      "width": 12,
+      "area": 480,
+      "zoneFill": false
+    },
+    {
+      "id": 14,
+      "zone": 4,
+      "name": "Genêt 2",
+      "mode": "garden",
+      "length": 40,
+      "width": 12,
+      "area": 480,
+      "zoneFill": false
+    },
+    {
+      "id": 15,
+      "zone": 4,
+      "name": "Genêt 3",
+      "mode": "garden",
+      "length": 40,
+      "width": 12,
+      "area": 480,
+      "zoneFill": false
+    },
+    {
+      "id": 16,
+      "zone": 4,
+      "name": "Genêt 4",
+      "mode": "garden",
+      "length": 40,
+      "width": 12,
+      "area": 480,
+      "zoneFill": false
+    },
+    {
+      "id": 17,
+      "zone": 5,
+      "name": "Bruyère 1",
+      "mode": "garden",
+      "length": 40,
+      "width": 12,
+      "area": 480,
+      "zoneFill": false
+    },
+    {
+      "id": 18,
+      "zone": 5,
+      "name": "Bruyère 2",
+      "mode": "garden",
+      "length": 40,
+      "width": 12,
+      "area": 480,
+      "zoneFill": false
+    },
+    {
+      "id": 19,
+      "zone": 5,
+      "name": "Bruyère 3",
+      "mode": "garden",
+      "length": 40,
+      "width": 12,
+      "area": 480,
+      "zoneFill": false
+    },
+    {
+      "id": 20,
+      "zone": 5,
+      "name": "Bruyère 4",
+      "mode": "garden",
+      "length": 40,
+      "width": 12,
+      "area": 480,
+      "zoneFill": false
+    }
+  ],
+  "count": 20
+}

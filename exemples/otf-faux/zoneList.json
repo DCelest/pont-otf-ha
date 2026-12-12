@@ -1,0 +1,35 @@
+{
+  "hydra:member": [
+    {
+      "id": 1,
+      "name": "Tunnel Érable",
+      "area": 1200,
+      "zoneFill": false
+    },
+    {
+      "id": 2,
+      "name": "Tunnel Frêne",
+      "area": 1200,
+      "zoneFill": false
+    },
+    {
+      "id": 3,
+      "name": "Îlot Sureau",
+      "area": 2400,
+      "zoneFill": false
+    },
+    {
+      "id": 4,
+      "name": "Îlot Genêt",
+      "area": 2400,
+      "zoneFill": false
+    },
+    {
+      "id": 5,
+      "name": "Îlot Bruyère",
+      "area": 2400,
+      "zoneFill": false
+    }
+  ],
+  "count": 5
+}

@@ -1,0 +1,37 @@
+# Modèle de config/zones.yaml (le vrai fichier n'est pas commité).
+# Le brouillon réel est généré à l'étape 3 par `npm run zones:brouillon`, puis relu par le maraîcher.
+
+coefficients:
+  k_abri: 0.8            # sous serre, réglable 0,6 à 1 (CRIIAM, module OTF)
+  paillage_plastique: 0.9
+
+systemes:                 # intensité en mm/h sur la surface arrosée (valeurs inventées : mettre ses mesures)
+  goutte_planche: 15
+  goutte_verger: 4
+  aspersion: 8
+  micro_aspersion: 25
+  pendulaire: 14
+
+vannes:
+  - entite: valve.exemple_serre_1
+    programmateur: Programmateur A
+    type: serre
+    jardins_otf: ["Serre 1"]          # nom exact du jardin dans OTF
+    systeme: pendulaire
+    exceptions: []                # ex. { planche: "Serre 1 - P3", systeme: goutte_planche, paillage: true }
+
+  - entite: valve.exemple_champ_1
+    programmateur: Programmateur B
+    type: plein_champ
+    jardins_otf: ["Champ Exemple 1"]
+    systeme: aspersion
+    exceptions:
+      - { planche: "Champ Exemple 1 - P5", systeme: micro_aspersion }
+
+  - entite: valve.exemple_verger_1
+    programmateur: Programmateur B
+    type: verger
+    jardins_otf: []               # pas dans OTF
+    kc_fixe: 0.7
+    surface_m2: 100
+    systeme: goutte_verger

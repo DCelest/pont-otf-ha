@@ -1,0 +1,25 @@
+{
+  "hydra:member": [
+    {
+      "id": 1,
+      "name": "Semis direct",
+      "fqn": "semis-direct"
+    },
+    {
+      "id": 2,
+      "name": "Plantation",
+      "fqn": "plantation"
+    },
+    {
+      "id": 3,
+      "name": "Récolte",
+      "fqn": "recolte"
+    },
+    {
+      "id": 4,
+      "name": "Action libre",
+      "fqn": null
+    }
+  ],
+  "count": 4
+}
