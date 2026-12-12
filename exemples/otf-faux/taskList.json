@@ -298,9 +298,9 @@
       "action": 5,
       "series": 5,
       "cultivation": null,
-      "plannedWeek": "2027-W16",
+      "plannedWeek": "2027-W17",
       "doneWeek": null,
-      "plannedDate": "2027-04-19",
+      "plannedDate": "2027-04-26",
       "doneDate": null,
       "status": "todo",
       "methods": [

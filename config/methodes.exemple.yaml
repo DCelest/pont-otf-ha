@@ -1,0 +1,28 @@
+# Modèle de config/methodes.yaml (le vrai fichier n'est pas commité ; sans lui, ce modèle sert).
+# Table : nom exact d'une méthode de travail OTF → système d'arrosage ou paillage
+# (docs/PROPOSITION-SYSTEMES.md, validée le 12/12/2026). Le pont ne devine rien d'après le nom.
+
+# Actions OTF dont une méthode absente de cette table est signalée (les autres actions sont ignorées).
+actions: ["Irrigation", "Protection"]
+
+# Action « Irrigation » : méthode → système de zones.yaml (partie « systemes »). Vaut à partir de sa date.
+irrigation:
+  "Goutte-à-goutte": goutte_planche
+  "Aspersion": aspersion
+  "Micro-aspersion": micro_aspersion
+  "Pendulaire": pendulaire
+
+# Arrosage de reprise à la plantation : système pendant « jours » jours à partir de la date de l'intervention.
+reprise:
+  "Reprise aspersion": { systeme: aspersion, jours: 7 }
+
+# Action « Protection » : méthode → type de paillage (plastique, organique, toile_tissee).
+# Facteur sur le Kc (SPEC § 5) : plastique = coefficients.paillage_plastique de zones.yaml (FAO-56, chap. 10) ;
+# organique et toile_tissee : aucun facteur sourcé → aucune réduction, signalé.
+paillage:
+  "Toile tissée": toile_tissee
+  "Bâche d'ensilage": plastique
+  "Paille": organique
+
+# Méthodes qui retirent le paillage en cours de culture.
+retrait_paillage: ["Retrait paillage"]

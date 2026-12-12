@@ -28,7 +28,7 @@ export function construireBrouillon(
     '',
     'coefficients:',
     '  k_abri: 0.8               # sous serre, réglable 0,6 à 1 (CRIIAM, module OTF)',
-    '  paillage_plastique: 0.9',
+    '  paillage_plastique: 0.9 # Kc × 0,9 sous plastique : FAO-56 chap. 10 (baisse de 10 à 30 %), la plus petite retenue',
     '',
     '# Intensité en mm/h sur la surface arrosée : vos mesures. null = pas encore renseignée (jamais 0).',
     'systemes:',

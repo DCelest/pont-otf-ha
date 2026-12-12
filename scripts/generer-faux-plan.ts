@@ -199,7 +199,7 @@ const interventions: Intervention[] = [
   // Salade d'été : méthode absente de la table (signalée, repli).
   { serie: 4, action: 5, methodes: [10], semaine: 22, faite: false },
   // Carotte : micro-aspersion à une date prévue.
-  { serie: 5, action: 5, methodes: [3], semaine: 16, faite: false, prevu: '2027-04-19' },
+  { serie: 5, action: 5, methodes: [3], semaine: 17, faite: false, prevu: '2027-04-26' },
   // Poireau : reprise à l'aspersion commencée le 10 juin (7 jours).
   { serie: 6, action: 5, methodes: [5], semaine: 23, faite: true, jour: '2027-06-10' },
 ];

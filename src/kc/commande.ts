@@ -9,6 +9,7 @@ import type { Appel } from '../zones/commandes.ts';
 import { validerZones } from '../zones/valider.ts';
 import { calculerKc, type VanneJour, type Zones } from './calcul.ts';
 import { lireEspeces } from './especes.ts';
+import { lireMethodes } from './methodes.ts';
 
 /** Aujourd'hui à la ferme (heure de Paris), `AAAA-MM-JJ`. */
 export function aujourdhui(maintenant = new Date()): string {
@@ -36,6 +37,8 @@ function ligneVanne(v: VanneJour): string {
   }
   if (v.type !== 'verger') morceaux.push(`part cultivée ${pourcent(v.partCultivee)}`);
   morceaux.push(`culture principale ${v.culturePrincipale ?? 'aucune'}`);
+  const autres = Object.keys(v.systemes).filter((s) => s !== v.systeme);
+  morceaux.push(`système ${v.systeme}${autres.length ? ` (aussi : ${autres.map((s) => `${s} ${v.systemes[s]} m²`).join(', ')})` : ''}${v.enReprise ? ', en reprise' : ''}`);
   if (v.type === 'serre') morceaux.push(`K_abri ${v.kAbri} (à part, pour l'ETM)`);
   return `${v.entite} (${v.type}) : ${morceaux.join(' · ')}`;
 }
@@ -44,7 +47,7 @@ export async function commandeKc(appel: Appel): Promise<number> {
   const { values, positionals } = parseArgs({
     args: appel.args,
     allowPositionals: true,
-    options: { zones: { type: 'string' }, especes: { type: 'string' }, relire: { type: 'boolean' }, detail: { type: 'boolean' } },
+    options: { zones: { type: 'string' }, especes: { type: 'string' }, methodes: { type: 'string' }, relire: { type: 'boolean' }, detail: { type: 'boolean' } },
   });
   const date = positionals[0] ?? aujourdhui();
   if (!isValidDateKey(date)) throw new ErreurZones(`Date invalide « ${date} » : écrire AAAA-MM-JJ, par exemple 2027-06-15.`);
@@ -52,9 +55,10 @@ export async function commandeKc(appel: Appel): Promise<number> {
   const { plan, source, depuisCache } = await chargerPlan(appel.env, appel.racine, { relire: values.relire ?? false });
   const fichierZones = cheminConfig(appel.racine, values.zones, 'zones', source);
   const fichierEspeces = cheminConfig(appel.racine, values.especes, 'especes', source);
+  const fichierMethodes = cheminConfig(appel.racine, values.methodes, 'methodes', source);
   const nom = (f: string) => path.relative(appel.racine, f).replaceAll('\\', '/');
   appel.ecrire(`Source : ${source}. Saison : ${plan.saison}. Plan ${depuisCache ? 'du cache, ' : ''}lu le ${plan.lueLe}.`);
-  appel.ecrire(`Zones : ${nom(fichierZones)}. Espèces : ${nom(fichierEspeces)}.`);
+  appel.ecrire(`Zones : ${nom(fichierZones)}. Espèces : ${nom(fichierEspeces)}. Méthodes : ${nom(fichierMethodes)}.`);
 
   const zones = lireYaml(fichierZones).toJS() as unknown;
   const entites = estObjet(zones) && Array.isArray(zones.vannes)
@@ -68,7 +72,9 @@ export async function commandeKc(appel: Appel): Promise<number> {
   }
   const especes = lireEspeces(lireYaml(fichierEspeces).toJS(), nom(fichierEspeces));
 
-  const r = calculerKc(plan, zones as Zones, especes, date);
+  const z = zones as Zones;
+  const methodes = lireMethodes(lireYaml(fichierMethodes).toJS(), nom(fichierMethodes), Object.keys(z.systemes));
+  const r = calculerKc(plan, z, especes, methodes, date);
   appel.ecrire('');
   appel.ecrire(`Kc du ${r.date} :`);
   for (const v of r.vannes) {
@@ -77,7 +83,8 @@ export async function commandeKc(appel: Appel): Promise<number> {
     for (const p of v.planches.filter((x) => x.cultures.length > 0)) {
       const ou = p.planche === null ? `${p.jardin} (jardin entier)` : `${p.jardin}, planche ${p.planche}`;
       const cultures = p.cultures.map((c) => `${c.espece} ${c.stade ? `« ${c.stade} » ` : ''}Kc ${nombre(c.kc)}`).join(' + ');
-      appel.ecrire(`      ${ou} (${p.surfaceM2 ?? '?'} m²) : ${cultures} → Kc ${nombre(p.kc)}`);
+      const paillage = p.paillage === null ? '' : ` × paillage ${p.paillage} (${p.facteurPaillage === null ? 'facteur inconnu, aucune réduction' : p.facteurPaillage})`;
+      appel.ecrire(`      ${ou} (${p.surfaceM2 ?? '?'} m²) : ${cultures}${paillage} → Kc ${nombre(p.kc)} ; ${p.systeme} (${p.origineSysteme})`);
     }
   }
   appel.ecrire('');

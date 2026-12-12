@@ -4,7 +4,7 @@
 
 coefficients:
   k_abri: 0.8            # sous serre, réglable 0,6 à 1 (CRIIAM, module OTF)
-  paillage_plastique: 0.9
+  paillage_plastique: 0.9 # Kc × 0,9 sous plastique (bâche comprise) : FAO-56 chap. 10, baisse de 10 à 30 %, la plus petite retenue (module OTF)
 
 systemes:                 # intensité en mm/h sur la surface arrosée (null = inconnue, jamais 0)
   goutte_planche: 15
