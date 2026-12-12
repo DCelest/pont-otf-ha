@@ -20,6 +20,10 @@ Réponds en français, phrases courtes, mots simples. À la fin de chaque sessio
 - Bloqué : écris le blocage dans `PROGRESS.md`, arrête-toi, explique.
 - Une décision prise avec le maraîcher : une ligne datée dans `docs/DECISIONS.md` avec la raison.
 
+## Registre de la communauté
+(Consigne de `Algoculture/otf-communaute-projets`, fichier `CLAUDE-CONNECTER-UN-PROJET.md` § 5.)
+Quand une étape importante est terminée (fonction livrée, projet mis en pause ou repris), proposer au maraîcher de mettre à jour la fiche du projet dans le registre : étape, avancement (une phrase de 200 caractères au plus, prête à copier), date. Ne rien envoyer : c'est lui qui le fait.
+
 ## Économie d'usage
 - Tests ciblés pendant le travail, suite complète une fois en fin d'étape.
 - Journaux longs redirigés dans `journaux/` ; ne lis que les 15 dernières lignes sauf échec.
