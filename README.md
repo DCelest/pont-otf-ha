@@ -23,6 +23,7 @@ npm run typecheck
 npm run otf:verifier      # lit le faux plan et affiche les comptes
 npm run zones:brouillon   # brouillon de config/zones.yaml (n'écrase jamais un fichier)
 npm run zones:valider     # vérifie config/zones.yaml contre le plan
+npm run kc -- 2027-06-15  # Kc de chaque vanne ce jour-là (--detail : planche par planche)
 ```
 `scripts/sources.ps1` (ou `.sh`) récupère les dépôts repris dans `vendor/` (non suivi par git).
 

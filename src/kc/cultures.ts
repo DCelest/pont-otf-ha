@@ -1,0 +1,148 @@
+// Les cultures du plan OTF et leurs dates (jour 0, récolte), puis leur place (planche ou jardin entier).
+//
+// Origine : la règle des dates suit lechampdelaurore-boop/module-irrigation-otf-public, commit 3982748,
+// lib/domain/series/occupation.ts (implantationOfSeries, resolveSeriesOccupation) et
+// lib/domain/crop-water/crop-calendar.ts (cultivationDates), licence PolyForm Shield 1.0.0. Code réécrit,
+// simplifié (le plan brut d'OTF au lieu du modèle du module) ; les fonctions de dates viennent de ../repris/dates.ts.
+import { idRelation, surfaceEmplacement, type PlanOtf } from '../otf/lecture.ts';
+import {
+  addDaysToDateKey,
+  daysFromTo,
+  isWeekKey,
+  weekEndDateKeyFromWeekKey,
+  weekStartDateKeyFromWeekKey,
+  type CultivationDates,
+  type ImplantationKind,
+} from '../repris/dates.ts';
+
+type Brut = Record<string, unknown>;
+
+/** Une culture d'une série, datée ; ou la raison pour laquelle on ne peut pas la placer dans le temps. */
+export type CultureDatee =
+  | { ok: true; dates: CultivationDates }
+  | { ok: false; serie: string; espece: string; raison: string };
+
+export type Serie = { id: string; nom: string; cultures: CultureDatee[] };
+
+const texte = (v: unknown, defaut: string) => (typeof v === 'string' ? v : defaut);
+
+function semaines(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter(isWeekKey) : [];
+}
+
+/** Les séries de la saison, chaque culture avec ses dates (semaines OTF → jours). */
+export function seriesDatees(plan: PlanOtf): Map<string, Serie> {
+  const plantes = new Map(plan.plantes.map((p) => [idRelation(p.id), texte(p.name, `Espèce ${String(p.id)}`)]));
+  const genres = new Map<string | null, ImplantationKind>();
+  for (const a of plan.actions) {
+    if (a.fqn === 'semis-direct') genres.set(idRelation(a.id), 'direct-sowing');
+    else if (a.fqn === 'plantation') genres.set(idRelation(a.id), 'planting');
+  }
+  const series = new Map<string, Serie>();
+  for (const s of plan.series) {
+    if (s.season !== plan.saison || s.use === 'block') continue; // une série en bloc n'a pas de planche
+    const id = idRelation(s.id);
+    if (id === null) continue;
+    const nom = texte(s.name, `Série ${id}`);
+    const taches = plan.taches.filter((t) => idRelation(t.series) === id && genres.has(idRelation(t.action)));
+    const cultures = (Array.isArray(s.cultivations) ? (s.cultivations as Brut[]) : []).map((c): CultureDatee => {
+      const idCulture = idRelation(c.id) ?? '';
+      const espece = plantes.get(idRelation(c.plant)) ?? 'espèce inconnue';
+      // Implantation : la plus précoce des tâches de semis direct ou de plantation, les siennes et celles
+      // de toute la série ; semaine réalisée si la tâche est faite, prévue sinon.
+      let implantation: { semaine: string; genre: ImplantationKind } | null = null;
+      for (const t of taches) {
+        const culture = t.cultivation === null || t.cultivation === undefined ? null : idRelation(t.cultivation);
+        if (culture !== null && culture !== idCulture) continue;
+        const semaine = t.status === 'done' ? (t.doneWeek ?? t.plannedWeek) : t.plannedWeek;
+        if (!isWeekKey(semaine)) continue;
+        if (implantation === null || semaine < implantation.semaine) {
+          implantation = { semaine, genre: genres.get(idRelation(t.action)) as ImplantationKind };
+        }
+      }
+      const jourZero = implantation === null ? null : weekStartDateKeyFromWeekKey(implantation.semaine);
+      if (implantation === null || jourZero === null) {
+        return { ok: false, serie: nom, espece, raison: 'aucune tâche de semis direct ni de plantation' };
+      }
+      const realisees = semaines(c.harvestWeeks);
+      const toutes = [...realisees, ...semaines(c.harvestWeeksExpected)].sort();
+      const premiere = (realisees.length > 0 ? [...realisees].sort() : toutes)[0];
+      const derniere = toutes.at(-1);
+      const debutRecolte = premiere === undefined ? null : weekStartDateKeyFromWeekKey(premiere);
+      const finRecolte = derniere === undefined ? null : weekEndDateKeyFromWeekKey(derniere);
+      const miRecolte = debutRecolte !== null && finRecolte !== null && debutRecolte <= finRecolte
+        ? addDaysToDateKey(debutRecolte, Math.floor((daysFromTo(debutRecolte, finRecolte) + 1) / 2))
+        : null;
+      // Une pérenne en place avant la saison y est présente dès le 1er janvier.
+      const debutSaison = `${plan.saison}-01-01`;
+      const presence = s.cycle === 'perennial' && jourZero < debutSaison ? debutSaison : jourZero;
+      return {
+        ok: true,
+        dates: {
+          seriesId: id,
+          seriesName: nom,
+          cultivationId: idCulture,
+          plantId: idRelation(c.plant) ?? '',
+          plantName: espece,
+          implantationKind: implantation.genre,
+          dayZero: jourZero,
+          presenceStart: presence,
+          firstHarvest: debutRecolte,
+          lastHarvest: finRecolte,
+          midHarvest: miRecolte,
+        },
+      };
+    });
+    series.set(id, { id, nom, cultures });
+  }
+  return series;
+}
+
+/** Une surface cultivable : une planche de /bedList, ou une culture posée sur un jardin entier. */
+export type Place = {
+  cle: string;
+  idJardin: string;
+  jardin: string;
+  /** Nom de la planche ; `null` pour une culture sur jardin entier. */
+  planche: string | null;
+  surfaceM2: number | null;
+  /** Séries posées sur cette place (identifiants). */
+  series: string[];
+};
+
+function surfacePlanche(b: Brut): number | null {
+  return surfaceEmplacement(b);
+}
+
+/** Toutes les planches du plan, avec les séries posées dessus, et les cultures sur jardin entier. */
+export function placesDuPlan(plan: PlanOtf, series: Map<string, Serie>): Map<string, Place> {
+  const jardins = new Map(plan.jardins.map((j) => [idRelation(j.id), texte(j.name, `Jardin ${String(j.id)}`)]));
+  const places = new Map<string, Place>();
+  for (const b of plan.planches) {
+    const idJardin = idRelation(b.plot ?? b.plotId);
+    const jardin = idJardin === null ? undefined : jardins.get(idJardin);
+    if (idJardin === null || jardin === undefined) continue; // compté par zones:valider
+    const cle = `planche:${idRelation(b.id)}`;
+    places.set(cle, { cle, idJardin, jardin, planche: texte(b.name, `#${String(b.id)}`), surfaceM2: surfacePlanche(b), series: [] });
+  }
+  for (const p of plan.emplacements) {
+    const idSerie = p.series === null || p.series === undefined ? null : idRelation(p.series);
+    if (idSerie === null || !series.has(idSerie)) continue; // sans série ou série inconnue : comptés par otf:verifier
+    const bed = p.bed === null || p.bed === undefined ? null : idRelation(p.bed);
+    const planche = bed === null ? undefined : places.get(`planche:${bed}`);
+    if (planche) {
+      if (!planche.series.includes(idSerie)) planche.series.push(idSerie);
+      continue;
+    }
+    const idJardin = p.plot === null || p.plot === undefined ? null : idRelation(p.plot);
+    const jardin = idJardin === null ? undefined : jardins.get(idJardin);
+    if (idJardin === null || jardin === undefined) continue; // jardin inconnu : compté par otf:verifier
+    const cle = `jardin:${idJardin}:${idSerie}`;
+    const surf = surfaceEmplacement(p);
+    const prec = places.get(cle);
+    // Plusieurs emplacements de la même série sur un jardin : surfaces additionnées ; une inconnue rend le total inconnu.
+    if (prec) prec.surfaceM2 = prec.surfaceM2 === null || surf === null ? null : prec.surfaceM2 + surf;
+    else places.set(cle, { cle, idJardin, jardin, planche: null, surfaceM2: surf, series: [idSerie] });
+  }
+  return places;
+}

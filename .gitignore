@@ -3,6 +3,8 @@ dist/
 .env
 config/zones.yaml
 config/zones.brouillon*.yaml
+config/especes.yaml
+config/methodes.yaml
 vendor/
 journaux/
 *.log
