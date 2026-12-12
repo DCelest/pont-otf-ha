@@ -1,12 +1,16 @@
 # Modèle de config/especes.yaml (le vrai fichier n'est pas commité). Noms d'espèces du faux plan.
 # Rattache chaque espèce OTF (nom exact) à une culture de référence du module OTF
 # (liste : src/repris/cultures-reference.ts, champ « id »), ou la déclare engrais vert.
+# En plus (src/kc/cultures-projet.ts, Pereira et al. 2021) : pereira-basilic-recolte-unique,
+# pereira-basilic-recoltes-multiples, pereira-persil.
 # Une espèce absente d'ici a un Kc INCONNU, signalé par `npm run kc` : jamais deviné.
 
-# Engrais vert : aucune source de Kc (FAO-56, tableau 12 : pas de ligne « engrais vert » ;
-# le module OTF le traite comme un état de la surface). Coefficient de ferme, À CONFIRMER.
-# null = inconnu (signalé). Exemple : kc_engrais_vert: 0.5   # à confirmer
-kc_engrais_vert: null
+# Engrais vert : arrosé à la levée seulement. Pendant `jours_engrais_vert` jours après le semis (jour 0 compté),
+# Kc = `kc_engrais_vert` ; ensuite la planche SORT du calcul (non arrosée, comptée à part). En cas de sécheresse,
+# ajustement à la main par le maraîcher. AUCUNE SOURCE (FAO-56, tableau 12 : pas de ligne « engrais vert »).
+# null = inconnu (signalé).
+kc_engrais_vert: 0.7    # coefficient de ferme, à confirmer, aucune source
+jours_engrais_vert: 21  # coefficient de ferme, à confirmer, aucune source
 
 especes:
   Tomate: criiam-tomate

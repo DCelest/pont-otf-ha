@@ -5,9 +5,15 @@ import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { calculerKc, type Zones } from '../src/kc/calcul.ts';
 import { cheminConfig } from '../src/kc/commande.ts';
+import { CULTURES_PROJET } from '../src/kc/cultures-projet.ts';
+import { seriesDatees } from '../src/kc/cultures.ts';
 import { lireEspeces, type Especes } from '../src/kc/especes.ts';
 import { lireMethodes, type TableMethodes } from '../src/kc/methodes.ts';
 import { lirePlan, type PlanOtf } from '../src/otf/lecture.ts';
+import { addDaysToDateKey } from '../src/repris/dates.ts';
+import { stageKc } from '../src/repris/kc.ts';
+import { referenceCropProblems } from '../src/repris/reference.ts';
+import { stageOfDay } from '../src/repris/stage.ts';
 import { creerClient } from '../src/otf/source.ts';
 import { lireYaml } from '../src/zones/commun.ts';
 
@@ -115,14 +121,67 @@ describe('cas pièges', () => {
     expect(v.planches.find((x) => x.jardin === 'Sureau 1' && x.planche === '1')!.kc).toBeNull();
   });
 
-  it('engrais vert : Kc inconnu tant que kc_engrais_vert est null ; sinon le coefficient de ferme', () => {
-    const r = calculerKc(plan, zones, especes, methodes, '2027-10-01');
-    const sureau3 = vanne(r, CHAMP).planches.filter((x) => x.jardin === 'Sureau 3' && x.cultures.length > 0);
-    expect(sureau3).toHaveLength(4);
-    expect(sureau3.every((x) => x.kc === null)).toBe(true);
-    expect(r.signalements.some((s) => s.includes('Engrais vert « Phacélie »'))).toBe(true);
-    const avec = calculerKc(plan, zones, { ...especes, kcEngraisVert: 0.5 }, methodes, '2027-10-01');
-    expect(vanne(avec, CHAMP).planches.find((x) => x.jardin === 'Sureau 3' && x.planche === '1')!.kc).toBe(0.5);
+  // La phacélie (faux plan) est semée sur les 4 planches de « Sureau 3 » ; jour 0 = lundi de la semaine de semis.
+  const jourZero = () => [...seriesDatees(plan).values()].flatMap((serie) => serie.cultures)
+    .flatMap((c) => (c.ok && c.dates.plantName === 'Phacélie' ? [c.dates.dayZero] : []))[0]!;
+  const sureau3 = (r: ReturnType<typeof calculerKc>) =>
+    vanne(r, CHAMP).planches.filter((x) => x.jardin === 'Sureau 3' && (x.cultures.length > 0 || x.engraisVertHorsCalcul));
+
+  it.each([0, 20])('engrais vert, jour %i après semis : Kc 0,7 (coefficient de ferme), planche comptée', (j) => {
+    const r = calculerKc(plan, zones, especes, methodes, addDaysToDateKey(jourZero(), j));
+    expect(sureau3(r)).toHaveLength(4);
+    expect(sureau3(r).every((x) => x.kc === 0.7 && !x.engraisVertHorsCalcul)).toBe(true);
+    expect(vanne(r, CHAMP).engraisVertHorsCalcul).toEqual({ planches: 0, surfaceM2: 0 });
+  });
+
+  it.each([21, 22])('engrais vert, jour %i : planches hors calcul comme des planches vides, comptées à part', (j) => {
+    const date = addDaysToDateKey(jourZero(), j);
+    const r = calculerKc(plan, zones, especes, methodes, date);
+    const sorties = sureau3(r);
+    expect(sorties).toHaveLength(4);
+    expect(sorties.every((x) => x.engraisVertHorsCalcul && x.kc === null && x.cultures.length === 0 && x.systeme === null)).toBe(true);
+    const v = vanne(r, CHAMP);
+    expect(v.engraisVertHorsCalcul).toEqual({ planches: 4, surfaceM2: 120 }); // 4 × 30 m²
+    // Même résultat que si la phacélie n'était pas au plan.
+    const sans = copie(plan);
+    sans.series = sans.series.filter((x) => x.id !== 9); // série « Phacélie d'automne »
+    const temoin = vanne(calculerKc(sans, zones, especes, methodes, date), CHAMP);
+    expect(temoin.engraisVertHorsCalcul.planches).toBe(0);
+    expect(v.kc).toBe(temoin.kc);
+    expect(v.kcSurfaceConnue).toBe(temoin.kcSurfaceConnue);
+    expect(v.surfaceCultiveeM2).toBe(temoin.surfaceCultiveeM2);
+    expect(v.partCultivee).toBe(temoin.partCultivee);
+    expect(r.signalements).toContain(`${CHAMP} : 4 planche(s) d'engrais vert hors calcul (non arrosée(s)).`);
+  });
+
+  it('engrais vert sorti avec une autre culture sur la même planche : la planche reste comptée avec l\'autre culture', () => {
+    const p = copie(plan);
+    const planche = p.planches.find((b) => p.jardins.find((j) => j.id === b.plot)!.name === 'Sureau 3' && b.name === '1')!;
+    p.emplacements.push({ id: 99002, series: 6, bed: planche.id, length: 30 }); // poireau d'automne
+    const v = vanne(calculerKc(p, zones, especes, methodes, addDaysToDateKey(jourZero(), 21)), CHAMP);
+    const mixte = v.planches.find((x) => x.jardin === 'Sureau 3' && x.planche === '1')!;
+    expect(mixte.cultures.map((c) => c.espece)).toEqual(['Poireau']);
+    expect(mixte.kc).toBeCloseTo(0.7, 10); // poireau CRIIAM, reprise → récolte
+    expect(mixte.engraisVertHorsCalcul).toBe(false);
+    expect(v.engraisVertHorsCalcul).toEqual({ planches: 3, surfaceM2: 90 });
+  });
+
+  it('planche d\'engrais vert sortie de surface inconnue : surface comptée à part inconnue, jamais 0', () => {
+    const p = copie(plan);
+    const planche = p.planches.find((b) => p.jardins.find((j) => j.id === b.plot)!.name === 'Sureau 3' && b.name === '1')!;
+    planche.area = null;
+    planche.length = null;
+    const v = vanne(calculerKc(p, zones, especes, methodes, addDaysToDateKey(jourZero(), 21)), CHAMP);
+    expect(v.engraisVertHorsCalcul).toEqual({ planches: 4, surfaceM2: null });
+  });
+
+  it('engrais vert : Kc inconnu si l\'un des deux coefficients est null', () => {
+    for (const incomplet of [{ kcEngraisVert: null }, { joursEngraisVert: null }]) {
+      const r = calculerKc(plan, zones, { ...especes, ...incomplet }, methodes, jourZero());
+      expect(sureau3(r)).toHaveLength(4);
+      expect(sureau3(r).every((x) => x.kc === null)).toBe(true);
+      expect(r.signalements.some((x) => x.includes('Engrais vert « Phacélie »'))).toBe(true);
+    }
   });
 
   it('surface de planche inconnue : Kc de la vanne et part cultivée inconnus', () => {
@@ -140,6 +199,40 @@ describe('cas pièges', () => {
     p.taches = p.taches.filter((t) => !(t.series === 6 && (t.action === 1 || t.action === 2)));
     const r = calculerKc(p, zones, especes, methodes, '2027-06-15');
     expect(r.signalements.some((s) => s.includes('Poireau d\'automne') && s.includes('ignorée'))).toBe(true);
+  });
+});
+
+describe('basilic et persil (Pereira et al. 2021, tableau 9)', () => {
+  // Trapèze : 0,7 jusqu'au jour 25, montée jusqu'au jour 65, plein jusqu'au jour 110, descente jusqu'au jour 125.
+  const kcAu = (id: string, jour: number) => {
+    const crop = CULTURES_PROJET.find((c) => c.id === id)!;
+    const dates = {
+      seriesId: 's', seriesName: 's', cultivationId: 'c', plantId: 'p', plantName: 'p', implantationKind: 'planting' as const,
+      dayZero: '2027-05-03', presenceStart: '2027-05-03', firstHarvest: null, lastHarvest: null, midHarvest: null,
+    };
+    const date = addDaysToDateKey('2027-05-03', jour);
+    const st = stageOfDay({ crop, dates, declarations: [], bedId: 'b', date });
+    if (st.status !== 'staged') throw new Error(st.status);
+    return stageKc(crop, st.position, [], date)!.kc;
+  };
+
+  // Jours 0 (départ), 45 (mi-montée), 80 (pleine saison), 130 (fin).
+  it.each([
+    ['pereira-basilic-recolte-unique', [0.7, 0.85, 1.0, 0.95]],
+    ['pereira-basilic-recoltes-multiples', [0.7, 0.85, 1.0, 0.5]],
+    ['pereira-persil', [0.7, 0.85, 1.0, 0.9]],
+  ])('%s', (id, attendus) => {
+    [0, 45, 80, 130].forEach((jour, i) => expect(kcAu(id, jour)).toBeCloseTo(attendus[i]!, 10));
+  });
+
+  it('milieu de descente, jour 117 : 1,0 − 0,5 × 7/15 pour les récoltes multiples', () => {
+    expect(kcAu('pereira-basilic-recoltes-multiples', 117)).toBeCloseTo(1 - (0.5 * 7) / 15, 10);
+  });
+
+  it('les trois références sont utilisables et rattachables dans especes.yaml', () => {
+    expect(CULTURES_PROJET.flatMap((c) => referenceCropProblems(c))).toEqual([]);
+    const e = lireEspeces({ especes: { Basilic: 'pereira-basilic-recoltes-multiples', Persil: 'pereira-persil' } }, 'f');
+    expect(e.parNom.size).toBe(2);
   });
 });
 
@@ -163,5 +256,7 @@ describe('fichiers de config', () => {
     expect(() => lireEspeces({ especes: { Tomate: 'inconnue' } }, 'f')).toThrow(/culture de référence inconnue/);
     expect(() => lireEspeces({ kc_engrais_vert: 0, especes: {} }, 'f')).not.toThrow();
     expect(() => lireEspeces({ kc_engrais_vert: 2, especes: {} }, 'f')).toThrow(/entre 0 et 1.3/);
+    expect(() => lireEspeces({ jours_engrais_vert: 2.5, especes: {} }, 'f')).toThrow(/nombre entier de jours/);
+    expect(especes).toMatchObject({ kcEngraisVert: 0.7, joursEngraisVert: 21 });
   });
 });

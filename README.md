@@ -5,7 +5,7 @@ Petit service Node/TypeScript pour une ferme maraîchère. Il lit le plan de cul
 **Il ne commande jamais une vanne.** Il publie des capteurs, rien d'autre. C'est une personne qui décide d'arroser.
 
 ## État d'avancement
-Étapes 0 à 3 faites : squelette, faux plan OTF, client de lecture OTF (lecture seule), correspondance planches → vannes. Les calculs (Kc, besoin en eau) et la publication MQTT viennent ensuite. Détail : `docs/PLAN.md`, spécification : `docs/SPEC.md`.
+Étapes 0 à 4 faites : squelette, faux plan OTF, client de lecture OTF (lecture seule), correspondance planches → vannes, Kc du jour par vanne. La publication MQTT puis le besoin en eau viennent ensuite. Détail : `docs/PLAN.md`, spécification : `docs/SPEC.md`.
 
 ## Garanties de sécurité
 - **OTF en lecture seule** : uniquement des `GET` sur une liste blanche (`docs/SPEC.md` § 3), 4 appels par seconde au plus et 30 appels au plus par minute, arrêt après un 429, aucun nouvel essai après un 401.
@@ -28,7 +28,7 @@ npm run kc -- 2027-06-15  # Kc de chaque vanne ce jour-là (--detail : planche p
 `scripts/sources.ps1` (ou `.sh`) récupère les dépôts repris dans `vendor/` (non suivi par git).
 
 ## Origine et licence
-Ce projet reprend du code de **lechampdelaurore-boop** (module d'irrigation pour OTF, `lechampdelaurore-boop/module-irrigation-otf-public`) et s'appuie sur le moteur hydrique commun (lechampdelaurore-boop et Jardins Pentus, `lechampdelaurore-boop/moteur-hydrique-commun-public`). Chaque fichier repris porte en tête son origine. Le code écrit pour ce projet porte la notice de DCelest ; la notice de lechampdelaurore-boop couvre le code repris ou inspiré de ses dépôts (voir `NOTICE`). Les projets de la communauté sont recensés dans le registre `Algoculture/otf-communaute-projets`.
+Ce projet reprend du code de **lechampdelaurore-boop** (module d'irrigation pour OTF, https://github.com/lechampdelaurore-boop/module-irrigation-otf-public) et s'appuie sur le moteur hydrique commun (lechampdelaurore-boop et Jardins Pentus, https://github.com/lechampdelaurore-boop/moteur-hydrique-commun-public). Chaque fichier repris porte en tête son origine. Le code écrit pour ce projet porte la notice de DCelest ; la notice de lechampdelaurore-boop couvre le code repris ou inspiré de ses dépôts (voir `NOTICE`). Les projets de la communauté sont recensés dans le registre `Algoculture/otf-communaute-projets`.
 
 Licence : **PolyForm Shield 1.0.0** (voir `LICENSE` et `NOTICE`). Attention : ce n'est pas une licence « open source » au sens strict ; elle permet d'utiliser, modifier et partager le code, mais interdit d'en faire un produit concurrent de celui de l'auteur.
 

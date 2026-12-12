@@ -37,6 +37,8 @@ function ligneVanne(v: VanneJour): string {
   }
   if (v.type !== 'verger') morceaux.push(`part cultivée ${pourcent(v.partCultivee)}`);
   morceaux.push(`culture principale ${v.culturePrincipale ?? 'aucune'}`);
+  const ev = v.engraisVertHorsCalcul;
+  if (ev.planches > 0) morceaux.push(`engrais vert hors calcul : ${ev.planches} planche(s), ${ev.surfaceM2 ?? '?'} m²`);
   const autres = Object.keys(v.systemes).filter((s) => s !== v.systeme);
   morceaux.push(`système ${v.systeme}${autres.length ? ` (aussi : ${autres.map((s) => `${s} ${v.systemes[s]} m²`).join(', ')})` : ''}${v.enReprise ? ', en reprise' : ''}`);
   if (v.type === 'serre') morceaux.push(`K_abri ${v.kAbri} (à part, pour l'ETM)`);

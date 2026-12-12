@@ -1,6 +1,7 @@
 // Kc du jour par planche puis par vanne (docs/SPEC.md § 5). Ne publie rien, ne commande rien.
 // Une valeur inconnue reste `null` (jamais 0) et chaque inconnue est signalée.
 import type { PlanOtf } from '../otf/lecture.ts';
+import { daysFromTo } from '../repris/dates.ts';
 import { stageKc } from '../repris/kc.ts';
 import { stageOfDay } from '../repris/stage.ts';
 import { placesDuPlan, seriesDatees, type Place } from './cultures.ts';
@@ -48,6 +49,8 @@ export type PlancheJour = {
   /** Système du jour (planche cultivée seulement) et d'où il vient. */
   systeme: string | null;
   origineSysteme: 'serie' | 'reprise' | 'exception' | 'vanne' | null;
+  /** Seul un engrais vert passé sa période d'arrosage est là : planche non arrosée, hors calcul, comptée à part. */
+  engraisVertHorsCalcul: boolean;
 };
 
 export type VanneJour = {
@@ -62,6 +65,8 @@ export type VanneJour = {
   partCultivee: number | null;
   surfaceCultiveeM2: number | null;
   culturePrincipale: string | null;
+  /** Planches d'engrais vert sorties du calcul (surface `null` si l'une d'elles est inconnue). */
+  engraisVertHorsCalcul: { planches: number; surfaceM2: number | null };
   /** K_abri (serre) : donné à côté, n'entre pas dans le Kc (il s'applique à l'ETM). 1 hors serre. */
   kAbri: number;
   /** Système du jour de la vanne : celui de la plus grande surface cultivée (Q3) ; sinon son système par défaut. */
@@ -104,8 +109,9 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
   const places = [...placesDuPlan(plan, series).values()];
 
   /** Les cultures présentes ce jour sur une place, avec leur Kc. */
-  const culturesDuJour = (place: Place): CultureJour[] => {
+  const culturesDuJour = (place: Place): { cultures: CultureJour[]; engraisVertSorti: boolean } => {
     const resultat: CultureJour[] = [];
+    let engraisVertSorti = false;
     for (const idSerie of place.series) {
       const serie = series.get(idSerie);
       for (const c of serie?.cultures ?? []) {
@@ -129,15 +135,22 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
         // Engrais vert ou espèce non rattachée : présence de la semaine d'implantation à la dernière récolte connue.
         if (date < d.presenceStart || (d.lastHarvest !== null && date > d.lastHarvest)) continue;
         if (rattachement?.kind === 'engrais_vert') {
-          if (especes.kcEngraisVert === null) sig.ajouter(`Engrais vert « ${d.plantName} » : Kc inconnu (kc_engrais_vert non renseigné).`);
-          resultat.push({ idSerie: d.seriesId, serie: d.seriesName, espece: d.plantName, reference: 'engrais_vert', stade: null, kc: especes.kcEngraisVert });
+          // Arrosé les premiers jours après semis (jour 0 compté), puis la planche sort du calcul. Coefficients de ferme.
+          const { kcEngraisVert, joursEngraisVert } = especes;
+          if (joursEngraisVert !== null && daysFromTo(d.dayZero, date) >= joursEngraisVert) {
+            engraisVertSorti = true;
+            continue;
+          }
+          const connu = kcEngraisVert !== null && joursEngraisVert !== null;
+          if (!connu) sig.ajouter(`Engrais vert « ${d.plantName} » : Kc inconnu (kc_engrais_vert ou jours_engrais_vert non renseigné).`);
+          resultat.push({ idSerie: d.seriesId, serie: d.seriesName, espece: d.plantName, reference: 'engrais_vert', stade: null, kc: connu ? kcEngraisVert : null });
         } else {
           sig.ajouter(`Espèce « ${d.plantName} » sans Kc (absente de especes.yaml) : Kc inconnu.`);
           resultat.push({ idSerie: d.seriesId, serie: d.seriesName, espece: d.plantName, reference: null, stade: null, kc: null });
         }
       }
     }
-    return resultat;
+    return { cultures: resultat, engraisVertSorti };
   };
 
   const vannes = zones.vannes.map((v): VanneJour => {
@@ -147,17 +160,18 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
       return {
         entite: v.entite, type: v.type, kc: v.kc_fixe, kcSurfaceConnue: null, partInconnue: null,
         partCultivee: null, surfaceCultiveeM2: v.surface_m2 ?? null, culturePrincipale: 'verger', kAbri,
+        engraisVertHorsCalcul: { planches: 0, surfaceM2: 0 },
         systeme: v.systeme, systemes: {}, enReprise: false, planches: [],
       };
     }
     const sesPlaces = places.filter((p) => v.jardins_otf.includes(p.jardin));
     const planches = sesPlaces.map((p): PlancheJour => {
-      const cultures = culturesDuJour(p);
+      const { cultures, engraisVertSorti } = culturesDuJour(p);
       if (cultures.length > 1) sig.ajouter(`${v.entite} : plusieurs cultures le même jour sur une planche, plus grand Kc retenu.`);
       const connus = cultures.map((c) => c.kc);
       const base = cultures.length === 0 || connus.some((k) => k === null) ? null : Math.max(...(connus as number[]));
       if (cultures.length === 0) {
-        return { jardin: p.jardin, planche: p.planche, surfaceM2: p.surfaceM2, cultures, kc: null, paillage: null, facteurPaillage: 1, systeme: null, origineSysteme: null };
+        return { jardin: p.jardin, planche: p.planche, surfaceM2: p.surfaceM2, cultures, kc: null, paillage: null, facteurPaillage: 1, systeme: null, origineSysteme: null, engraisVertHorsCalcul: engraisVertSorti };
       }
       const presentes = [...new Set(cultures.map((c) => c.idSerie))];
       const exception = exceptionDe(v, p);
@@ -183,10 +197,16 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
       const retenu = choix.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).at(-1);
       const systeme = retenu?.systeme ?? exception?.systeme ?? v.systeme;
       const origineSysteme = retenu ? (retenu.reprise ? 'reprise' : 'serie') : exception?.systeme ? 'exception' : 'vanne';
-      return { jardin: p.jardin, planche: p.planche, surfaceM2: p.surfaceM2, cultures, kc, paillage, facteurPaillage, systeme, origineSysteme };
+      return { jardin: p.jardin, planche: p.planche, surfaceM2: p.surfaceM2, cultures, kc, paillage, facteurPaillage, systeme, origineSysteme, engraisVertHorsCalcul: false };
     });
 
     const cultivees = planches.filter((p) => p.cultures.length > 0);
+    const sorties = planches.filter((p) => p.engraisVertHorsCalcul);
+    const engraisVertHorsCalcul = {
+      planches: sorties.length,
+      surfaceM2: sorties.some((p) => p.surfaceM2 === null) ? null : somme(sorties.map((p) => p.surfaceM2 as number)),
+    };
+    if (sorties.length > 0) sig.ajouter(`${v.entite} : ${sorties.length} planche(s) d'engrais vert hors calcul (non arrosée(s)).`);
     const surfaces = cultivees.map((p) => p.surfaceM2);
     const surfaceCultivee = surfaces.some((s) => s === null) ? null : somme(surfaces as number[]);
     const toutes = planches.map((p) => p.surfaceM2);
@@ -220,7 +240,7 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
 
     return {
       entite: v.entite, type: v.type, kc, kcSurfaceConnue: complet ? null : kcSurfaceConnue, partInconnue,
-      partCultivee, surfaceCultiveeM2: surfaceCultivee, culturePrincipale, kAbri, systeme, systemes, enReprise, planches,
+      partCultivee, surfaceCultiveeM2: surfaceCultivee, culturePrincipale, engraisVertHorsCalcul, kAbri, systeme, systemes, enReprise, planches,
     };
   });
   return { date, vannes, signalements: sig.liste() };
