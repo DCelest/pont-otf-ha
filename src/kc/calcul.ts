@@ -4,7 +4,7 @@ import { idRelation, type PlanOtf } from '../otf/lecture.ts';
 import { daysFromTo } from '../repris/dates.ts';
 import { stageKc } from '../repris/kc.ts';
 import { stageOfDay } from '../repris/stage.ts';
-import { placesDuPlan, seriesDatees, type Place } from './cultures.ts';
+import { placesDuPlan, seriesDatees, type CultureDatee, type Place } from './cultures.ts';
 import type { Especes } from './especes.ts';
 import { interventionsParSerie, paillageDuJour, systemeDuJour, type TableMethodes, type TypePaillage } from './methodes.ts';
 
@@ -150,9 +150,13 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
   const interventions = interventionsParSerie(plan, methodes, (m) => aTraiter.add(m), (nom) => inconnues.add(nom));
   const series = seriesDatees(plan);
   const prevues = new Set<string>();
+  const terminees = new Set<string>();
+  /** Série sans date de début mais dont la fin prévue est passée : elle ne concerne pas le calcul du jour. */
+  const terminee = (c: CultureDatee) => !c.ok && c.fin !== undefined && date > c.fin;
   for (const s of series.values()) {
     for (const c of s.cultures) {
-      if (!c.ok) aTraiter.add(`Série « ${c.serie} » (${c.espece}) : ${c.raison}, ignorée.`);
+      if (terminee(c)) terminees.add(s.nom);
+      else if (!c.ok) aTraiter.add(`Série « ${c.serie} » (${c.espece}) : ${c.raison}, ignorée.`);
       else if (c.datesPrevues) prevues.add(s.nom);
     }
   }
@@ -277,7 +281,7 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
     // Vide à cause d'une série qu'on ne sait pas dater, ou d'un jour hors de la saison lue (mauvais OTF_SAISON,
     // nouvelle saison pas encore réglée) : inconnu, pas « rien à arroser ».
     const horsSaison = Number(date.slice(0, 4)) !== plan.saison;
-    const serieSansDate = sesPlaces.some((p) => p.series.some((id) => series.get(id)?.cultures.some((c) => !c.ok)));
+    const serieSansDate = sesPlaces.some((p) => p.series.some((id) => series.get(id)?.cultures.some((c) => !c.ok && !terminee(c))));
     const inconnus = somme(v.jardins_otf.map((j) => seriesInconnues.get(j) ?? 0));
     if (inconnus) aTraiter.add(`${v.entite} : ${inconnus} emplacement(s) d'une série inconnue ou d'une autre saison (culture non comptée).`);
     const videIncertain = cultivees.length === 0 && (serieSansDate || horsSaison || inconnus > 0 || nonRattaches > 0);
@@ -323,6 +327,7 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
   });
   const informations: string[] = [];
   if (prevues.size) informations.push(`Dates prévues (pas de tâche de semis ni de plantation) : ${prevues.size} série(s) (${[...prevues].join(', ')}).`);
+  if (terminees.size) informations.push(`Séries terminées sans date de début (fin prévue passée) : ${terminees.size} série(s) (${[...terminees].join(', ')}).`);
   const avecEngraisVert = vannes.filter((v) => v.engraisVertHorsCalcul.planches > 0);
   if (avecEngraisVert.length) {
     const n = somme(avecEngraisVert.map((v) => v.engraisVertHorsCalcul.planches));

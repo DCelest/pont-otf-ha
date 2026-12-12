@@ -21,7 +21,8 @@ type Brut = Record<string, unknown>;
 export type CultureDatee =
   /** `datesPrevues` : aucune tâche de semis ni de plantation, dates prévues par OTF sur la série. */
   | { ok: true; dates: CultivationDates; datesPrevues: boolean }
-  | { ok: false; serie: string; espece: string; raison: string };
+  /** `fin` : dernier jour prévu d'une série sans date de début ; absente si la fin est inconnue. */
+  | { ok: false; serie: string; espece: string; raison: string; fin?: string };
 
 export type Serie = { id: string; nom: string; cultures: CultureDatee[] };
 
@@ -81,12 +82,16 @@ export function seriesDatees(plan: PlanOtf): Map<string, Serie> {
         if (semaine !== null) implantation = { semaine, genre: 'planting' };
       }
       const jourZero = implantation === null ? null : weekStartDateKeyFromWeekKey(implantation.semaine);
-      if (implantation === null || jourZero === null) {
-        return { ok: false, serie: nom, espece, raison: 'aucune tâche de semis direct ni de plantation, aucune date prévue' };
-      }
       const realisees = semaines(c.harvestWeeks);
       const toutes = [...realisees, ...semaines(c.harvestWeeksExpected)].sort();
       const premiere = (realisees.length > 0 ? [...realisees].sort() : toutes)[0];
+      if (implantation === null || jourZero === null) {
+        // Fin prévue de la planche, repoussée à la dernière semaine de récolte notée si elle est plus tardive.
+        const stop = semainePrevue(plan.saison, s.bedStopCalculated);
+        const fin = stop === null ? null : weekEndDateKeyFromWeekKey([stop, ...toutes].sort().at(-1) as string);
+        const raison = 'aucune tâche de semis direct ni de plantation, aucune date de début prévue';
+        return { ok: false, serie: nom, espece, raison, ...(fin === null ? {} : { fin }) };
+      }
       // Dates prévues et aucune récolte notée : la série finit avec l'occupation prévue de la planche.
       const finPrevue = datesPrevues ? semainePrevue(plan.saison, s.bedStopCalculated) : null;
       const derniere = toutes.at(-1) ?? (finPrevue !== null && finPrevue >= implantation.semaine ? finPrevue : undefined);

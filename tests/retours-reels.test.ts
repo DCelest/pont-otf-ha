@@ -199,6 +199,48 @@ describe('Y3 : série sans tâche, dates prévues de la série', () => {
   });
 });
 
+describe('Z3 : série sans date de début, fin prévue passée', () => {
+  /** La série 11 sans semaine de début, posée aussi sur la vanne vide ; fin prévue : dimanche 14 novembre (semaine 45). */
+  const sansDebut = () => {
+    const p = copie(plan);
+    delete sansTache(p).bedStartCalculated;
+    const jardin = p.jardins.find((j) => j.name === 'Bruyère 4')!;
+    const planche = p.planches.find((b) => b.plot === jardin.id)!;
+    p.emplacements.push({ id: 99300, series: 11, bed: planche.id, length: 30 });
+    return p;
+  };
+  const aTraiter = (p: PlanOtf, date: string) => calcul(p, date).aTraiter.filter((l) => l.includes('Salade sans tâche'));
+  const INFO = 'Séries terminées sans date de début (fin prévue passée) : 1 série(s) (Salade sans tâche).';
+
+  it('dernier jour prévu (14 novembre) : encore à traiter, et pas de 0', () => {
+    const p = sansDebut();
+    expect(aTraiter(p, '2027-11-14')).toHaveLength(1);
+    expect(calcul(p, '2027-11-14').informations).not.toContain(INFO);
+    expect(etat(p, '2027-11-14', VIDE)).toMatchObject({ kc: null, situation: 'kc_inconnu' });
+  });
+
+  it('le lendemain (15 novembre) : en information, et la vanne sans autre culture passe à 0', () => {
+    const p = sansDebut();
+    expect(aTraiter(p, '2027-11-15')).toHaveLength(0);
+    expect(calcul(p, '2027-11-15').informations).toContain(INFO);
+    expect(etat(p, '2027-11-15', VIDE)).toMatchObject({ kc: 0, situation: 'aucune_culture', part_cultivee: 0 });
+  });
+
+  it('fin inconnue : reste à traiter', () => {
+    const p = sansDebut();
+    delete sansTache(p).bedStopCalculated;
+    expect(aTraiter(p, '2027-12-20')).toHaveLength(1);
+    expect(etat(p, '2027-12-20', VIDE)).toMatchObject({ kc: null, situation: 'kc_inconnu' });
+  });
+
+  it('une récolte notée après la fin prévue repousse la fin', () => {
+    const p = sansDebut();
+    (sansTache(p).cultivations as Record<string, unknown>[])[0]!.harvestWeeksExpected = ['2027-W48']; // jusqu'au 5 décembre
+    expect(aTraiter(p, '2027-12-05')).toHaveLength(1);
+    expect(aTraiter(p, '2027-12-06')).toHaveLength(0);
+  });
+});
+
 describe('Y4 : futurs jardins sans vanne', () => {
   const sansDeclaration = () => ({ ...zones, jardins_sans_vanne: ['Bruyère 2', 'Bruyère 3'] });
   const orphelines = (a: ReturnType<typeof alertes>) => JSON.parse(etatAlertes(DEV, a)[1]!.charge);
