@@ -44,7 +44,7 @@ if (existsSync(fichierMots)) {
     });
 }
 
-const cheminsInterdits = [/^prive\//, /^\.env$/, /^config\/zones\.yaml$/, /^donnees\//, /^journaux\//, /^vendor\//, /^node_modules\//];
+const cheminsInterdits = [/^prive\//, /^\.env$/, /^config\/zones(\.brouillon(-\d+)?)?\.yaml$/, /^donnees\//, /^journaux\//, /^vendor\//, /^node_modules\//];
 
 const fichiers = fichiersSuivis();
 

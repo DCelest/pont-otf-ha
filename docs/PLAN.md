@@ -19,8 +19,8 @@ Fini quand : `npm test` passe (un test vide), `vendor/` contient les trois dép�
 - Fini quand : tests sur le faux plan (dont 401, 429, page manquante) verts ; le maraîcher a lancé la vérification réelle et collé le résumé.
 
 ## Étape 3 : correspondance planches → vannes (1 session)
-- Lire `config/zones.yaml`, valider (vanne inconnue, jardin OTF introuvable, planche orpheline, système inconnu).
-- `npm run zones:brouillon` : génère un brouillon de `zones.yaml` à partir des noms de jardins OTF et de la liste des vannes (fichier privé de la ferme), à faire relire par le maraîcher.
+- Lire `config/zones.yaml`, valider (vanne inconnue, jardin OTF introuvable, planche orpheline, système inconnu) : `npm run zones:valider`.
+- `npm run zones:brouillon` : génère un brouillon de `zones.yaml` à partir des noms de jardins OTF et de la liste des vannes (fichier privé de la ferme, sinon `config/vannes.exemple.yaml`), à faire relire par le maraîcher.
 - Fini quand : Le maraîcher a relu et corrigé `zones.yaml` ; validation sans erreur.
 
 ## Étape 4 : Kc du jour (1 à 2 sessions, relecture)

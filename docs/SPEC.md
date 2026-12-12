@@ -49,6 +49,12 @@ Fichier `config/zones.yaml` (modèle : `config/zones.exemple.yaml`), relu par le
 
 Une planche OTF non rattachée est listée dans un capteur d'alerte `pont_otf_planches_orphelines`, jamais ignorée en silence.
 
+**Liste des vannes, brouillon et validation (étape 3)**. La liste des vannes (modèle : `config/vannes.exemple.yaml`) propose pour chaque vanne un jardin OTF et un système. `npm run zones:brouillon` la rapproche du plan et écrit `config/zones.yaml`, sans jamais écraser un fichier (sinon `config/zones.brouillon.yaml`, puis `-2`, etc.) ; `npm run zones:valider` vérifie le résultat (code de sortie 1 en cas d'erreur).
+- Noms de jardins : comparés à l'identique (espaces compris). Le brouillon propose un « nom proche » (espaces, casse, accents) avec une alerte ; la validation n'accepte que le nom exact.
+- Un jardin avec planches ou culture, sans vanne, est une erreur, sauf s'il est déclaré dans `jardins_sans_vanne`.
+- Exceptions : `{ jardin, planche, systeme, paillage }` ; `jardin` est facultatif si la vanne n'arrose qu'un jardin.
+- Intensité inconnue : `null` (avertissement), jamais 0.
+
 **Planches absentes de `/bedList` (culture sur jardin entier)**. La documentation OTF (pages « Planches » : https://ouvretaferme.gitbook.io/ouvretaferme/endpoints/production/plan-de-la-ferme/planches et « Emplacements » : …/plan-de-culture/emplacements, lues le 9/12/2026) dit que les planches de remplissage, créées par OTF pour une culture posée sur un jardin entier, n'apparaissent pas dans `/bedList`. Chaque emplacement porte `zone`, `plot`, `length`, `width`, `area` (nullables). Règle du pont, pour chaque emplacement (`diagnostiquerEmplacements`) :
 - sans série → compté « sans série » ; série absente de `/seriesList` ou d'une autre saison → compté « série inconnue » ;
 - série connue et planche présente → cas normal ;

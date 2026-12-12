@@ -12,7 +12,9 @@
     "typecheck": "tsc --noEmit",
     "start": "node src/index.ts",
     "faux-plan:generer": "node scripts/generer-faux-plan.ts",
-    "otf:verifier": "node src/otf/verifier.ts"
+    "otf:verifier": "node src/otf/verifier.ts",
+    "zones:brouillon": "node src/zones/brouillon-cli.ts",
+    "zones:valider": "node src/zones/valider-cli.ts"
   },
   "dependencies": {
     "mqtt": "^5.17.0",
