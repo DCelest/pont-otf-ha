@@ -221,7 +221,7 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
     const kcSurfaceConnue = surfaceConnue > 0 ? somme(connues.map((p) => (p.kc as number) * (p.surfaceM2 as number))) / surfaceConnue : null;
     const complet = cultivees.length > 0 && connues.length === cultivees.length;
     const kc = complet ? kcSurfaceConnue : null;
-    if (cultivees.length === 0) sig.ajouter(`${v.entite} : aucune culture ce jour, Kc inconnu.`);
+    if (cultivees.length === 0) sig.ajouter(`${v.entite} : aucune culture à arroser ce jour, pas de Kc.`);
     else if (!complet) sig.ajouter(`${v.entite} : Kc d'une planche cultivée ou sa surface inconnu, Kc de la vanne inconnu.`);
     const partInconnue = complet || surfaceCultivee === null || surfaceCultivee === 0 ? null : 1 - surfaceConnue / surfaceCultivee;
 

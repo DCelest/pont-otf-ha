@@ -166,7 +166,10 @@ describe('état ok / perime / erreur', () => {
     expect(p.etat.etat).toBe('erreur');
     expect(p.etat.derniere_lecture).toBeNull();
     expect(p.discovery).toHaveLength(3);
-    expect(p.etats.map((m) => m.sujet)).toEqual(['pont-otf-dev/etat', 'pont-otf-dev/alertes', 'pont-otf-dev/planches_orphelines']);
+    expect(p.etats.map((m) => m.sujet)).toEqual(['pont-otf-dev/alertes', 'pont-otf-dev/planches_orphelines', 'pont-otf-dev/etat']);
+    // Rien n'a pu être calculé : inconnu (`null`), jamais 0.
+    expect(charge(p, 'pont-otf-dev/planches_orphelines')).toEqual({ nombre: null, jardins: null });
+    expect(charge(p, 'pont-otf-dev/alertes')).toMatchObject({ planches_hors_plan: null, especes_sans_kc: null, jardins_sans_vanne: null });
   });
 
   it('401 : un seul appel, plus aucun essai aux passages suivants', async () => {
@@ -190,6 +193,9 @@ describe('état ok / perime / erreur', () => {
     expect(p.etat.etat).toBe('erreur');
     expect(p.resultat).toBeNull();
     expect(charge(p, 'pont-otf-dev/alertes').signalements.join()).toContain('k_abri');
+    // Plan lu mais zones.yaml refusé : hors plan connu (0), jardins sans vanne inconnus.
+    expect(charge(p, 'pont-otf-dev/planches_orphelines').nombre).toBeNull();
+    expect(charge(p, 'pont-otf-dev/alertes').planches_hors_plan).toBe(0);
   });
 });
 
@@ -250,6 +256,11 @@ describe('MQTT, faux broker', () => {
     await expect(commandePont({ ...a, args: ['--date=15/06/2027'] })).rejects.toThrow('Date invalide');
   });
 
+  it('prod avec le faux plan : refusé avant toute connexion', async () => {
+    await expect(commandePont(appel(racineJetable(), { PONT_ENV: 'prod' }))).rejects.toThrow('données inventées');
+    expect(broker.connexions).toHaveLength(0);
+  });
+
   it('un sujet interdit bloque tout avant la connexion', async () => {
     const reglages = lireReglagesMqtt({ MQTT_URL: broker.url });
     const interdit = { sujet: 'garden/zone1', charge: 'x', retain: true };
@@ -280,6 +291,18 @@ describe('boucle quotidienne, 02 h 30 heure de Paris', () => {
     expect(suivant('2027-03-27T12:00:00Z')).toBe('2027-03-28T01:30:00.000Z'); // 03 h 30 à Paris
     expect(suivant('2027-10-30T12:00:00Z')).toBe('2027-10-31T00:30:00.000Z'); // le premier 02 h 30
     expect(suivant('2027-10-31T00:30:00Z')).toBe('2027-11-01T01:30:00.000Z');
+  });
+
+  it('démarrage à 02 h 29 : pas de seconde lecture à 02 h 30, la suivante le lendemain', async () => {
+    let t = Date.parse('2027-06-15T00:29:30Z');
+    const passages: string[] = [];
+    await surveiller(
+      async () => void passages.push(new Date(t).toISOString()),
+      () => {},
+      { maintenant: () => t, dormir: async (ms) => void (t += ms) },
+      () => passages.length < 2,
+    );
+    expect(passages).toEqual(['2027-06-15T00:29:30.000Z', '2027-06-16T00:30:00.000Z']);
   });
 
   it('un passage au démarrage, puis à 02 h 30 ; un échec n\'arrête pas la boucle', async () => {

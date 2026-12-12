@@ -118,10 +118,12 @@ export async function preparerPassage(d: DemandePassage): Promise<Passage> {
     ...(especes ? { especes } : {}),
     ...(resultat ? { resultat } : {}),
   });
-  const etats = [etatPont(env, etat), ...etatAlertes(env, alertes)];
+  const etats = etatAlertes(env, alertes);
   for (const v of resultat?.vannes ?? []) {
     discovery.push(...discoveryVanne(env, v.entite));
     etats.push(etatVanne(env, v, date));
   }
+  // En dernier : si la connexion coupe au milieu, HA ne reçoit pas un « ok » trompeur.
+  etats.push(etatPont(env, etat));
   return { discovery, etats, etat, resultat };
 }

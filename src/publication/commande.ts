@@ -16,6 +16,9 @@ export type OptionsEnvoi = { delaiMs?: number };
 
 async function unPassage(appel: Appel, memoire: Memoire, aBlanc: boolean, options: OptionsEnvoi, date?: string): Promise<number> {
   const environnement = lireEnvironnement(appel.env.PONT_ENV);
+  if (environnement.nom === 'prod' && lireSource(appel.env.SOURCE_OTF) === 'faux') {
+    throw new Error('PONT_ENV=prod avec SOURCE_OTF=faux : des données inventées partiraient en prod. Refusé.');
+  }
   // Réglages lus avant OTF : un .env incomplet ne doit pas coûter d'appels à OTF.
   const reglages = aBlanc ? null : lireReglagesMqtt(appel.env);
   const p = await preparerPassage({ racine: appel.racine, env: appel.env, environnement, memoire, ...(date ? { date } : {}) });

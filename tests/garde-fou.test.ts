@@ -1,4 +1,4 @@
-// Garde-fou : échoue si un fichier suivi par git contient un motif interdit
+// Garde-fou : échoue si un fichier suivi par git (ou neuf et non ignoré) contient un motif interdit
 // (adresse réseau privée, chemin de compte Windows, adresse mail, mot privé)
 // ou si un fichier privé est suivi (prive/, .env, config/zones.yaml, donnees/, journaux/).
 // Les motifs d'ici sont des expressions, sans aucune valeur réelle. Les mots privés
@@ -13,7 +13,7 @@ const racine = join(import.meta.dirname, '..');
 
 function fichiersSuivis(): string[] | null {
   try {
-    const sortie = execFileSync('git', ['ls-files', '-z'], { cwd: racine, encoding: 'utf8' });
+    const sortie = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: racine, encoding: 'utf8' });
     return sortie.split('\0').filter(Boolean);
   } catch {
     return null; // pas de dépôt git (archive) : test sauté

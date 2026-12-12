@@ -1,6 +1,7 @@
 // Boucle quotidienne : un passage au démarrage, puis chaque nuit à 02 h 30, heure de Paris.
 
 export const HEURE_PASSAGE = { heure: 2, minute: 30 };
+export const ECART_MIN_MS = 61_000;
 
 const paris = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -53,7 +54,9 @@ export async function surveiller(
     } catch (e) {
       ecrire(`Passage échoué : ${e instanceof Error ? e.message : 'erreur inconnue'}`);
     }
-    const cible = prochainPassage(new Date(horloge.maintenant()));
+    // Au moins une minute entre deux lectures OTF (30 appels par minute au plus) : un démarrage à
+    // 02 h 29 ne relit pas à 02 h 30.
+    const cible = prochainPassage(new Date(horloge.maintenant() + ECART_MIN_MS));
     ecrire(`Prochain passage : ${cible.toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })} (heure de Paris).`);
     // Petits sommeils : l'heure est relue, un PC sorti de veille ne prend pas de retard.
     while (horloge.maintenant() < cible.getTime()) await horloge.dormir(Math.min(60_000, cible.getTime() - horloge.maintenant()));

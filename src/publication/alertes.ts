@@ -17,13 +17,14 @@ export type Alertes = {
   /** Nombre de signalements. */
   nombre: number;
   signalements: string[];
-  especes_sans_kc: string[];
-  analogies: string[];
-  paillages_sans_facteur: string[];
-  methodes_inconnues: string[];
-  jardins_sans_vanne: JardinSansVanne[];
-  planches_orphelines: JardinSansVanne[];
-  planches_hors_plan: number;
+  /** `null` partout ci-dessous : pas calculé à ce passage (inconnu), à ne pas confondre avec « aucun ». */
+  especes_sans_kc: string[] | null;
+  analogies: string[] | null;
+  paillages_sans_facteur: string[] | null;
+  methodes_inconnues: string[] | null;
+  jardins_sans_vanne: JardinSansVanne[] | null;
+  planches_orphelines: JardinSansVanne[] | null;
+  planches_hors_plan: number | null;
   saison_a_verifier: string | null;
   emplacements: { sans_serie: number; serie_inconnue: number; sur_jardin_entier: number; jardin_inconnu: number } | null;
 };
@@ -67,7 +68,9 @@ export function construireAlertes(d: DonneesAlertes): Alertes {
   if (analogies.length) signalements.push(`Kc pris par analogie (à valider) : ${analogies.join(', ')}.`);
 
   const tous: JardinSansVanne[] = [];
-  let horsPlan = 0;
+  let horsPlan: number | null = null;
+  /** Il faut le plan et un zones.yaml valide pour savoir quels jardins n'ont pas de vanne. */
+  const jardinsConnus = d.plan !== undefined && d.zones !== undefined;
   let emplacements: Alertes['emplacements'] = null;
   if (d.plan) {
     const jardins = jardinsDuPlan(d.plan);
@@ -95,12 +98,12 @@ export function construireAlertes(d: DonneesAlertes): Alertes {
     signalements: signalements.length > SIGNALEMENTS_MAX
       ? [...signalements.slice(0, SIGNALEMENTS_MAX), `… et ${signalements.length - SIGNALEMENTS_MAX} autres (voir npm run kc).`]
       : signalements,
-    especes_sans_kc: tries(cultures.filter((c) => c.reference === null).map((c) => c.espece)),
-    analogies,
-    paillages_sans_facteur: tries(planches.flatMap((p) => (p.paillage !== null && p.facteurPaillage === null ? [p.paillage] : []))),
-    methodes_inconnues: tries(d.resultat?.methodesInconnues ?? []),
-    jardins_sans_vanne: tous,
-    planches_orphelines: orphelines,
+    especes_sans_kc: d.resultat ? tries(cultures.filter((c) => c.reference === null).map((c) => c.espece)) : null,
+    analogies: d.resultat ? analogies : null,
+    paillages_sans_facteur: d.resultat ? tries(planches.flatMap((p) => (p.paillage !== null && p.facteurPaillage === null ? [p.paillage] : []))) : null,
+    methodes_inconnues: d.resultat ? tries(d.resultat.methodesInconnues) : null,
+    jardins_sans_vanne: jardinsConnus ? tous : null,
+    planches_orphelines: jardinsConnus ? orphelines : null,
     planches_hors_plan: horsPlan,
     saison_a_verifier: saison,
     emplacements,

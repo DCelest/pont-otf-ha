@@ -113,7 +113,7 @@ export function etatPont(env: Environnement, etat: EtatPont): Message {
 
 export function etatAlertes(env: Environnement, a: Alertes): Message[] {
   const { planches_orphelines: orphelines, ...reste } = a;
-  const nombre = orphelines.reduce((n, o) => n + o.planches + o.cultures_sur_jardin_entier, 0);
+  const nombre = orphelines === null ? null : orphelines.reduce((n, o) => n + o.planches + o.cultures_sur_jardin_entier, 0);
   return [
     { sujet: sujetAlertes(env), charge: JSON.stringify(reste), retain: false },
     { sujet: sujetOrphelines(env), charge: JSON.stringify({ nombre, jardins: orphelines }), retain: false },

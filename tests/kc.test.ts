@@ -82,7 +82,7 @@ describe('cas pièges', () => {
     const v = vanne(r, SERRE);
     expect(v.kc).toBeNull();
     expect(v.partCultivee).toBe(0);
-    expect(r.signalements).toContain(`${SERRE} : aucune culture ce jour, Kc inconnu.`);
+    expect(r.signalements).toContain(`${SERRE} : aucune culture à arroser ce jour, pas de Kc.`);
   });
 
   it('planche vide à côté de planches cultivées : non comptée dans le Kc (Q2)', () => {
