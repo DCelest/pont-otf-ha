@@ -87,6 +87,7 @@ export function interventionsParSerie(
   plan: PlanOtf,
   table: TableMethodes,
   signaler: (m: string) => void,
+  methodeInconnue: (nom: string) => void = () => {},
 ): Map<string, InterventionsSerie> {
   const actions = new Map(plan.actions.map((a) => [idRelation(a.id), typeof a.name === 'string' ? a.name : '']));
   const methodes = new Map(
@@ -110,7 +111,10 @@ export function interventionsParSerie(
     const reconnues = noms.filter((m): m is { nom: string; action: string } => {
       if (m === null) return false;
       const dansTable = table.irrigation.has(m.nom) || table.reprise.has(m.nom) || table.paillage.has(m.nom) || table.retrait.has(m.nom);
-      if (!dansTable && table.actions.includes(m.action)) signaler(`Série « ${nomSerie} » : méthode « ${m.nom} » absente de methodes.yaml, ignorée.`);
+      if (!dansTable && table.actions.includes(m.action)) {
+        methodeInconnue(m.nom);
+        signaler(`Série « ${nomSerie} » : méthode « ${m.nom} » absente de methodes.yaml, ignorée.`);
+      }
       return dansTable;
     });
     if (reconnues.length === 0) return;

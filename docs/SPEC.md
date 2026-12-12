@@ -113,6 +113,15 @@ Préfixe discovery `homeassistant/`, appareil « Pont OTF », un groupe d'entit�
 | `sensor.pont_otf_etat` (dernière lecture, `ok`/`perime`/`erreur`) | texte | 5 |
 `expire_after` de 36 h sur tout : un pont arrêté se voit dans HA.
 
+**Étape 5 (réalisée)**.
+- Environnement `PONT_ENV` : `dev` (défaut) publie sous `pont-otf-dev/`, appareil « Pont OTF (dev) », entités `sensor.pont_otf_dev_…` ; `prod` sous `pont-otf/`, « Pont OTF », `sensor.pont_otf_…`. `<v>` est le nom de la vanne sans `valve.`.
+- Sujets : discovery `homeassistant/sensor/<nœud>/<objet>/config` ; états `…/etat`, `…/alertes`, `…/planches_orphelines`, `…/vanne/<v>` (JSON). Aucun autre sujet ne passe (`sujetPermis`). `retain` : discovery et état du pont seulement.
+- Capteurs en plus : `pont_otf_alertes` (nombre de signalements ; attributs : espèces sans Kc, analogies, paillages sans facteur, méthodes inconnues, jardins sans vanne, planches hors plan, saison à vérifier, compteurs d'emplacements) et `pont_otf_planches_orphelines`.
+- Attribut `situation` d'une vanne : `ok`, `rien_a_arroser` (aucune culture à arroser) ou `kc_inconnu`. Une valeur inconnue apparaît « inconnu » dans HA, jamais 0.
+- `ok` : OTF lu à ce passage ; `perime` : lecture échouée, dernier plan lu republié ; `erreur` : ni l'un ni l'autre, ou `zones.yaml` en erreur (aucun Kc publié). Un jardin sans vanne n'empêche pas de publier (planches orphelines signalées).
+- Passage au démarrage puis à 02 h 30 (heure de Paris ; 03 h 30 la nuit du passage à l'heure d'été). Après un 401, plus aucun essai tant que le pont n'est pas relancé.
+- Commandes : `npm start` (un passage ; `-- --a-blanc` sans envoi ; en dev `-- --date=AAAA-MM-JJ`), `npm run surveiller`, `npm run ha:retirer` (dev seulement : retire les capteurs de dev).
+
 ## 8. Confidentialité et plan de sortie
 - Vraies données uniquement sur le NAS. Le cache `donnees/` est du JSON lisible.
 - Si le pont s'arrête : HA et les Solem continuent sans lui (Smart Irrigation reprend son coefficient fixe). Rien à migrer.

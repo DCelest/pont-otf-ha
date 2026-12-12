@@ -1,0 +1,121 @@
+// Les messages MQTT du pont : discovery Home Assistant et états (SPEC § 7, entités de l'étape 5).
+// Fonctions pures : rien n'est envoyé ici. Une valeur inconnue reste `null` (« unknown » dans HA), jamais 0.
+import type { VanneJour } from '../kc/calcul.ts';
+import type { Alertes } from './alertes.ts';
+import { sujetAlertes, sujetDiscovery, sujetEtatPont, sujetOrphelines, sujetVanne, type Environnement } from './sujets.ts';
+
+export type Message = { sujet: string; charge: string; retain: boolean };
+
+/** Un capteur sans nouvelle valeur depuis 36 h devient indisponible dans HA : un pont arrêté se voit. */
+export const EXPIRE_APRES_S = 36 * 3600;
+
+export type EtatPont = {
+  etat: 'ok' | 'perime' | 'erreur';
+  /** Date de la dernière lecture OTF réussie (ISO), `null` s'il n'y en a pas. */
+  derniere_lecture: string | null;
+  calcule_le: string;
+  date_du_kc: string;
+  saison: number | null;
+  source: string | null;
+  message: string | null;
+};
+
+/** `valve.exemple_serre_1` → `exemple_serre_1`. */
+export function nomVanne(entite: string): string {
+  return entite.replace(/^[a-z_]+\./, '').toLowerCase().replace(/[^a-z0-9_]/g, '_');
+}
+
+const arrondi = (v: number | null, chiffres: number) => (v === null ? null : Math.round(v * 10 ** chiffres) / 10 ** chiffres);
+const enPourcent = (v: number | null) => (v === null ? null : arrondi(v * 100, 1));
+
+type Capteur = {
+  objet: string;
+  nom: string;
+  sujetEtat: string;
+  champ: string;
+  icone: string;
+  unite?: string;
+  mesure?: boolean;
+  attributs?: boolean;
+  diagnostic?: boolean;
+};
+
+function discovery(env: Environnement, c: Capteur): Message {
+  const id = `${env.noeud}_${c.objet}`;
+  const config = {
+    name: c.nom,
+    unique_id: id,
+    default_entity_id: `sensor.${id}`,
+    state_topic: c.sujetEtat,
+    value_template: `{{ value_json.${c.champ} }}`,
+    expire_after: EXPIRE_APRES_S,
+    icon: c.icone,
+    ...(c.unite === undefined ? {} : { unit_of_measurement: c.unite }),
+    ...(c.mesure ? { state_class: 'measurement' } : {}),
+    ...(c.attributs ? { json_attributes_topic: c.sujetEtat } : {}),
+    ...(c.diagnostic ? { entity_category: 'diagnostic' } : {}),
+    device: { identifiers: [env.noeud], name: env.appareil, manufacturer: 'pont-otf-ha', model: 'Capteurs seulement' },
+    origin: { name: 'pont-otf-ha' },
+  };
+  return { sujet: sujetDiscovery(env, c.objet), charge: JSON.stringify(config), retain: true };
+}
+
+/** Les capteurs communs : état du pont, alertes, planches orphelines. */
+export function discoveryCommune(env: Environnement): Message[] {
+  return [
+    discovery(env, { objet: 'etat', nom: 'État', sujetEtat: sujetEtatPont(env), champ: 'etat', icone: 'mdi:bridge', attributs: true }),
+    discovery(env, { objet: 'alertes', nom: 'Alertes', sujetEtat: sujetAlertes(env), champ: 'nombre', icone: 'mdi:alert-circle-outline', attributs: true, diagnostic: true }),
+    discovery(env, { objet: 'planches_orphelines', nom: 'Planches orphelines', sujetEtat: sujetOrphelines(env), champ: 'nombre', icone: 'mdi:help-circle-outline', attributs: true, diagnostic: true }),
+  ];
+}
+
+export function discoveryVanne(env: Environnement, entite: string): Message[] {
+  const v = nomVanne(entite);
+  const sujetEtat = sujetVanne(env, v);
+  return [
+    discovery(env, { objet: `${v}_kc`, nom: `${v} Kc`, sujetEtat, champ: 'kc', icone: 'mdi:sprout', mesure: true, attributs: true }),
+    discovery(env, { objet: `${v}_culture_principale`, nom: `${v} culture principale`, sujetEtat, champ: 'culture_principale', icone: 'mdi:carrot' }),
+    discovery(env, { objet: `${v}_part_cultivee`, nom: `${v} part cultivée`, sujetEtat, champ: 'part_cultivee', icone: 'mdi:grid', unite: '%', mesure: true }),
+  ];
+}
+
+/** `rien_a_arroser` (aucune culture à arroser) n'est pas `kc_inconnu` (des cultures, mais un Kc manquant). */
+export function situationVanne(v: VanneJour): 'ok' | 'rien_a_arroser' | 'kc_inconnu' {
+  if (v.kc !== null) return 'ok';
+  return v.type === 'verger' || v.planches.some((p) => p.cultures.length > 0) ? 'kc_inconnu' : 'rien_a_arroser';
+}
+
+export function etatVanne(env: Environnement, v: VanneJour, date: string): Message {
+  const situation = situationVanne(v);
+  const charge = {
+    kc: arrondi(v.kc, 3),
+    culture_principale: v.culturePrincipale ?? (situation === 'rien_a_arroser' ? 'aucune' : null),
+    part_cultivee: enPourcent(v.partCultivee),
+    date,
+    vanne: v.entite,
+    type: v.type,
+    situation,
+    kc_surface_connue: arrondi(v.kcSurfaceConnue, 3),
+    part_inconnue: enPourcent(v.partInconnue),
+    surface_cultivee_m2: arrondi(v.surfaceCultiveeM2, 1),
+    engrais_vert_hors_calcul: { planches: v.engraisVertHorsCalcul.planches, surface_m2: arrondi(v.engraisVertHorsCalcul.surfaceM2, 1) },
+    k_abri: v.kAbri,
+    systeme: v.systeme,
+    systemes_m2: v.systemes,
+    en_reprise: v.enReprise,
+  };
+  return { sujet: sujetVanne(env, nomVanne(v.entite)), charge: JSON.stringify(charge), retain: false };
+}
+
+export function etatPont(env: Environnement, etat: EtatPont): Message {
+  return { sujet: sujetEtatPont(env), charge: JSON.stringify(etat), retain: true };
+}
+
+export function etatAlertes(env: Environnement, a: Alertes): Message[] {
+  const { planches_orphelines: orphelines, ...reste } = a;
+  const nombre = orphelines.reduce((n, o) => n + o.planches + o.cultures_sur_jardin_entier, 0);
+  return [
+    { sujet: sujetAlertes(env), charge: JSON.stringify(reste), retain: false },
+    { sujet: sujetOrphelines(env), charge: JSON.stringify({ nombre, jardins: orphelines }), retain: false },
+  ];
+}

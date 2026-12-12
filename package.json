@@ -11,6 +11,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "start": "node src/index.ts",
+    "surveiller": "node src/index.ts --surveiller",
+    "ha:retirer": "node src/publication/retirer-cli.ts",
     "faux-plan:generer": "node scripts/generer-faux-plan.ts",
     "otf:verifier": "node src/otf/verifier.ts",
     "zones:brouillon": "node src/zones/brouillon-cli.ts",
@@ -24,6 +26,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "mqtt-packet": "^9.0.2",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }

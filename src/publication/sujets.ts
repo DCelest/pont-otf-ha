@@ -1,0 +1,40 @@
+// Sujets MQTT du pont (SPEC § 7) et garde-fou de publication.
+// Le pont ne publie que ses messages de discovery et ses états : jamais un sujet de commande (`…/set`),
+// jamais `garden/#`, jamais les sujets de la station météo. Il ne commande jamais une vanne.
+
+export type NomEnv = 'dev' | 'prod';
+
+export type Environnement = {
+  nom: NomEnv;
+  /** Début des sujets d'état. */
+  racine: string;
+  /** Nœud des sujets de discovery et début des identifiants d'entités. */
+  noeud: string;
+  appareil: string;
+};
+
+export const PREFIXE_DISCOVERY = 'homeassistant';
+
+const ENVIRONNEMENTS: Record<NomEnv, Environnement> = {
+  dev: { nom: 'dev', racine: 'pont-otf-dev', noeud: 'pont_otf_dev', appareil: 'Pont OTF (dev)' },
+  prod: { nom: 'prod', racine: 'pont-otf', noeud: 'pont_otf', appareil: 'Pont OTF' },
+};
+
+export function lireEnvironnement(valeur: string | undefined): Environnement {
+  const v = (valeur ?? '').trim() || 'dev';
+  if (v !== 'dev' && v !== 'prod') throw new Error('PONT_ENV doit valoir « dev » ou « prod ».');
+  return ENVIRONNEMENTS[v];
+}
+
+export const sujetDiscovery = (env: Environnement, objet: string) => `${PREFIXE_DISCOVERY}/sensor/${env.noeud}/${objet}/config`;
+export const sujetEtatPont = (env: Environnement) => `${env.racine}/etat`;
+export const sujetAlertes = (env: Environnement) => `${env.racine}/alertes`;
+export const sujetOrphelines = (env: Environnement) => `${env.racine}/planches_orphelines`;
+export const sujetVanne = (env: Environnement, v: string) => `${env.racine}/vanne/${v}`;
+
+/** Vrai seulement pour les sujets du pont, dans son environnement. */
+export function sujetPermis(env: Environnement, sujet: string): boolean {
+  const discovery = new RegExp(`^${PREFIXE_DISCOVERY}/sensor/${env.noeud}/[a-z0-9_]+/config$`);
+  const etat = new RegExp(`^${env.racine}/(etat|alertes|planches_orphelines|vanne/[a-z0-9_]+)$`);
+  return discovery.test(sujet) || etat.test(sujet);
+}

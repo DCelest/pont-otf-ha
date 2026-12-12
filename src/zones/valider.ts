@@ -1,7 +1,12 @@
 // Validation de config/zones.yaml contre le plan OTF et la liste des vannes (SPEC § 4).
 import { TYPES, estObjet, nomsProches, type JardinPlan, type TypeVanne } from './commun.ts';
 
-export type Bilan = { erreurs: string[]; avertissements: string[] };
+export type Bilan = {
+  erreurs: string[];
+  avertissements: string[];
+  /** Les erreurs « jardin sans vanne » (aussi dans `erreurs`) : le pont publie quand même et les met en alerte. */
+  orphelins: string[];
+};
 
 type Contexte = {
   plan: { jardins: JardinPlan[]; planchesSansJardin: number };
@@ -13,7 +18,8 @@ const q = (v: string) => `« ${v} »`;
 export function validerZones(zones: unknown, { plan, entitesConnues }: Contexte): Bilan {
   const erreurs: string[] = [];
   const avertissements: string[] = [];
-  const bilan = { erreurs, avertissements };
+  const orphelins: string[] = [];
+  const bilan = { erreurs, avertissements, orphelins };
   if (!estObjet(zones)) {
     erreurs.push('Le fichier est vide ou illisible.');
     return bilan;
@@ -166,7 +172,9 @@ export function validerZones(zones: unknown, { plan, entitesConnues }: Contexte)
     if (rattaches.has(j.nom) || sansVanne.has(j.nom)) continue;
     if (j.planches.length || j.culturesEntieres) {
       const detail = `planches : ${j.planches.length}${j.culturesEntieres ? `, cultures sur jardin entier : ${j.culturesEntieres}` : ''}`;
-      erreurs.push(`Planches orphelines : le jardin ${q(j.nom)} n'a pas de vanne (${detail}). Le rattacher, ou l'ajouter à « jardins_sans_vanne ».`);
+      const message = `Planches orphelines : le jardin ${q(j.nom)} n'a pas de vanne (${detail}). Le rattacher, ou l'ajouter à « jardins_sans_vanne ».`;
+      erreurs.push(message);
+      orphelins.push(message);
     } else avertissements.push(`Le jardin ${q(j.nom)} (sans planche) n'est rattaché à aucune vanne.`);
   }
   if (plan.planchesSansJardin) avertissements.push(`Planches dont le jardin n'est pas dans le plan OTF : ${plan.planchesSansJardin}.`);

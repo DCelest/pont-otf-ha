@@ -78,7 +78,7 @@ export type VanneJour = {
   planches: PlancheJour[];
 };
 
-export type ResultatKc = { date: string; vannes: VanneJour[]; signalements: string[] };
+export type ResultatKc = { date: string; vannes: VanneJour[]; signalements: string[]; methodesInconnues: string[] };
 
 /** Signalements regroupés : une ligne par message, avec le nombre de fois. */
 class Signalements {
@@ -101,7 +101,8 @@ function exceptionDe(v: VanneZones, p: Place): ExceptionZones | undefined {
 
 export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, methodes: TableMethodes, date: string): ResultatKc {
   const sig = new Signalements();
-  const interventions = interventionsParSerie(plan, methodes, (m) => sig.ajouter(m));
+  const inconnues = new Set<string>();
+  const interventions = interventionsParSerie(plan, methodes, (m) => sig.ajouter(m), (nom) => inconnues.add(nom));
   const series = seriesDatees(plan);
   for (const s of series.values()) {
     for (const c of s.cultures) if (!c.ok) sig.ajouter(`Série « ${c.serie} » (${c.espece}) : ${c.raison}, ignorée.`);
@@ -243,5 +244,5 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
       partCultivee, surfaceCultiveeM2: surfaceCultivee, culturePrincipale, engraisVertHorsCalcul, kAbri, systeme, systemes, enReprise, planches,
     };
   });
-  return { date, vannes, signalements: sig.liste() };
+  return { date, vannes, signalements: sig.liste(), methodesInconnues: [...inconnues] };
 }

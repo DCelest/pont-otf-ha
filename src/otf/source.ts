@@ -41,7 +41,9 @@ export function horlogeVirtuelle(): Horloge {
   return { maintenant: () => t, dormir: async (ms) => void (t += ms) };
 }
 
-export function creerClient(source: Source, env: Record<string, string | undefined>, racine: string): ClientOtf {
+/** `fetchImpl` : tests seulement (simuler 401, 429, panne) ; aucun appel réseau n'est alors fait. */
+export function creerClient(source: Source, env: Record<string, string | undefined>, racine: string, fetchImpl?: RequeteFetch): ClientOtf {
+  if (fetchImpl) return new ClientOtf({ jeton: 'faux-jeton', baseUrl: 'https://faux.invalide/0.1beta/', fetchImpl, horloge: horlogeVirtuelle() });
   if (source === 'faux') {
     return new ClientOtf({
       jeton: 'faux-jeton',

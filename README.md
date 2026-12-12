@@ -5,7 +5,7 @@ Petit service Node/TypeScript pour une ferme maraîchère. Il lit le plan de cul
 **Il ne commande jamais une vanne.** Il publie des capteurs, rien d'autre. C'est une personne qui décide d'arroser.
 
 ## État d'avancement
-Étapes 0 à 4 faites : squelette, faux plan OTF, client de lecture OTF (lecture seule), correspondance planches → vannes, Kc du jour par vanne. La publication MQTT puis le besoin en eau viennent ensuite. Détail : `docs/PLAN.md`, spécification : `docs/SPEC.md`.
+Étapes 0 à 5 faites : squelette, faux plan OTF, client de lecture OTF (lecture seule), correspondance planches → vannes, Kc du jour par vanne, publication MQTT dans Home Assistant (environnement de développement). Le besoin en eau vient ensuite. Détail : `docs/PLAN.md`, spécification : `docs/SPEC.md`.
 
 ## Garanties de sécurité
 - **OTF en lecture seule** : uniquement des `GET` sur une liste blanche (`docs/SPEC.md` § 3), 4 appels par seconde au plus et 30 appels au plus par minute, arrêt après un 429, aucun nouvel essai après un 401.
@@ -24,6 +24,10 @@ npm run otf:verifier      # lit le faux plan et affiche les comptes
 npm run zones:brouillon   # brouillon de config/zones.yaml (n'écrase jamais un fichier)
 npm run zones:valider     # vérifie config/zones.yaml contre le plan
 npm run kc -- 2027-06-15  # Kc de chaque vanne ce jour-là (--detail : planche par planche)
+npm start -- --a-blanc    # montre les messages MQTT, sans rien envoyer
+npm start -- --date=2027-06-15   # publie en dev (broker dans .env)
+npm run surveiller        # au démarrage puis chaque nuit à 02 h 30
+npm run ha:retirer        # retire les capteurs de dev de Home Assistant
 ```
 `scripts/sources.ps1` (ou `.sh`) récupère les dépôts repris dans `vendor/` (non suivi par git).
 
