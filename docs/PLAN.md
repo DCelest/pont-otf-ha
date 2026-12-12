@@ -34,6 +34,12 @@ Fini quand : `npm test` passe (un test vide), `vendor/` contient les trois dép�
 - Boucle quotidienne 02 h 30 + au démarrage ; état `ok` / `perime` / `erreur`.
 - Fini quand : en dev, les capteurs apparaissent dans HA (le maraîcher vérifie l'appareil « Pont OTF » et envoie une capture). **Premier résultat utile.**
 
+## Étape 5b : carte d'irrigation (1 session sans code, puis à estimer) — après la mise en service réelle de l'étape 5
+- Session a, sans code : `docs/PROPOSITION-CARTE.md`. Une carte Home Assistant qui montre d'un coup d'œil l'arrosage en cours sur le plan des jardins : vannes ouvertes, durée restante, prochain départ, et les capteurs du pont (Kc, culture principale, part cultivée).
+- **Affichage seul** : aucune action sur les vannes.
+- La disposition des jardins est dans un fichier de config privé ; le dépôt ne porte qu'un exemple inventé.
+- Fini quand : le maraîcher a validé la proposition.
+
 ## Étape 6 : moteur hydrique (2 sessions, relecture) — après la phase 2
 - Session a, sans code : `docs/PROPOSITION-6.md` (entrées du moteur par vanne, sol, arrosages lus dans l'historique HA, risques). Le maraîcher valide.
 - Session b : branchement de `suivre()`, capteurs manque et remplissage, tests sur les cas partagés `vendor/moteur/cas/`.
