@@ -19,7 +19,17 @@
       "id": 4,
       "name": "Action libre",
       "fqn": null
+    },
+    {
+      "id": 5,
+      "name": "Irrigation",
+      "fqn": null
+    },
+    {
+      "id": 6,
+      "name": "Protection",
+      "fqn": null
     }
   ],
-  "count": 4
+  "count": 6
 }

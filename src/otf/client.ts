@@ -33,6 +33,9 @@ export const ROUTES_AUTORISEES = [
   '/seriesList',
   '/placeList',
   '/actionList',
+  // Noms des méthodes de travail (système d'arrosage, paillage) : docs/PROPOSITION-SYSTEMES.md, page
+  // https://ouvretaferme.gitbook.io/ouvretaferme/endpoints/production/actions-et-materiel/methodes-de-travail (12/12/2026).
+  '/actionMethodList',
   '/taskList',
 ] as const;
 export type RouteOtf = (typeof ROUTES_AUTORISEES)[number];

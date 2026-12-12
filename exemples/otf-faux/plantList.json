@@ -23,7 +23,15 @@
     {
       "id": 6,
       "name": "Plante-sans-Kc (fictive)"
+    },
+    {
+      "id": 7,
+      "name": "Phacélie"
+    },
+    {
+      "id": 8,
+      "name": "Fève"
     }
   ],
-  "count": 6
+  "count": 8
 }

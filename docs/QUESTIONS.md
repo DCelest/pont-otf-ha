@@ -10,7 +10,7 @@ Chaque question a une réponse par défaut, appliquée tant que le maraîcher n'
 | Q4 | Réserve du sol (θu) et profondeur des racines | θu à reprendre des tables de sol du module OTF (`lib/domain/soil-reserve/`), profondeur par culture du module ; marquées « à confirmer » dans `config/sol.yaml`. |
 | Q5 | Saison OTF à lire | La saison en cours (`OTF_SAISON` dans `.env`). |
 | Q6 | Les vergers (zones de verger) sont-ils dans OTF ? | [tranchée, 2026-12-09] Non : vérification réelle de l'étape 2, aucun verger dans OTF. Kc fixe dans `zones.yaml`. |
-| Q7 | Paillage plastique : renseigné où ? | Dans `zones.yaml`, par planche, faute de champ OTF lu par le pont. |
+| Q7 | Paillage plastique : renseigné où ? | [tranchée, 2026-12-12] Dans OTF, intervention « Protection » de la série (méthode = type de paillage) ; l'exception de planche de `zones.yaml` reste prioritaire (`docs/PROPOSITION-SYSTEMES.md`, SPEC § 4). |
 | Q9 | Réserve du sol : Smart Irrigation utilise « eau disponible » 40 mm (jardins) / 80 mm (vergers), alors qu'en logique FAO-56 une RFU de 40 mm correspond à une réserve utile de 80 mm (160 mm vergers). Quelle valeur pour le moteur ? | Le pont suit FAO-56 : réserve utile ≈ 80 mm jardins / 160 mm vergers, RFU = 50 %, marquées « à confirmer » dans `config/sol.yaml` ; même décision à reporter dans Smart Irrigation en phase 2. |
 | Q8 | Heure du passage quotidien | 02 h 30, heure de Paris (après l'ET0 de la veille, bien avant le plan du dimanche à 20 h). |
 | Q10 | Échéances OTF | Clé OTF en lecture seule : noter sa date d'expiration (dans `prive/`) et la recréer avant. Passage de saison à prévoir (étape 5 : capteur d'alerte si `OTF_SAISON` n'est plus la saison en cours). |

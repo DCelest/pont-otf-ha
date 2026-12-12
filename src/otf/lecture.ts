@@ -21,6 +21,8 @@ export type PlanOtf = {
   planches: Liste;
   plantes: Liste;
   actions: Liste;
+  /** Méthodes de travail (GET /actionMethodList) : leur nom dit le système d'arrosage ou le paillage. */
+  methodes: Liste;
   series: Liste;
   emplacements: Liste;
   taches: Liste;
@@ -36,6 +38,7 @@ export async function lirePlan(client: ClientOtf, saison: number, maintenant: ()
   const jardins = await client.liste('/plotList', { saison });
   const planches = await client.liste('/bedList', { saison });
   const actions = await client.liste('/actionList');
+  const methodes = await client.liste('/actionMethodList');
   const plantes = await client.liste('/plantList');
   const series = await client.liste('/seriesList', { saison, avecCultures: true });
   const emplacements = await client.liste('/placeList', { saison });
@@ -51,6 +54,7 @@ export async function lirePlan(client: ClientOtf, saison: number, maintenant: ()
     planches,
     plantes,
     actions,
+    methodes,
     series,
     emplacements,
     taches,
@@ -216,7 +220,8 @@ export async function lireEtRanger(client: ClientOtf, saison: number, fichier: s
 export function lireCache(fichier: string): PlanOtf | null {
   try {
     const p = JSON.parse(readFileSync(fichier, 'utf8')) as Record<string, unknown>;
-    const listes = ['zones', 'jardins', 'planches', 'plantes', 'actions', 'series', 'emplacements', 'taches'];
+    // Un cache d'avant l'étape 4 (sans « methodes ») est refusé : le plan est relu.
+    const listes = ['zones', 'jardins', 'planches', 'plantes', 'actions', 'methodes', 'series', 'emplacements', 'taches'];
     if (typeof p.lueLe !== 'string' || !Number.isInteger(p.saison) || !listes.every((l) => Array.isArray(p[l]))) return null;
     return p as unknown as PlanOtf;
   } catch {

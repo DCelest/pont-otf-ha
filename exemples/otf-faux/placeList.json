@@ -293,7 +293,40 @@
       "series": 8,
       "bed": 211,
       "length": 30
+    },
+    {
+      "id": 50,
+      "series": 9,
+      "bed": 161,
+      "length": 30
+    },
+    {
+      "id": 51,
+      "series": 9,
+      "bed": 162,
+      "length": 30
+    },
+    {
+      "id": 52,
+      "series": 9,
+      "bed": 163,
+      "length": 30
+    },
+    {
+      "id": 53,
+      "series": 9,
+      "bed": 164,
+      "length": 30
+    },
+    {
+      "id": 54,
+      "series": 10,
+      "bed": null,
+      "plot": 6,
+      "length": null,
+      "width": null,
+      "area": 200
     }
   ],
-  "count": 49
+  "count": 54
 }

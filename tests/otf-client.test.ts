@@ -223,8 +223,14 @@ describe('lecture du faux plan', () => {
     const r = resumer(await lire());
     expect(r.jardins).toBe(20);
     expect(r.planches).toBe(320);
-    expect(r.series).toBe(8);
+    expect(r.series).toBe(10);
     expect(r.nomsJardins[0]).toBe('Érable 1');
+  });
+
+  it('lit les méthodes de travail (GET /actionMethodList, liste blanche)', async () => {
+    const plan = await lire();
+    expect(plan.methodes).toHaveLength(10);
+    expect(plan.methodes.map((m) => m.name)).toContain('Reprise aspersion');
   });
 
   it('donne le même résultat en plusieurs petites pages', async () => {
@@ -266,11 +272,12 @@ describe('lecture du faux plan', () => {
     plan.emplacements.push({ id: 90002, series: plan.series[0]!.id, bed: 99999, plot: plan.jardins[0]!.id, area: 120 });
     plan.emplacements.push({ id: 90003, series: plan.series[0]!.id, bed: null, plot: plan.jardins[0]!.id, area: 30 });
     const d = diagnostiquerEmplacements(plan);
-    expect(d.surJardinEntier).toBe(2);
+    expect(d.surJardinEntier).toBe(3); // + la fève du faux plan
     expect(d.jardinInconnu).toBe(0);
-    expect(d.cultures).toHaveLength(1);
-    expect(d.cultures[0]!).toMatchObject({ jardin: plan.jardins[0]!.name, surfaceM2: 150 });
-    expect(d.cultures[0]!.especes.length).toBeGreaterThan(0);
+    expect(d.cultures).toHaveLength(2);
+    const c = d.cultures.find((x) => x.jardin === plan.jardins[0]!.name);
+    expect(c).toMatchObject({ surfaceM2: 150 });
+    expect(c!.especes.length).toBeGreaterThan(0);
   });
 
   it('surface d\'un emplacement : area, sinon longueur × largeur (cm), sinon inconnue (jamais 0)', () => {
@@ -288,8 +295,8 @@ describe('lecture du faux plan', () => {
     plan.emplacements.push({ id: 90004, series: serie, bed: 99999, plot: plan.jardins[0]!.id, area: 10 });
     plan.emplacements.push({ id: 90005, series: serie, bed: 99999, plot: plan.jardins[0]!.id });
     const d = diagnostiquerEmplacements(plan);
-    expect(d.surJardinEntier).toBe(2);
-    expect(d.cultures[0]!.surfaceM2).toBeNull();
+    expect(d.surJardinEntier).toBe(3);
+    expect(d.cultures.find((x) => x.jardin === plan.jardins[0]!.name)!.surfaceM2).toBeNull();
   });
 
   it('planche absente et jardin absent de /plotList : jardin inconnu', async () => {
@@ -298,7 +305,7 @@ describe('lecture du faux plan', () => {
     plan.emplacements.push({ id: 90007, series: plan.series[0]!.id, bed: 99999, area: 5 });
     const d = diagnostiquerEmplacements(plan);
     expect(d.jardinInconnu).toBe(2);
-    expect(d.surJardinEntier).toBe(0);
+    expect(d.surJardinEntier).toBe(1); // la fève du faux plan seulement
   });
 
   it('emplacement illisible : la lecture est refusée', async () => {
@@ -323,14 +330,16 @@ describe('lecture du faux plan', () => {
     plan.emplacements.push({ id: 90008, series: serie, bed: 99999, plot: plan.jardins[0]!.id, length: 30, width: 75 });
     plan.emplacements.push({ id: 90009, series: serie, bed: 99999, plot: plan.jardins[0]!.id, length: 10, width: 100 });
     const d = diagnostiquerEmplacements(plan);
-    expect(d.cultures).toHaveLength(1);
-    expect(d.cultures[0]!.surfaceM2).toBe(32.5);
-    expect(d.cultures[0]!.especes).toEqual([]);
+    expect(d.cultures).toHaveLength(2);
+    const c = d.cultures.find((x) => x.jardin === plan.jardins[0]!.name)!;
+    expect(c.surfaceM2).toBe(32.5);
+    expect(c.especes).toEqual([]);
   });
 
-  it('faux plan intact : aucun emplacement à signaler', async () => {
+  it('faux plan intact : une seule culture sur jardin entier (la fève), rien d\'autre à signaler', async () => {
     const d = diagnostiquerEmplacements(await lire());
-    expect(d).toMatchObject({ sansSerie: 0, serieInconnue: 0, surJardinEntier: 0, jardinInconnu: 0 });
+    expect(d).toMatchObject({ sansSerie: 0, serieInconnue: 0, surJardinEntier: 1, jardinInconnu: 0 });
+    expect(d.cultures).toEqual([{ jardin: 'Frêne 2', especes: ['Fève'], surfaceM2: 200 }]);
   });
 
   it('une lecture qui échoue en cours de route (429 sur /bedList) ne donne aucun plan', async () => {
@@ -350,6 +359,10 @@ describe('cache', () => {
     ecrireCache(plan, fichier);
     expect(lireCache(fichier)?.lueLe).toBe('2027-01-01T00:00:00.000Z');
     writeFileSync(fichier, '{ pas du json', 'utf8');
+    expect(lireCache(fichier)).toBeNull();
+    // Cache d'avant l'étape 4, sans méthodes : refusé, le plan sera relu.
+    const { methodes: _m, ...ancien } = plan;
+    writeFileSync(fichier, JSON.stringify(ancien), 'utf8');
     expect(lireCache(fichier)).toBeNull();
   });
 

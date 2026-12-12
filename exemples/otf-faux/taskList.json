@@ -146,13 +146,181 @@
     },
     {
       "id": 17,
+      "action": 1,
+      "series": 9,
+      "cultivation": 9,
+      "plannedWeek": "2027-W36",
+      "doneWeek": null,
+      "status": "todo"
+    },
+    {
+      "id": 18,
+      "action": 1,
+      "series": 10,
+      "cultivation": 10,
+      "plannedWeek": "2027-W10",
+      "doneWeek": "2027-W10",
+      "status": "done"
+    },
+    {
+      "id": 19,
+      "action": 3,
+      "series": 10,
+      "cultivation": 10,
+      "plannedWeek": "2027-W24",
+      "doneWeek": null,
+      "status": "todo"
+    },
+    {
+      "id": 20,
       "action": 4,
       "series": null,
       "cultivation": null,
       "plannedWeek": "2027-W12",
       "doneWeek": "2027-W12",
       "status": "done"
+    },
+    {
+      "id": 21,
+      "action": 5,
+      "series": 1,
+      "cultivation": null,
+      "plannedWeek": "2027-W14",
+      "doneWeek": "2027-W14",
+      "plannedDate": null,
+      "doneDate": "2027-04-05",
+      "status": "done",
+      "methods": [
+        5
+      ]
+    },
+    {
+      "id": 22,
+      "action": 5,
+      "series": 1,
+      "cultivation": null,
+      "plannedWeek": "2027-W14",
+      "doneWeek": "2027-W14",
+      "plannedDate": null,
+      "doneDate": "2027-04-05",
+      "status": "done",
+      "methods": [
+        1
+      ]
+    },
+    {
+      "id": 23,
+      "action": 6,
+      "series": 1,
+      "cultivation": null,
+      "plannedWeek": "2027-W14",
+      "doneWeek": "2027-W14",
+      "plannedDate": null,
+      "doneDate": "2027-04-05",
+      "status": "done",
+      "methods": [
+        7
+      ]
+    },
+    {
+      "id": 24,
+      "action": 6,
+      "series": 2,
+      "cultivation": null,
+      "plannedWeek": "2027-W18",
+      "doneWeek": "2027-W18",
+      "plannedDate": null,
+      "doneDate": null,
+      "status": "done",
+      "methods": [
+        6
+      ]
+    },
+    {
+      "id": 25,
+      "action": 5,
+      "series": 2,
+      "cultivation": null,
+      "plannedWeek": "2027-W18",
+      "doneWeek": "2027-W18",
+      "plannedDate": null,
+      "doneDate": null,
+      "status": "done",
+      "methods": [
+        1,
+        2
+      ]
+    },
+    {
+      "id": 26,
+      "action": 6,
+      "series": 3,
+      "cultivation": null,
+      "plannedWeek": "2027-W10",
+      "doneWeek": "2027-W10",
+      "plannedDate": null,
+      "doneDate": null,
+      "status": "done",
+      "methods": [
+        8
+      ]
+    },
+    {
+      "id": 27,
+      "action": 6,
+      "series": 3,
+      "cultivation": null,
+      "plannedWeek": "2027-W14",
+      "doneWeek": null,
+      "plannedDate": null,
+      "doneDate": null,
+      "status": "todo",
+      "methods": [
+        9
+      ]
+    },
+    {
+      "id": 28,
+      "action": 5,
+      "series": 4,
+      "cultivation": null,
+      "plannedWeek": "2027-W22",
+      "doneWeek": null,
+      "plannedDate": null,
+      "doneDate": null,
+      "status": "todo",
+      "methods": [
+        10
+      ]
+    },
+    {
+      "id": 29,
+      "action": 5,
+      "series": 5,
+      "cultivation": null,
+      "plannedWeek": "2027-W16",
+      "doneWeek": null,
+      "plannedDate": "2027-04-19",
+      "doneDate": null,
+      "status": "todo",
+      "methods": [
+        3
+      ]
+    },
+    {
+      "id": 30,
+      "action": 5,
+      "series": 6,
+      "cultivation": null,
+      "plannedWeek": "2027-W23",
+      "doneWeek": "2027-W23",
+      "plannedDate": null,
+      "doneDate": "2027-06-10",
+      "status": "done",
+      "methods": [
+        5
+      ]
     }
   ],
-  "count": 17
+  "count": 30
 }

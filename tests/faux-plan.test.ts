@@ -15,8 +15,8 @@ describe('faux plan OTF', () => {
     expect(membres('zoneList')).toHaveLength(5);
     expect(membres('plotList')).toHaveLength(20);
     expect(membres('bedList')).toHaveLength(320);
-    expect(membres('seriesList')).toHaveLength(8);
-    expect(membres('plantList')).toHaveLength(6);
+    expect(membres('seriesList')).toHaveLength(10);
+    expect(membres('plantList')).toHaveLength(8);
   });
 
   it('2 serres de 4 jardins et 12 jardins de plein champ', () => {
@@ -33,7 +33,7 @@ describe('faux plan OTF', () => {
   });
 
   it('le champ count de chaque liste égale le nombre de membres', () => {
-    for (const route of ['zoneList', 'plotList', 'bedList', 'plantList', 'actionList', 'seriesList', 'placeList', 'taskList']) {
+    for (const route of ['zoneList', 'plotList', 'bedList', 'plantList', 'actionList', 'actionMethodList', 'seriesList', 'placeList', 'taskList']) {
       const l = lire(route);
       expect(l.count, route).toBe(l['hydra:member'].length);
     }
@@ -48,7 +48,14 @@ describe('faux plan OTF', () => {
     const plantes = ids('plantList');
     expect(membres('plotList').every((j) => zones.has(j.zone))).toBe(true);
     expect(membres('bedList').every((b) => jardins.has(b.plot))).toBe(true);
-    expect(membres('placeList').every((p) => series.has(p.series) && planches.has(p.bed))).toBe(true);
+    // Une place sans planche est une culture sur jardin entier : elle porte alors son jardin.
+    expect(membres('placeList').every((p) => series.has(p.series) && (planches.has(p.bed) || (p.bed === null && jardins.has(p.plot))))).toBe(true);
+    const methodes = ids('actionMethodList');
+    const actions = ids('actionList');
+    expect(membres('actionMethodList').every((m) => actions.has(m.action))).toBe(true);
+    const avecMethodes = membres('taskList').filter((x) => Array.isArray(x.methods));
+    expect(avecMethodes.length).toBeGreaterThan(0);
+    expect(avecMethodes.every((x) => (x.methods as unknown[]).every((m) => methodes.has(m)))).toBe(true);
     const cultures = membres('seriesList').flatMap((s) => s.cultivations as Record<string, unknown>[]);
     expect(cultures.every((c) => plantes.has(c.plant))).toBe(true);
   });

@@ -28,15 +28,18 @@ Liste blanche (GET uniquement, rien d'autre) :
 | `/plantList` | noms des espèces |
 | `/seriesList?season=S&withCultivations=1` | séries et mises en culture (valeur `1`, confirmée le 9/12/2026, voir ci-dessous) |
 | `/placeList?season=S` | occupation des planches par les séries |
-| `/actionList`, `/taskList` | reconnaître semis et plantation (dates réelles) |
+| `/actionList`, `/taskList` | reconnaître semis et plantation (dates réelles) ; interventions « Irrigation » et « Protection » (méthodes, dates) |
+| `/actionMethodList` | nom des méthodes de travail : système d'arrosage et paillage (ajoutée à l'étape 4, voir ci-dessous) |
 
 Rythme : 250 ms entre deux départs (4 appels/s) **et 30 appels au plus sur toute fenêtre de 60 s** (limite d'OTF) ; le 31ᵉ appel attend qu'une place se libère. Une lecture complète de plus de 30 appels dure donc jusqu'à environ une minute par tranche de 30. `/me` doit désigner une seule ferme : plusieurs fermes (ou aucune) = lecture refusée, rien n'est rangé.
 
 `withCultivations` : OTF a refusé `true` (400, `withCultivations.check`, 9/12/2026). La documentation officielle (https://ouvretaferme.gitbook.io/ouvretaferme/llms-full.txt, lue le 9/12/2026) type ce paramètre « boolean » sans écrire la valeur : on envoie `1` (constante `VALEUR_AVEC_CULTURES`), **confirmé** par la vérification réelle du 9/12/2026 à 18 h 22 (`/seriesList` passe). Les 10 routes de la liste blanche existent toujours dans cette documentation (API 0.1beta).
 
+`/actionMethodList` (étape 4, 12/12/2026) : page « Méthodes de travail », https://ouvretaferme.gitbook.io/ouvretaferme/endpoints/production/actions-et-materiel/methodes-de-travail (lue le 12/12/2026). Lecture seule, même clé (`production:read`), un appel de plus par passage. **À confirmer à la première lecture réelle** : la forme des champs `methods` des tâches (identifiants ou objets ; le pont accepte les deux) et le nom des champs de date précise des tâches (`doneDate`, `plannedDate` supposés ; sinon la semaine).
+
 **Limites officielles OTF** (page « Limites et journal des appels », même source, 9/12/2026), comptées par structure, toutes clés confondues : 8 appels/s, 100/min, et un **quota par jour** : 100 (offre Gestion), 500 (sans offre), 2 000 (offre Pilotage). Au-delà : 429 avec le code `rate_limit_second`, `rate_limit_minute` ou `rate_limit_day` et l'en-tête `Retry-After` (secondes) ; le pont affiche le code `rate_limit_day` et `Retry-After`. Nos limites (4/s, 30/min) restent bien dessous : on les garde. Une lecture complète ≈ 20 appels (plus si plusieurs pages). Le compteur du jour repart à zéro à minuit. Le maraîcher peut consulter le journal des appels dans OTF : Données → Intégrations. (Le retour du 9/12 parlait de 60/min et de quotas 100/500/2 000 : la page officielle dit 100/min ; cela ne change rien à nos limites.)
 
-**Repli** : les mises en culture existent aussi en route séparée `GET /seriesCultivationList` (filtres `season`, `series`; https://ouvretaferme.gitbook.io/ouvretaferme/endpoints/production/plan-de-culture/mises-en-culture, lue le 9/12/2026). **Pas dans la liste blanche** : `withCultivations=1` suffit ; à n'envisager que si ce paramètre changeait encore. Cette page ne donne que des périodes de récolte prévues (pas de dates de semis ni de plantation : les dates réelles viennent de `/taskList`) et **aucun champ de paillage** : le paillage reste dans `config/zones.yaml` (QUESTIONS Q7 confirmée).
+**Repli** : les mises en culture existent aussi en route séparée `GET /seriesCultivationList` (filtres `season`, `series`; https://ouvretaferme.gitbook.io/ouvretaferme/endpoints/production/plan-de-culture/mises-en-culture, lue le 9/12/2026). **Pas dans la liste blanche** : `withCultivations=1` suffit ; à n'envisager que si ce paramètre changeait encore. Cette page ne donne que des périodes de récolte prévues (pas de dates de semis ni de plantation : les dates réelles viennent de `/taskList`) et **aucun champ de paillage** : le paillage reste dans `config/zones.yaml` (QUESTIONS Q7 confirmée). Depuis l'étape 4, il se lit aussi dans les interventions « Protection » de la série (§ 4).
 
 Pagination, 401 et 429 : reprendre la logique de `vendor/module-otf/lib/adapters/otf/read-client.ts` et `docs/otf-contract.md` en la simplifiant (une seule ferme, pas de base de données). Une lecture partielle ou invalide ne remplace pas le cache.
 
@@ -46,6 +49,15 @@ Fichier `config/zones.yaml` (modèle : `config/zones.exemple.yaml`), relu par le
 - les jardins OTF qu'elle arrose (par nom OTF) ;
 - le système d'arrosage par défaut et ses exceptions par planche (goutte-à-goutte, aspersion, micro-aspersion, pendulaire), avec leur intensité en mm/h (mesures de la ferme, fichier privé) ;
 - les coefficients de la ferme : K_abri (0,8 par défaut sous serre, réglable 0,6 à 1).
+
+**Système et paillage du jour** (`docs/PROPOSITION-SYSTEMES.md`, validée le 12/12/2026). Ils se notent dans OTF sur la série, par une intervention datée dont la **méthode** dit le système ou le paillage. La table nom de méthode → système ou type de paillage est dans `config/methodes.yaml` (modèle suivi : `config/methodes.exemple.yaml`). Date d'une intervention : date de réalisation, sinon date prévue, sinon lundi de la semaine réalisée, sinon lundi de la semaine prévue.
+
+| Information | Règle pour un jour J et une planche |
+| --- | --- |
+| Système | 1. reprise (« Reprise aspersion ») commencée depuis moins de 7 jours (réglable) ; 2. sinon la dernière intervention « Irrigation » à système habituel, datée de J ou d'avant ; 3. sinon l'exception de planche de `zones.yaml` ; 4. sinon le système par défaut de la vanne. |
+| Paillage | 1. exception de planche de `zones.yaml` (`paillage: true` = plastique, `false` = aucun) ; 2. sinon la dernière pose de paillage de la série datée de J ou d'avant, sauf « Retrait paillage » plus récent ; 3. sinon non paillé. |
+
+Méthode absente de la table, ou deux systèmes sur une même intervention : intervention ignorée (repli) et signalée. Deux séries le même jour sur une planche : système de l'intervention la plus récente ; planche paillée si l'une des deux l'est ; signalé. Une série posée sur des planches paillées et non paillées : rien de plus (choix C du maraîcher, surestimation acceptée). Par vanne : le système qui couvre la plus grande surface cultivée (Q3), la liste des autres, et « en reprise » si une planche l'est.
 
 Une planche OTF non rattachée est listée dans un capteur d'alerte `pont_otf_planches_orphelines`, jamais ignorée en silence.
 
@@ -63,17 +75,28 @@ Une planche OTF non rattachée est listée dans un capteur d'alerte `pont_otf_pl
 Une culture sur jardin entier **compte dans le Kc de la vanne du jardin**. Les compteurs sont affichés par `otf:verifier` ; à l'étape 5 ils iront dans un capteur d'alerte, jamais ignorés en silence.
 
 ## 5. Kc du jour
-- **Par planche** : Kc du stade de chaque culture en place ce jour-là (tables CRIIAM / FAO-56 du module OTF, `vendor/module-otf/drizzle/0023_crop_water_need.sql` et la logique de `lib/domain/crop-water/`; Kc de Jardins Pentus dans `vendor/moteur/banc/donnees/kc-stades-tlaloc.json` en second choix). Paillage plastique : Kc × 0,9 si renseigné.
-- **Par vanne** : Kc pondéré par la surface des planches cultivées ; on publie aussi la part de surface cultivée. Planche vide : voir `docs/QUESTIONS.md` Q2.
-- **Espèce sans Kc connu** : Kc inconnu pour cette planche, signalé (capteur d'alerte), jamais remplacé par une valeur inventée.
-- Vergers (zones de verger) : pas dans OTF a priori → Kc fixe de `config/zones.yaml` (valeur propre à la ferme).
+Commande : `npm run kc -- AAAA-MM-JJ` (sans date : aujourd'hui). Elle lit le plan (cache ou lecture), `zones.yaml` (faux plan : `config/zones.exemple.yaml`), `especes.yaml` et `methodes.yaml` (sinon leurs exemples), affiche le Kc de chaque vanne et les signalements ; elle ne publie rien.
+
+- **Espèce → culture de référence** : `config/especes.yaml` (modèle `config/especes.exemple.yaml`) rattache chaque nom d'espèce OTF à une culture de référence du module OTF, ou la déclare engrais vert. Une espèce non rattachée a un Kc **inconnu**, signalé, jamais deviné.
+- **Cultures de référence et stades** : tables CRIIAM Sud (escalier, calendrier) et FAO-56 (trapèze) du module OTF, `vendor/module-otf/drizzle/0023_crop_water_need.sql`, et sa logique de stade (`lib/domain/crop-water/stage.ts`, `kc.ts`), reprises dans `src/repris/`. Jour 0 : lundi de la semaine d'implantation (semis direct ou plantation, réalisée sinon prévue) ; présence jusqu'au dimanche de la dernière semaine de récolte (sinon la culture court). Surcharges, stades déclarés et lissage du module : non repris (aucune saisie de la ferme pour l'instant). Le Kc de Jardins Pentus (`vendor/moteur`) n'est pas utilisé.
+- **Engrais vert** : pas de Kc dans la FAO-56 (tableau 12 : aucune ligne engrais vert, vérifié le 12/12/2026) ; le module le traite comme un état de surface, pas comme une culture. Kc = `kc_engrais_vert` de `config/especes.yaml`, coefficient de ferme **à confirmer** ; `null` (par défaut) = inconnu et signalé.
+- **Par planche** : Kc du stade de la culture en place, × facteur de paillage (ci-dessous). Planche vide ce jour-là : non comptée (Q2). Deux cultures le même jour sur une planche : le plus grand des Kc (on ne sous-estime pas le besoin), signalé ; si l'un est inconnu, le Kc de la planche est inconnu.
+- **Culture sur jardin entier** (§ 4) : une « planche » de plus, de la surface de l'emplacement, dans la vanne du jardin.
+- **Par vanne** : Kc = Σ(Kc planche × surface) / Σ surface des planches cultivées. **Inconnu** si une planche cultivée a un Kc ou une surface inconnus ; on donne alors à côté le Kc de la surface connue et la part inconnue, à titre d'information. On publie aussi la part cultivée (surface cultivée / surface des planches de la vanne) et la culture principale (plus grande surface).
+- **Serre** : K_abri (`coefficients.k_abri`, 0,8 par défaut, CRIIAM via le module) n'entre **pas** dans le Kc : il est donné à côté et s'applique à l'ETM (§ 6).
+- **Vergers** : `kc_fixe` et `surface_m2` de `zones.yaml` (pas dans OTF).
+- **Paillage** : facteur sur le Kc, par type, **seulement s'il est sourcé**. Source : FAO-56, chapitre 10 « ETc under various management practices », « Effects of surface mulches », https://www.fao.org/4/X0490E/x0490e0g.htm (lu le 12/12/2026).
+  - plastique (bâche d'ensilage comprise, plastique opaque) : « the Kc values decrease by an average of 10-30% » ; le module OTF retient la plus petite baisse, Kc × 0,9 (`coefficients.paillage_plastique`) ;
+  - organique (paille) : la FAO-56 donne une méthode (évaporation réduite d'environ 5 % par 10 % de sol couvert, appliquée à la part évaporation du Kc), qui demande le taux de couverture et le Kcb : pas de facteur unique → **inconnu**, aucune réduction, signalé ;
+  - toile tissée : aucune source trouvée (la FAO-56 n'en parle pas) → **inconnu**, aucune réduction, signalé.
+- **Système du jour** : calculé et exposé par vanne (§ 4) ; il ne change pas le Kc. « En reprise » est exposé, sans coefficient (à revoir à l'étape 6 avec une source).
 
 ## 6. Moteur hydrique (étape 6)
 `suivre(entree, jeu)` de `vendor/moteur/dist/moteur-hydrique.mjs` (v0.3.0), une unité = une vanne, jeu `JEU_OTF` (journalier) au départ.
 - ETM du jour = ET0 × K_abri × Kc vanne. ET0 : capteurs HA `sensor.exemple_et0_exterieur` / `sensor.exemple_et0_serre` (déjà calculés par Smart Irrigation), sinon Open-Meteo.
 - Pluie : station de la ferme (MQTT `<station>/meteo/state`, champ `rain_total`, cumul depuis toujours : pluie du jour = différence entre deux jours civils, heure de Paris ; `null` = inconnue, jamais 0), `abri: true` sous serre.
 - Sol : argile limoneuse, `theta_u_mm_m` et profondeur de racines dans `config/sol.yaml` (valeurs à sourcer, voir QUESTIONS Q4).
-- Arrosages : historique HA des vannes (ouverture → fermeture) × intensité mm/h du système.
+- Arrosages : historique HA des vannes (ouverture → fermeture) × intensité mm/h du système **du jour de l'arrosage** (§ 4).
 
 ## 7. Ce que HA reçoit (MQTT discovery)
 Préfixe discovery `homeassistant/`, appareil « Pont OTF », un groupe d'entités par vanne `<v>` :

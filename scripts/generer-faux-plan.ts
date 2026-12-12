@@ -68,6 +68,8 @@ const plantes: Json[] = [
   { id: 4, name: 'Poireau' },
   { id: 5, name: 'Courge' },
   { id: 6, name: 'Plante-sans-Kc (fictive)' }, // espèce dont le Kc sera inconnu
+  { id: 7, name: 'Phacélie' }, // engrais vert (config/especes.exemple.yaml)
+  { id: 8, name: 'Fève' },
 ];
 
 const actions: Json[] = [
@@ -75,6 +77,23 @@ const actions: Json[] = [
   { id: 2, name: 'Plantation', fqn: 'plantation' },
   { id: 3, name: 'Récolte', fqn: 'recolte' },
   { id: 4, name: 'Action libre', fqn: null },
+  { id: 5, name: 'Irrigation', fqn: null },
+  { id: 6, name: 'Protection', fqn: null },
+];
+
+// Méthodes de travail (GET /actionMethodList) : noms de docs/PROPOSITION-SYSTEMES.md, plus une méthode
+// absente de la table config/methodes.exemple.yaml (« Arrosage manuel ») pour le cas piège.
+const methodes: Json[] = [
+  { id: 1, name: 'Goutte-à-goutte', action: 5 },
+  { id: 2, name: 'Aspersion', action: 5 },
+  { id: 3, name: 'Micro-aspersion', action: 5 },
+  { id: 4, name: 'Pendulaire', action: 5 },
+  { id: 5, name: 'Reprise aspersion', action: 5 },
+  { id: 6, name: 'Toile tissée', action: 6 },
+  { id: 7, name: "Bâche d'ensilage", action: 6 },
+  { id: 8, name: 'Paille', action: 6 },
+  { id: 9, name: 'Retrait paillage', action: 6 },
+  { id: 10, name: 'Arrosage manuel', action: 5 },
 ];
 
 // Séries : jardin (numéro global), planches visées (1 à n), plante, geste, semaine du geste, récolte.
@@ -88,6 +107,10 @@ const seriesDef = [
   { nom: 'Poireau d\'automne', jardin: 10, de: 1, a: 8, plante: 4, geste: 2, semaine: 20, recolte: [40, 48] },
   { nom: 'Courge de garde', jardin: 13, de: 1, a: 10, plante: 5, geste: 1, semaine: 21, recolte: [36, 41] },
   { nom: 'Culture d\'essai sans Kc', jardin: 14, de: 1, a: 3, plante: 6, geste: 1, semaine: 19, recolte: [30, 32] },
+  // Engrais vert d'automne, sans récolte attendue : il court jusqu'à la fin de la saison.
+  { nom: 'Phacélie d\'automne', jardin: 11, de: 1, a: 4, plante: 7, geste: 1, semaine: 36, recolte: null },
+  // Culture posée sur un jardin entier (pas de planche) : emplacement avec `plot` et `area`.
+  { nom: 'Fève sur jardin entier', jardin: 6, de: 0, a: 0, plante: 8, geste: 1, semaine: 10, recolte: [24, 26] },
 ];
 // Le jardin 5 (premier du Tunnel Frêne) et tous les autres non cités restent vides.
 
@@ -103,7 +126,7 @@ let idTache = 0;
 seriesDef.forEach((s, i) => {
   const idSerie = i + 1;
   const idCulture = idSerie;
-  const [r1, r2] = s.recolte as [number, number];
+  const recolte = s.recolte as [number, number] | null;
   series.push({
     id: idSerie,
     name: s.nom,
@@ -114,12 +137,16 @@ seriesDef.forEach((s, i) => {
       {
         id: idCulture,
         plant: s.plante,
-        harvestWeeks: plage(r1, r2),
-        harvestWeeksExpected: plage(r1, r2),
+        harvestWeeks: recolte ? plage(recolte[0], recolte[1]) : [],
+        harvestWeeksExpected: recolte ? plage(recolte[0], recolte[1]) : [],
       },
     ],
   });
-  for (let k = s.de; k <= s.a; k++) {
+  if (s.de === 0) {
+    idPlace += 1;
+    emplacements.push({ id: idPlace, series: idSerie, bed: null, plot: s.jardin, length: null, width: null, area: 200 });
+  }
+  for (let k = Math.max(s.de, 1); k <= s.a; k++) {
     idPlace += 1;
     emplacements.push({
       id: idPlace,
@@ -139,13 +166,14 @@ seriesDef.forEach((s, i) => {
     doneWeek: faite ? sem(s.semaine) : null,
     status: faite ? 'done' : 'todo',
   });
+  if (!recolte) return;
   idTache += 1;
   taches.push({
     id: idTache,
     action: 3,
     series: idSerie,
     cultivation: idCulture,
-    plannedWeek: sem(r1),
+    plannedWeek: sem(recolte[0]),
     doneWeek: null,
     status: 'todo',
   });
@@ -153,6 +181,43 @@ seriesDef.forEach((s, i) => {
 // Une tâche sans série (ne doit pas être comptée comme semis ni plantation).
 idTache += 1;
 taches.push({ id: idTache, action: 4, series: null, cultivation: null, plannedWeek: sem(12), doneWeek: sem(12), status: 'done' });
+
+// Interventions « Irrigation » et « Protection » (docs/PROPOSITION-SYSTEMES.md § 2). Champs de date
+// `doneDate` / `plannedDate` : noms supposés, à confirmer à la première lecture réelle.
+type Intervention = { serie: number; action: number; methodes: number[]; semaine: number; faite: boolean; jour?: string; prevu?: string };
+const interventions: Intervention[] = [
+  // Tomate précoce : reprise à l'aspersion à la plantation, puis goutte-à-goutte ; bâche d'ensilage.
+  { serie: 1, action: 5, methodes: [5], semaine: 14, faite: true, jour: '2027-04-05' },
+  { serie: 1, action: 5, methodes: [1], semaine: 14, faite: true, jour: '2027-04-05' },
+  { serie: 1, action: 6, methodes: [7], semaine: 14, faite: true, jour: '2027-04-05' },
+  // Tomate tardive : toile tissée (facteur sans source) ; deux systèmes sur une intervention (ignorée).
+  { serie: 2, action: 6, methodes: [6], semaine: 18, faite: true },
+  { serie: 2, action: 5, methodes: [1, 2], semaine: 18, faite: true },
+  // Salade de printemps : paille, puis retrait prévu en semaine 14 (sans date précise).
+  { serie: 3, action: 6, methodes: [8], semaine: 10, faite: true },
+  { serie: 3, action: 6, methodes: [9], semaine: 14, faite: false },
+  // Salade d'été : méthode absente de la table (signalée, repli).
+  { serie: 4, action: 5, methodes: [10], semaine: 22, faite: false },
+  // Carotte : micro-aspersion à une date prévue.
+  { serie: 5, action: 5, methodes: [3], semaine: 16, faite: false, prevu: '2027-04-19' },
+  // Poireau : reprise à l'aspersion commencée le 10 juin (7 jours).
+  { serie: 6, action: 5, methodes: [5], semaine: 23, faite: true, jour: '2027-06-10' },
+];
+for (const it of interventions) {
+  idTache += 1;
+  taches.push({
+    id: idTache,
+    action: it.action,
+    series: it.serie,
+    cultivation: null,
+    plannedWeek: sem(it.semaine),
+    doneWeek: it.faite ? sem(it.semaine) : null,
+    plannedDate: it.prevu ?? null,
+    doneDate: it.jour ?? null,
+    status: it.faite ? 'done' : 'todo',
+    methods: it.methodes,
+  });
+}
 
 const liste = (membres: Json[]) => ({ 'hydra:member': membres, count: membres.length });
 
@@ -164,6 +229,7 @@ const fichiers: Record<string, unknown> = {
   bedList: liste(planches),
   plantList: liste(plantes),
   actionList: liste(actions),
+  actionMethodList: liste(methodes),
   seriesList: liste(series),
   placeList: liste(emplacements),
   taskList: liste(taches),

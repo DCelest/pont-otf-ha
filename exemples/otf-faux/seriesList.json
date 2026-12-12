@@ -255,7 +255,45 @@
           ]
         }
       ]
+    },
+    {
+      "id": 9,
+      "name": "Phacélie d'automne",
+      "season": 2027,
+      "use": "bed",
+      "cycle": "annual",
+      "cultivations": [
+        {
+          "id": 9,
+          "plant": 7,
+          "harvestWeeks": [],
+          "harvestWeeksExpected": []
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Fève sur jardin entier",
+      "season": 2027,
+      "use": "bed",
+      "cycle": "annual",
+      "cultivations": [
+        {
+          "id": 10,
+          "plant": 8,
+          "harvestWeeks": [
+            "2027-W24",
+            "2027-W25",
+            "2027-W26"
+          ],
+          "harvestWeeksExpected": [
+            "2027-W24",
+            "2027-W25",
+            "2027-W26"
+          ]
+        }
+      ]
     }
   ],
-  "count": 8
+  "count": 10
 }

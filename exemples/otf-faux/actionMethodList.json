@@ -1,0 +1,55 @@
+{
+  "hydra:member": [
+    {
+      "id": 1,
+      "name": "Goutte-à-goutte",
+      "action": 5
+    },
+    {
+      "id": 2,
+      "name": "Aspersion",
+      "action": 5
+    },
+    {
+      "id": 3,
+      "name": "Micro-aspersion",
+      "action": 5
+    },
+    {
+      "id": 4,
+      "name": "Pendulaire",
+      "action": 5
+    },
+    {
+      "id": 5,
+      "name": "Reprise aspersion",
+      "action": 5
+    },
+    {
+      "id": 6,
+      "name": "Toile tissée",
+      "action": 6
+    },
+    {
+      "id": 7,
+      "name": "Bâche d'ensilage",
+      "action": 6
+    },
+    {
+      "id": 8,
+      "name": "Paille",
+      "action": 6
+    },
+    {
+      "id": 9,
+      "name": "Retrait paillage",
+      "action": 6
+    },
+    {
+      "id": 10,
+      "name": "Arrosage manuel",
+      "action": 5
+    }
+  ],
+  "count": 10
+}
