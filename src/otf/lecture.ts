@@ -91,7 +91,7 @@ function lireConfiguration(charge: unknown): { seasonFirst: number; seasonLast: 
   return { seasonFirst: premiere as number, seasonLast: derniere as number };
 }
 
-function idRelation(v: unknown): string | null {
+export function idRelation(v: unknown): string | null {
   const c = v && typeof v === 'object' ? ((v as Record<string, unknown>).id ?? (v as Record<string, unknown>)['@id']) : v;
   if (typeof c !== 'string' && typeof c !== 'number') return null;
   return String(c).trim().split('/').filter(Boolean).at(-1) ?? null;

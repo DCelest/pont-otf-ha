@@ -1,0 +1,21 @@
+# Liste des vannes INVENTÉE, pour le faux plan (exemples/otf-faux/).
+# La vraie liste est privée (prive/vannes.yaml) et a la même forme.
+# « jardin_otf_propose » : nom du jardin dans OTF (null pour un verger absent d'OTF).
+
+# intensité en mm/h, facultative (valeurs inventées)
+systemes:
+  goutte_verger: 4
+  aspersion: 8
+  pendulaire: 14
+
+vannes:
+  # Serre : un jardin OTF par vanne
+  - { entite: valve.exemple_serre_1, programmateur: Programmateur A, type: serre, jardin_otf_propose: "Érable 1", systeme: pendulaire }
+  - { entite: valve.exemple_serre_2, programmateur: Programmateur A, type: serre, jardin_otf_propose: "Érable 2", systeme: pendulaire }
+  - { entite: valve.exemple_serre_3, programmateur: Programmateur A, type: serre, jardin_otf_propose: "érable3", systeme: pendulaire } # nom mal écrit exprès
+  # Plein champ
+  - { entite: valve.exemple_champ_1, programmateur: Programmateur B, type: plein_champ, jardin_otf_propose: "Sureau 1", systeme: aspersion }
+  - { entite: valve.exemple_champ_2, programmateur: Programmateur B, type: plein_champ, jardin_otf_propose: "Sureau 2", systeme: aspersion }
+  - { entite: valve.exemple_champ_3, programmateur: Programmateur B, type: plein_champ, jardin_otf_propose: "Jardin absent", systeme: aspersion }
+  # Verger : absent d'OTF, coefficient fixe
+  - { entite: valve.exemple_verger_1, programmateur: Programmateur B, type: verger, jardin_otf_propose: null, systeme: goutte_verger, kc_fixe: 0.7, surface_m2: 100 } # à confirmer
