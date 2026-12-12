@@ -37,6 +37,8 @@ type Capteur = {
   unite?: string;
   mesure?: boolean;
   attributs?: boolean;
+  /** Attributs choisis dans le message d'état (sinon `attributs` : tout le message). */
+  modeleAttributs?: string;
   diagnostic?: boolean;
 };
 
@@ -53,6 +55,7 @@ function discovery(env: Environnement, c: Capteur): Message {
     ...(c.unite === undefined ? {} : { unit_of_measurement: c.unite }),
     ...(c.mesure ? { state_class: 'measurement' } : {}),
     ...(c.attributs ? { json_attributes_topic: c.sujetEtat } : {}),
+    ...(c.modeleAttributs === undefined ? {} : { json_attributes_topic: c.sujetEtat, json_attributes_template: c.modeleAttributs }),
     ...(c.diagnostic ? { entity_category: 'diagnostic' } : {}),
     device: { identifiers: [env.noeud], name: env.appareil, manufacturer: 'pont-otf-ha', model: 'Capteurs seulement' },
     origin: { name: 'pont-otf-ha' },
@@ -75,6 +78,10 @@ export function discoveryVanne(env: Environnement, entite: string): Message[] {
   return [
     discovery(env, { objet: `${v}_kc`, nom: `${v} Kc`, sujetEtat, champ: 'kc', icone: 'mdi:sprout', mesure: true, attributs: true }),
     discovery(env, { objet: `${v}_culture_principale`, nom: `${v} culture principale`, sujetEtat, champ: 'culture_principale', icone: 'mdi:carrot' }),
+    discovery(env, {
+      objet: `${v}_culture_kc_max`, nom: `${v} culture au Kc le plus haut`, sujetEtat, champ: 'culture_kc_max', icone: 'mdi:water-plus',
+      modeleAttributs: "{{ {'kc': value_json.culture_kc_max_kc, 'surface_m2': value_json.culture_kc_max_surface_m2} | tojson }}",
+    }),
     discovery(env, { objet: `${v}_part_cultivee`, nom: `${v} part cultivée`, sujetEtat, champ: 'part_cultivee', icone: 'mdi:grid', unite: '%', mesure: true }),
   ];
 }
@@ -92,6 +99,10 @@ export function etatVanne(env: Environnement, v: VanneJour, date: string): Messa
     kc: situation === 'aucune_culture' ? 0 : arrondi(v.kc, 3),
     culture_principale: v.culturePrincipale ?? (situation === 'aucune_culture' ? 'aucune' : null),
     part_cultivee: enPourcent(v.partCultivee),
+    // Sans culture : « aucune », Kc 0 et 0 m², comme le Kc de la vanne. Kc d'une culture inconnu : tout `null`.
+    culture_kc_max: v.cultureKcMax?.culture ?? (situation === 'aucune_culture' ? 'aucune' : null),
+    culture_kc_max_kc: situation === 'aucune_culture' ? 0 : arrondi(v.cultureKcMax?.kc ?? null, 3),
+    culture_kc_max_surface_m2: situation === 'aucune_culture' ? 0 : arrondi(v.cultureKcMax?.surfaceM2 ?? null, 1),
     date,
     vanne: v.entite,
     type: v.type,

@@ -53,6 +53,9 @@ export type PlancheJour = {
   engraisVertHorsCalcul: boolean;
 };
 
+/** La culture (espèce) au Kc le plus haut d'une vanne : son Kc (paillage compris) et toute sa surface. */
+export type CultureKcMax = { culture: string; kc: number; surfaceM2: number | null };
+
 export type VanneJour = {
   entite: string;
   type: VanneZones['type'];
@@ -65,6 +68,8 @@ export type VanneJour = {
   partCultivee: number | null;
   surfaceCultiveeM2: number | null;
   culturePrincipale: string | null;
+  /** `null` sans culture, ou si le Kc d'une culture présente est inconnu (on ne sait pas laquelle est la plus haute). */
+  cultureKcMax: CultureKcMax | null;
   /** Rien à arroser ce jour, et on en est sûr (aucune culture, aucune série sans date, jour dans la saison lue).
    * `kc` reste `null` ici. */
   aucuneCulture: boolean;
@@ -105,6 +110,32 @@ class Comptes {
 const vannesEtNoms = (l: VanneJour[]) => `${l.length} vanne(s) (${l.map((v) => v.entite).join(', ')})`;
 
 const somme = (l: number[]) => l.reduce((a, b) => a + b, 0);
+
+/**
+ * La culture au Kc le plus haut : c'est elle qui demande le plus d'eau. Le Kc d'une espèce est le plus grand de
+ * ses planches, paillage compris. Égalité (au millième publié) : la plus grande surface, puis l'ordre alphabétique.
+ */
+export function cultureAuKcMax(cultivees: PlancheJour[]): CultureKcMax | null {
+  const especes = new Map<string, { kc: number; connue: number; incomplete: boolean }>();
+  for (const p of cultivees) {
+    const kcParEspece = new Map<string, number>();
+    for (const c of p.cultures) {
+      if (c.kc === null) return null;
+      kcParEspece.set(c.espece, Math.max(c.kc * (p.facteurPaillage ?? 1), kcParEspece.get(c.espece) ?? 0));
+    }
+    for (const [espece, kc] of kcParEspece) {
+      const e = especes.get(espece) ?? { kc: 0, connue: 0, incomplete: false };
+      especes.set(espece, { kc: Math.max(e.kc, kc), connue: e.connue + (p.surfaceM2 ?? 0), incomplete: e.incomplete || p.surfaceM2 === null });
+    }
+  }
+  const millieme = (kc: number) => Math.round(kc * 1000);
+  const premiere = [...especes].sort(
+    (a, b) => millieme(b[1].kc) - millieme(a[1].kc) || b[1].connue - a[1].connue || a[0].localeCompare(b[0], 'fr'),
+  )[0];
+  if (!premiere) return null;
+  const [culture, { kc, connue, incomplete }] = premiere;
+  return { culture, kc, surfaceM2: incomplete ? null : connue };
+}
 
 /** L'exception de zones.yaml qui vise cette planche (`jardin` facultatif si la vanne n'arrose qu'un jardin). */
 function exceptionDe(v: VanneZones, p: Place): ExceptionZones | undefined {
@@ -195,6 +226,7 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
       return {
         entite: v.entite, type: v.type, kc: v.kc_fixe, kcSurfaceConnue: null, partInconnue: null,
         partCultivee: null, surfaceCultiveeM2: v.surface_m2 ?? null, culturePrincipale: 'verger', kAbri, aucuneCulture: false,
+        cultureKcMax: { culture: 'verger', kc: v.kc_fixe, surfaceM2: v.surface_m2 ?? null },
         engraisVertHorsCalcul: { planches: 0, surfaceM2: 0 },
         systeme: v.systeme, systemes: {}, enReprise: false, planches: [],
       };
@@ -286,7 +318,7 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
 
     return {
       entite: v.entite, type: v.type, kc, kcSurfaceConnue: complet ? null : kcSurfaceConnue, partInconnue,
-      partCultivee, surfaceCultiveeM2: surfaceCultivee, culturePrincipale, aucuneCulture, engraisVertHorsCalcul, kAbri, systeme, systemes, enReprise, planches,
+      partCultivee, surfaceCultiveeM2: surfaceCultivee, culturePrincipale, cultureKcMax: cultureAuKcMax(cultivees), aucuneCulture, engraisVertHorsCalcul, kAbri, systeme, systemes, enReprise, planches,
     };
   });
   const informations: string[] = [];

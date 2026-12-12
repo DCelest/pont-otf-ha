@@ -53,8 +53,8 @@ const reponse = (status: number): RequeteFetch => async () => ({ status, ok: fal
 describe('discovery (SPEC § 7)', () => {
   it('appareil dev, identifiants pont_otf_dev_, 36 h d\'expiration, retenue', async () => {
     const p = await preparerPassage(demande(racineJetable()));
-    // 3 capteurs communs + 3 par vanne × 4 vannes
-    expect(p.discovery).toHaveLength(15);
+    // 3 capteurs communs + 4 par vanne × 4 vannes
+    expect(p.discovery).toHaveLength(19);
     expect(p.discovery.every((m) => m.retain)).toBe(true);
     const kc = charge(p, 'homeassistant/sensor/pont_otf_dev/exemple_serre_1_kc/config');
     expect(kc).toMatchObject({
@@ -102,6 +102,23 @@ describe('états, faux plan, 15 juin 2027', () => {
     const p = await preparerPassage(demande(racineJetable()));
     expect(charge(p, CHAMP)).toMatchObject({ kc: null, kc_surface_connue: 0.706, situation: 'kc_inconnu' });
     expect(charge(p, 'pont-otf-dev/vanne/exemple_verger_1')).toMatchObject({ kc: 0.7, part_cultivee: null, situation: 'ok' });
+  });
+
+  it('culture au Kc le plus haut : capteur avec son Kc et sa surface en attributs', async () => {
+    const p = await preparerPassage(demande(racineJetable()));
+    expect(charge(p, 'homeassistant/sensor/pont_otf_dev/exemple_serre_1_culture_kc_max/config')).toMatchObject({
+      default_entity_id: 'sensor.pont_otf_dev_exemple_serre_1_culture_kc_max',
+      state_topic: SERRE,
+      value_template: '{{ value_json.culture_kc_max }}',
+      json_attributes_topic: SERRE,
+      json_attributes_template: "{{ {'kc': value_json.culture_kc_max_kc, 'surface_m2': value_json.culture_kc_max_surface_m2} | tojson }}",
+    });
+    // Tomate : 0,9 sous toile tissée (0,81 sous bâche), devant la fève 0,63 et la salade 0,4 ; 16 × 22,5 = 360 m².
+    expect(charge(p, SERRE)).toMatchObject({ culture_kc_max: 'Tomate', culture_kc_max_kc: 0.9, culture_kc_max_surface_m2: 360 });
+    // Une espèce sans Kc : on ne sait pas quelle culture est la plus haute.
+    expect(charge(p, CHAMP)).toMatchObject({ culture_kc_max: null, culture_kc_max_kc: null, culture_kc_max_surface_m2: null, culture_principale: 'Courge' });
+    expect(charge(p, 'pont-otf-dev/vanne/exemple_verger_1')).toMatchObject({ culture_kc_max: 'verger', culture_kc_max_kc: 0.7, culture_kc_max_surface_m2: 100 });
+    expect(charge(p, 'pont-otf-dev/vanne/exemple_champ_2')).toMatchObject({ culture_kc_max: 'aucune', culture_kc_max_kc: 0, culture_kc_max_surface_m2: 0 });
   });
 
   it('planches vides : Kc 0 et « aucune_culture », distinct de « Kc inconnu »', async () => {

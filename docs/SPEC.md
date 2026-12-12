@@ -106,6 +106,7 @@ Préfixe discovery `homeassistant/`, appareil « Pont OTF », un groupe d'entit�
 | --- | --- | --- |
 | `sensor.pont_otf_<v>_kc` | — | 5 |
 | `sensor.pont_otf_<v>_culture_principale` | texte | 5 |
+| `sensor.pont_otf_<v>_culture_kc_max` (attributs `kc`, `surface_m2`) | texte | 5 |
 | `sensor.pont_otf_<v>_part_cultivee` | % | 5 |
 | `sensor.pont_otf_<v>_manque` | mm | 6 |
 | `sensor.pont_otf_<v>_remplissage` | % | 6 |
@@ -117,6 +118,7 @@ Préfixe discovery `homeassistant/`, appareil « Pont OTF », un groupe d'entit�
 **Étape 5 (réalisée)**.
 - Environnement `PONT_ENV` : `dev` (défaut) publie sous `pont-otf-dev/`, appareil « Pont OTF (dev) », entités `sensor.pont_otf_dev_…` ; `prod` sous `pont-otf/`, « Pont OTF », `sensor.pont_otf_…`. `<v>` est le nom de la vanne sans `valve.`.
 - Sujets : discovery `homeassistant/sensor/<nœud>/<objet>/config` ; états `…/etat`, `…/alertes`, `…/planches_orphelines`, `…/vanne/<v>` (JSON). Aucun autre sujet ne passe (`sujetPermis`). `retain` : discovery et état du pont seulement.
+- `culture_kc_max` : la culture (espèce) au Kc le plus haut ce jour, celle qui compte pour l'arrosage. Kc paillage compris, surface de toute l'espèce sur la vanne ; égalité : la plus grande surface, puis l'ordre alphabétique. Verger : `verger`. Sans culture : `aucune` (Kc 0, 0 m²). Kc d'une culture présente inconnu : inconnu. `culture_principale` reste la plus grande surface.
 - Capteurs en plus : `pont_otf_alertes` (nombre de lignes **à traiter** ; attributs : `a_traiter`, `informations`, espèces sans Kc, analogies, paillages sans facteur, méthodes inconnues, jardins sans vanne, planches hors plan, saison à vérifier, compteurs d'emplacements) et `pont_otf_planches_orphelines`.
 - Attribut `situation` d'une vanne : `ok`, `aucune_culture` (rien à arroser : `kc` publié 0, part cultivée 0 %) ou `kc_inconnu`. Une valeur inconnue apparaît « inconnu » dans HA, jamais 0. `aucune_culture` n'est dit que si c'est certain (aucune série sans date ou inconnue chez la vanne, aucun emplacement au jardin introuvable, jour dans la saison lue).
 - `ok` : OTF lu à ce passage ; `perime` : lecture échouée, dernier plan lu republié ; `erreur` : ni l'un ni l'autre, ou `zones.yaml` en erreur (aucun Kc publié). Un jardin sans vanne n'empêche pas de publier (planches orphelines signalées).

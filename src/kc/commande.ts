@@ -38,6 +38,8 @@ function ligneVanne(v: VanneJour): string {
   }
   if (v.type !== 'verger') morceaux.push(`part cultivée ${pourcent(v.partCultivee)}`);
   morceaux.push(`culture principale ${v.culturePrincipale ?? 'aucune'}`);
+  const max = v.cultureKcMax;
+  if (v.type !== 'verger' && max) morceaux.push(`Kc le plus haut ${max.culture} ${nombre(max.kc)} (${max.surfaceM2 ?? '?'} m²)`);
   const ev = v.engraisVertHorsCalcul;
   if (ev.planches > 0) morceaux.push(`engrais vert hors calcul : ${ev.planches} planche(s), ${ev.surfaceM2 ?? '?'} m²`);
   const autres = Object.keys(v.systemes).filter((s) => s !== v.systeme);

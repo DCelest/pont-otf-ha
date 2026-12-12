@@ -1,7 +1,7 @@
 // Retours du premier passage réel (alertes, vanne sans culture, séries sans tâche, futurs jardins), sur le faux plan.
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { calculerKc, type Zones } from '../src/kc/calcul.ts';
+import { calculerKc, cultureAuKcMax, type PlancheJour, type Zones } from '../src/kc/calcul.ts';
 import { semainePrevue, seriesDatees } from '../src/kc/cultures.ts';
 import { lireEspeces, type Especes } from '../src/kc/especes.ts';
 import { lireMethodes, type TableMethodes } from '../src/kc/methodes.ts';
@@ -119,6 +119,44 @@ describe('Y2 : vanne sans culture ce jour', () => {
     sansTache(p).cultivations = [];
     expect(calcul(p, '2027-01-15').aTraiter.join()).toContain('aucune mise en culture lisible');
     expect(etat(p, '2027-01-15', SERRE)).toMatchObject({ kc: null, situation: 'kc_inconnu' });
+  });
+});
+
+describe('Z2 : culture au Kc le plus haut', () => {
+  const planche = (surfaceM2: number | null, cultures: [string, number | null][], facteurPaillage: number | null = 1) =>
+    ({ surfaceM2, facteurPaillage, cultures: cultures.map(([espece, kc]) => ({ espece, kc })) }) as PlancheJour;
+
+  it('le plus grand Kc gagne, même sur une petite surface ; sa surface est toute celle de l\'espèce', () => {
+    const planches = [planche(300, [['Courge', 1]]), planche(20, [['Chou', 1.05]]), planche(20, [['Chou', 0.7]])];
+    expect(cultureAuKcMax(planches)).toEqual({ culture: 'Chou', kc: 1.05, surfaceM2: 40 });
+  });
+
+  it('égalité : la plus grande surface, puis l\'ordre alphabétique', () => {
+    expect(cultureAuKcMax([planche(10, [['Ail', 1]]), planche(30, [['Poireau', 1]])])?.culture).toBe('Poireau');
+    expect(cultureAuKcMax([planche(10, [['Poireau', 1]]), planche(10, [['Ail', 1]])])?.culture).toBe('Ail');
+  });
+
+  it('paillage compris : 1,0 × 0,9 = 0,9 passe derrière 0,95', () => {
+    const planches = [planche(50, [['Melon', 1]], 0.9), planche(10, [['Céleri', 0.95]])];
+    expect(cultureAuKcMax(planches)).toEqual({ culture: 'Céleri', kc: 0.95, surfaceM2: 10 });
+  });
+
+  it('deux cultures sur une planche : la plus haute des deux', () => {
+    expect(cultureAuKcMax([planche(30, [['Salade', 0.4], ['Tomate', 0.9]])])).toEqual({ culture: 'Tomate', kc: 0.9, surfaceM2: 30 });
+  });
+
+  it('surface inconnue : `null`, jamais 0 ; un Kc inconnu ou aucune culture : rien', () => {
+    expect(cultureAuKcMax([planche(null, [['Tomate', 0.9]])])).toEqual({ culture: 'Tomate', kc: 0.9, surfaceM2: null });
+    expect(cultureAuKcMax([planche(30, [['Tomate', 0.9]]), planche(5, [['Inconnue', null]])])).toBeNull();
+    expect(cultureAuKcMax([])).toBeNull();
+  });
+
+  it('faux plan, plein champ, 15 juin : un engrais vert à 1,15 sur 90 m² passe devant la courge, culture principale', () => {
+    const e: Especes = { ...especes, parNom: new Map(especes.parNom), kcEngraisVert: 1.15, joursEngraisVert: 999 };
+    e.parNom.set('Plante-sans-Kc (fictive)', { kind: 'engrais_vert' });
+    const v = calculerKc(plan, zones, e, methodes, '2027-06-15').vannes.find((x) => x.entite === 'valve.exemple_champ_1')!;
+    expect(v.culturePrincipale).toBe('Courge');
+    expect(v.cultureKcMax).toEqual({ culture: 'Plante-sans-Kc (fictive)', kc: 1.15, surfaceM2: 90 });
   });
 });
 
