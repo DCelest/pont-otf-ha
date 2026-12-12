@@ -79,17 +79,18 @@ export function discoveryVanne(env: Environnement, entite: string): Message[] {
   ];
 }
 
-/** `rien_a_arroser` (aucune culture à arroser) n'est pas `kc_inconnu` (des cultures, mais un Kc manquant). */
-export function situationVanne(v: VanneJour): 'ok' | 'rien_a_arroser' | 'kc_inconnu' {
+/** `aucune_culture` (rien à arroser) n'est pas `kc_inconnu` (une culture ou une série, mais un Kc manquant). */
+export function situationVanne(v: VanneJour): 'ok' | 'aucune_culture' | 'kc_inconnu' {
   if (v.kc !== null) return 'ok';
-  return v.type === 'verger' || v.planches.some((p) => p.cultures.length > 0) ? 'kc_inconnu' : 'rien_a_arroser';
+  return v.aucuneCulture ? 'aucune_culture' : 'kc_inconnu';
 }
 
 export function etatVanne(env: Environnement, v: VanneJour, date: string): Message {
   const situation = situationVanne(v);
   const charge = {
-    kc: arrondi(v.kc, 3),
-    culture_principale: v.culturePrincipale ?? (situation === 'rien_a_arroser' ? 'aucune' : null),
+    // Aucune culture : 0 publié (le capteur reste un nombre dans HA), dit par `situation`. Kc inconnu : `null`.
+    kc: situation === 'aucune_culture' ? 0 : arrondi(v.kc, 3),
+    culture_principale: v.culturePrincipale ?? (situation === 'aucune_culture' ? 'aucune' : null),
     part_cultivee: enPourcent(v.partCultivee),
     date,
     vanne: v.entite,

@@ -1,6 +1,7 @@
-// Le capteur d'alerte : tout ce que `npm run kc` signale, rangé par genre, plus les compteurs du plan.
-// Rien n'est ignoré en silence (SPEC § 4).
+// Le capteur d'alerte : ce que `npm run kc` signale, plus les compteurs du plan. Deux listes : « à traiter »
+// (comptée dans l'état du capteur : une action du maraîcher) et « informations ». Rien n'est ignoré en silence (SPEC § 4).
 import type { ResultatKc, Zones } from '../kc/calcul.ts';
+import { placesDuPlan, seriesDatees } from '../kc/cultures.ts';
 import type { Especes } from '../kc/especes.ts';
 import { diagnostiquerEmplacements, type PlanOtf } from '../otf/lecture.ts';
 import { jardinsDuPlan } from '../zones/commun.ts';
@@ -9,14 +10,17 @@ export type JardinSansVanne = {
   jardin: string;
   planches: number;
   cultures_sur_jardin_entier: number;
+  /** Au moins une série de la saison y est posée. Sans culture : simple information (futur jardin). */
+  cultive: boolean;
   /** Déclaré dans `jardins_sans_vanne` de zones.yaml : voulu. Sinon ses planches sont orphelines. */
   declare: boolean;
 };
 
 export type Alertes = {
-  /** Nombre de signalements. */
+  /** Nombre de lignes « à traiter ». */
   nombre: number;
-  signalements: string[];
+  a_traiter: string[];
+  informations: string[];
   /** `null` partout ci-dessous : pas calculé à ce passage (inconnu), à ne pas confondre avec « aucun ». */
   especes_sans_kc: string[] | null;
   analogies: string[] | null;
@@ -29,8 +33,11 @@ export type Alertes = {
   emplacements: { sans_serie: number; serie_inconnue: number; sur_jardin_entier: number; jardin_inconnu: number } | null;
 };
 
-/** Les attributs HA restent petits : au-delà, la liste est coupée et le dit. */
+/** Les attributs HA restent petits : au-delà, chaque liste est coupée et le dit. */
 export const SIGNALEMENTS_MAX = 100;
+
+const coupee = (l: string[]) =>
+  l.length > SIGNALEMENTS_MAX ? [...l.slice(0, SIGNALEMENTS_MAX), `… et ${l.length - SIGNALEMENTS_MAX} autres (voir npm run kc).`] : l;
 
 const tries = (l: Iterable<string>) => [...new Set(l)].sort((a, b) => a.localeCompare(b, 'fr'));
 
@@ -53,9 +60,10 @@ export type DonneesAlertes = {
 };
 
 export function construireAlertes(d: DonneesAlertes): Alertes {
-  const signalements = [...d.messages];
+  const aTraiter = [...d.messages];
+  const informations: string[] = [];
   const saison = saisonAVerifier(d.saison, d.date);
-  if (saison) signalements.push(saison);
+  if (saison) aTraiter.push(saison);
 
   const planches = d.resultat?.vannes.flatMap((v) => v.planches) ?? [];
   const cultures = planches.flatMap((p) => p.cultures);
@@ -65,7 +73,7 @@ export function construireAlertes(d: DonneesAlertes): Alertes {
       return r?.kind === 'reference' && r.analogie ? [`${c.espece} → ${r.culture.id}`] : [];
     }),
   );
-  if (analogies.length) signalements.push(`Kc pris par analogie (à valider) : ${analogies.join(', ')}.`);
+  if (analogies.length) informations.push(`Kc pris par analogie (à valider) : ${analogies.join(', ')}.`);
 
   const tous: JardinSansVanne[] = [];
   let horsPlan: number | null = null;
@@ -75,29 +83,38 @@ export function construireAlertes(d: DonneesAlertes): Alertes {
   if (d.plan) {
     const jardins = jardinsDuPlan(d.plan);
     horsPlan = jardins.planchesSansJardin;
-    if (horsPlan) signalements.push(`Planches dont le jardin n'est pas dans le plan OTF : ${horsPlan}.`);
+    if (horsPlan) informations.push(`Planches dont le jardin n'est pas dans le plan OTF : ${horsPlan}.`);
     const e = diagnostiquerEmplacements(d.plan);
     emplacements = { sans_serie: e.sansSerie, serie_inconnue: e.serieInconnue, sur_jardin_entier: e.surJardinEntier, jardin_inconnu: e.jardinInconnu };
-    if (e.jardinInconnu) signalements.push(`Emplacements dont le jardin est inconnu : ${e.jardinInconnu} (culture non comptée).`);
-    if (e.serieInconnue) signalements.push(`Emplacements dont la série est inconnue ou d'une autre saison : ${e.serieInconnue}.`);
+    // Avec un résultat, le calcul le dit déjà.
+    if (e.jardinInconnu && !d.resultat) aTraiter.push(`Emplacements dont le jardin est inconnu : ${e.jardinInconnu} (culture non comptée).`);
+    if (e.serieInconnue) informations.push(`Emplacements dont la série est inconnue ou d'une autre saison : ${e.serieInconnue}.`);
     if (d.zones) {
       const rattaches = new Set(d.zones.vannes.flatMap((v) => v.jardins_otf));
       const declares = new Set(d.zones.jardins_sans_vanne ?? []);
+      const cultives = new Set([...placesDuPlan(d.plan, seriesDatees(d.plan)).values()].filter((p) => p.series.length).map((p) => p.jardin));
       for (const j of jardins.jardins) {
         if (rattaches.has(j.nom) || (!j.planches.length && !j.culturesEntieres)) continue;
-        tous.push({ jardin: j.nom, planches: j.planches.length, cultures_sur_jardin_entier: j.culturesEntieres, declare: declares.has(j.nom) });
+        tous.push({ jardin: j.nom, planches: j.planches.length, cultures_sur_jardin_entier: j.culturesEntieres, cultive: cultives.has(j.nom), declare: declares.has(j.nom) });
       }
     }
   }
-  const orphelines = tous.filter((j) => !j.declare);
-  for (const o of orphelines) signalements.push(`Jardin sans vanne : « ${o.jardin} » (planches orphelines, à rattacher dans zones.yaml).`);
-  signalements.push(...(d.resultat?.signalements ?? []));
+  const orphelines = tous.filter((j) => !j.declare && j.cultive);
+  for (const o of orphelines) aTraiter.push(`Jardin cultivé sans vanne : « ${o.jardin} » (à rattacher dans zones.yaml).`);
+  const futurs = tous.filter((j) => !j.declare && !j.cultive);
+  if (futurs.length) {
+    const n = futurs.reduce((total, j) => total + j.planches, 0);
+    informations.push(`Jardins sans vanne ni culture : ${futurs.map((j) => j.jardin).join(', ')} (${n} planches).`);
+  }
+  const voulus = tous.filter((j) => j.declare && j.cultive);
+  if (voulus.length) informations.push(`Jardins cultivés, déclarés sans vanne : ${voulus.map((j) => j.jardin).join(', ')}.`);
+  aTraiter.push(...(d.resultat?.aTraiter ?? []));
+  informations.push(...(d.resultat?.informations ?? []));
 
   return {
-    nombre: signalements.length,
-    signalements: signalements.length > SIGNALEMENTS_MAX
-      ? [...signalements.slice(0, SIGNALEMENTS_MAX), `… et ${signalements.length - SIGNALEMENTS_MAX} autres (voir npm run kc).`]
-      : signalements,
+    nombre: aTraiter.length,
+    a_traiter: coupee(aTraiter),
+    informations: coupee(informations),
     especes_sans_kc: d.resultat ? tries(cultures.filter((c) => c.reference === null).map((c) => c.espece)) : null,
     analogies: d.resultat ? analogies : null,
     paillages_sans_facteur: d.resultat ? tries(planches.flatMap((p) => (p.paillage !== null && p.facteurPaillage === null ? [p.paillage] : []))) : null,

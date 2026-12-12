@@ -40,7 +40,7 @@ describe('paillage par planche (facteur seulement s\'il est sourcé)', () => {
   it('toile tissée : aucun facteur sourcé, aucune réduction, signalé', () => {
     const { p, r } = planche(plan, zones, '2027-06-15', SERRE, 'Érable 2', '1');
     expect(p).toMatchObject({ paillage: 'toile_tissee', facteurPaillage: null, kc: 0.9 });
-    expect(r.signalements.some((s) => s.startsWith('Paillage « toile_tissee » : aucun facteur sourcé'))).toBe(true);
+    expect(r.informations.some((s) => s.startsWith('Paillage « toile_tissee » : aucun facteur sourcé'))).toBe(true);
   });
 
   it('paille (organique) : aucun facteur unique, aucune réduction ; retirée le lundi de la semaine 14 (5 avril)', () => {
@@ -66,7 +66,7 @@ describe('paillage par planche (facteur seulement s\'il est sourcé)', () => {
     // paille posée le 8 mars (série 3), bâche le 19 avril (série 4) : la bâche, plus récente. Kc max 0,7 × 0,9.
     expect(pl).toMatchObject({ paillage: 'plastique', facteurPaillage: 0.9 });
     expect(pl.kc).toBeCloseTo(0.63, 10);
-    expect(r.signalements.some((x) => x.includes('plusieurs séries paillées sur une planche'))).toBe(true);
+    expect(r.informations.some((x) => x.includes('plusieurs séries paillées sur une planche'))).toBe(true);
   });
 
   it('paillage_plastique de zones.yaml est bien le facteur appliqué', () => {
@@ -85,13 +85,13 @@ describe('système du jour', () => {
   it('intervention à deux systèmes : ignorée, signalée, système de la vanne', () => {
     const { p, r } = planche(plan, zones, '2027-06-15', SERRE, 'Érable 2', '1');
     expect(p).toMatchObject({ systeme: 'pendulaire', origineSysteme: 'vanne' });
-    expect(r.signalements).toContain('Série « Tomate tardive » : intervention à plusieurs systèmes (goutte_planche, aspersion), ignorée.');
+    expect(r.aTraiter).toContain('Série « Tomate tardive » : intervention à plusieurs systèmes (goutte_planche, aspersion), ignorée.');
   });
 
   it('méthode absente de la table : ignorée et signalée', () => {
     const { p, r } = planche(plan, zones, '2027-06-15', SERRE, 'Érable 3', '3');
     expect(p.origineSysteme).toBe('vanne');
-    expect(r.signalements).toContain('Série « Salade d\'été » : méthode « Arrosage manuel » absente de methodes.yaml, ignorée.');
+    expect(r.aTraiter).toContain('Série « Salade d\'été » : méthode « Arrosage manuel » absente de methodes.yaml, ignorée.');
   });
 
   it('date prévue : micro-aspersion à partir du 26 avril (semée le 19) ; avant, le système de la vanne', () => {
@@ -124,7 +124,7 @@ describe('système du jour', () => {
     p.taches.push({ id: 9002, action: 5, series: 4, plannedWeek: '2027-W15', doneWeek: null, status: 'todo', methods: [2] });
     const { p: pl, r } = planche(p, zones, '2027-04-20', SERRE, 'Érable 3', '3');
     expect(pl).toMatchObject({ systeme: 'aspersion', origineSysteme: 'serie' });
-    expect(r.signalements.some((s) => s.includes('séries à systèmes différents sur une planche'))).toBe(true);
+    expect(r.informations.some((s) => s.includes('séries à systèmes différents sur une planche'))).toBe(true);
   });
 
   it('méthodes données en objets { id } : acceptées (forme à confirmer à la première lecture réelle)', () => {

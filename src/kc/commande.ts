@@ -7,6 +7,7 @@ import { isValidDateKey } from '../repris/dates.ts';
 import { ErreurZones, estObjet, jardinsDuPlan, lireYaml } from '../zones/commun.ts';
 import type { Appel } from '../zones/commandes.ts';
 import { validerZones } from '../zones/valider.ts';
+import { saisonAVerifier } from '../publication/alertes.ts';
 import { calculerKc, type VanneJour, type Zones } from './calcul.ts';
 import { lireEspeces } from './especes.ts';
 import { lireMethodes } from './methodes.ts';
@@ -31,7 +32,7 @@ const nombre = (v: number | null, chiffres = 3) => (v === null ? 'inconnu' : Str
 const pourcent = (v: number | null) => (v === null ? 'inconnue' : `${Math.round(v * 100)} %`);
 
 function ligneVanne(v: VanneJour): string {
-  const morceaux = [`Kc ${nombre(v.kc)}`];
+  const morceaux = [v.aucuneCulture ? 'aucune culture à arroser' : `Kc ${nombre(v.kc)}`];
   if (v.kc === null && v.kcSurfaceConnue !== null) {
     morceaux.push(`(surface connue : ${nombre(v.kcSurfaceConnue)}, part inconnue ${pourcent(v.partInconnue)})`);
   }
@@ -90,7 +91,11 @@ export async function commandeKc(appel: Appel): Promise<number> {
     }
   }
   appel.ecrire('');
-  appel.ecrire(`Signalements : ${r.signalements.length}`);
-  for (const s of r.signalements) appel.ecrire(`  - ${s}`);
+  const saison = saisonAVerifier(plan.saison, date);
+  const aTraiter = saison ? [saison, ...r.aTraiter] : r.aTraiter;
+  appel.ecrire(`À traiter : ${aTraiter.length}`);
+  for (const s of aTraiter) appel.ecrire(`  - ${s}`);
+  appel.ecrire('Pour information :');
+  for (const s of r.informations) appel.ecrire(`  - ${s}`);
   return 0;
 }

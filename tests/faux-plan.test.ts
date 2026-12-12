@@ -15,7 +15,7 @@ describe('faux plan OTF', () => {
     expect(membres('zoneList')).toHaveLength(5);
     expect(membres('plotList')).toHaveLength(20);
     expect(membres('bedList')).toHaveLength(320);
-    expect(membres('seriesList')).toHaveLength(10);
+    expect(membres('seriesList')).toHaveLength(11);
     expect(membres('plantList')).toHaveLength(8);
   });
 

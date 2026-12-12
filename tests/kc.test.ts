@@ -68,7 +68,7 @@ describe('Kc par vanne, faux plan, 15 juin 2027 (3 cas vérifiés à la main)', 
     expect(v.partInconnue).toBeCloseTo(90 / 810, 10);
     expect(v.partCultivee).toBeCloseTo(810 / 3840, 10);
     expect(v.culturePrincipale).toBe('Courge');
-    expect(r.signalements.some((s) => s.includes('Plante-sans-Kc') && s.includes('Kc inconnu'))).toBe(true);
+    expect(r.aTraiter.some((s) => s.includes('Plante-sans-Kc') && s.includes('Kc inconnu'))).toBe(true);
   });
 
   it('verger : Kc fixe de zones.yaml', () => {
@@ -82,7 +82,8 @@ describe('cas pièges', () => {
     const v = vanne(r, SERRE);
     expect(v.kc).toBeNull();
     expect(v.partCultivee).toBe(0);
-    expect(r.signalements).toContain(`${SERRE} : aucune culture à arroser ce jour, pas de Kc.`);
+    expect(v.aucuneCulture).toBe(true);
+    expect(r.informations).toContain(`Aucune culture à arroser ce jour : 3 vanne(s) (${SERRE}, ${CHAMP}, valve.exemple_champ_2).`);
   });
 
   it('planche vide à côté de planches cultivées : non comptée dans le Kc (Q2)', () => {
@@ -109,7 +110,7 @@ describe('cas pièges', () => {
     // printemps : J43 (plantée le 8 mars) → 0,7 ; été : J8 (plantée le 12 avril) → 0,4. Le plus grand : 0,7.
     expect(planche.cultures.map((c) => c.kc).sort()).toEqual([0.4, 0.7]);
     expect(planche.kc).toBe(0.7);
-    expect(r.signalements.some((s) => s.includes('plusieurs cultures le même jour'))).toBe(true);
+    expect(r.informations.some((s) => s.startsWith('Plusieurs cultures le même jour'))).toBe(true);
   });
 
   it('deux cultures dont une sans Kc sur une planche : Kc de la planche inconnu', () => {
@@ -151,7 +152,7 @@ describe('cas pièges', () => {
     expect(v.kcSurfaceConnue).toBe(temoin.kcSurfaceConnue);
     expect(v.surfaceCultiveeM2).toBe(temoin.surfaceCultiveeM2);
     expect(v.partCultivee).toBe(temoin.partCultivee);
-    expect(r.signalements).toContain(`${CHAMP} : 4 planche(s) d'engrais vert hors calcul (non arrosée(s)).`);
+    expect(r.informations).toContain('Engrais vert hors calcul : 1 vanne(s), 4 planche(s).');
   });
 
   it('engrais vert sorti avec une autre culture sur la même planche : la planche reste comptée avec l\'autre culture', () => {
@@ -180,7 +181,7 @@ describe('cas pièges', () => {
       const r = calculerKc(plan, zones, { ...especes, ...incomplet }, methodes, jourZero());
       expect(sureau3(r)).toHaveLength(4);
       expect(sureau3(r).every((x) => x.kc === null)).toBe(true);
-      expect(r.signalements.some((x) => x.includes('Engrais vert « Phacélie »'))).toBe(true);
+      expect(r.aTraiter.some((x) => x.includes('Engrais vert « Phacélie »'))).toBe(true);
     }
   });
 
@@ -194,11 +195,12 @@ describe('cas pièges', () => {
     expect(v.partCultivee).toBeNull();
   });
 
-  it('série sans semis ni plantation : ignorée et signalée', () => {
+  it('série sans semis ni plantation ni date prévue : ignorée et signalée', () => {
     const p = copie(plan);
+    delete p.series.find((s) => s.id === 6)!.bedStartCalculated;
     p.taches = p.taches.filter((t) => !(t.series === 6 && (t.action === 1 || t.action === 2)));
     const r = calculerKc(p, zones, especes, methodes, '2027-06-15');
-    expect(r.signalements.some((s) => s.includes('Poireau d\'automne') && s.includes('ignorée'))).toBe(true);
+    expect(r.aTraiter.some((s) => s.includes('Poireau d\'automne') && s.includes('ignorée'))).toBe(true);
   });
 });
 

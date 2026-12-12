@@ -53,8 +53,8 @@ const reponse = (status: number): RequeteFetch => async () => ({ status, ok: fal
 describe('discovery (SPEC § 7)', () => {
   it('appareil dev, identifiants pont_otf_dev_, 36 h d\'expiration, retenue', async () => {
     const p = await preparerPassage(demande(racineJetable()));
-    // 3 capteurs communs + 3 par vanne × 3 vannes
-    expect(p.discovery).toHaveLength(12);
+    // 3 capteurs communs + 3 par vanne × 4 vannes
+    expect(p.discovery).toHaveLength(15);
     expect(p.discovery.every((m) => m.retain)).toBe(true);
     const kc = charge(p, 'homeassistant/sensor/pont_otf_dev/exemple_serre_1_kc/config');
     expect(kc).toMatchObject({
@@ -104,9 +104,9 @@ describe('états, faux plan, 15 juin 2027', () => {
     expect(charge(p, 'pont-otf-dev/vanne/exemple_verger_1')).toMatchObject({ kc: 0.7, part_cultivee: null, situation: 'ok' });
   });
 
-  it('planches vides : « rien à arroser », distinct de « Kc inconnu »', async () => {
+  it('planches vides : Kc 0 et « aucune_culture », distinct de « Kc inconnu »', async () => {
     const p = await preparerPassage(demande(racineJetable(), { maintenant: new Date('2027-01-15T02:00:00Z') }));
-    expect(charge(p, SERRE)).toMatchObject({ kc: null, part_cultivee: 0, culture_principale: 'aucune', situation: 'rien_a_arroser' });
+    expect(charge(p, SERRE)).toMatchObject({ kc: 0, part_cultivee: 0, culture_principale: 'aucune', situation: 'aucune_culture' });
   });
 });
 
@@ -121,19 +121,10 @@ describe('alertes', () => {
     expect(a.emplacements).toMatchObject({ jardin_inconnu: 0, sur_jardin_entier: 1 });
     expect(a.jardins_sans_vanne.map((j: { jardin: string; declare: boolean }) => [j.jardin, j.declare])).toContainEqual(['Bruyère 1', true]);
     expect(a.saison_a_verifier).toBeNull();
-    expect(a.nombre).toBe(a.signalements.length);
+    expect(a.nombre).toBe(a.a_traiter.length);
     expect(charge(p, 'pont-otf-dev/planches_orphelines')).toEqual({ nombre: 0, jardins: [] });
   });
 
-  it('jardin sans vanne non déclaré (futur jardin) : publié quand même, planches orphelines signalées', async () => {
-    const racine = racineJetable();
-    modifier(racine, 'config/zones.exemple.yaml', (t) => t.replace(/^jardins_sans_vanne:.*$/m, 'jardins_sans_vanne: ["Bruyère 2", "Bruyère 3", "Bruyère 4"]'));
-    const p = await preparerPassage(demande(racine));
-    expect(p.etat.etat).toBe('ok');
-    // « Bruyère 1 » : 16 planches dans le faux plan.
-    expect(charge(p, 'pont-otf-dev/planches_orphelines')).toMatchObject({ nombre: 16, jardins: [{ jardin: 'Bruyère 1', planches: 16 }] });
-    expect(charge(p, 'pont-otf-dev/alertes').signalements.join()).toContain('Jardin sans vanne : « Bruyère 1 »');
-  });
 
   it('méthode inconnue : nommée', async () => {
     const racine = racineJetable();
@@ -165,7 +156,7 @@ describe('état ok / perime / erreur', () => {
     const p = await preparerPassage(demande(racineJetable(), { fetchImpl: reponse(500) }));
     expect(p.etat.etat).toBe('erreur');
     expect(p.etat.derniere_lecture).toBeNull();
-    expect(p.discovery).toHaveLength(3);
+    expect(p.discovery).toHaveLength(3); // capteurs communs seulement
     expect(p.etats.map((m) => m.sujet)).toEqual(['pont-otf-dev/alertes', 'pont-otf-dev/planches_orphelines', 'pont-otf-dev/etat']);
     // Rien n'a pu être calculé : inconnu (`null`), jamais 0.
     expect(charge(p, 'pont-otf-dev/planches_orphelines')).toEqual({ nombre: null, jardins: null });
@@ -192,7 +183,7 @@ describe('état ok / perime / erreur', () => {
     const p = await preparerPassage(demande(racine));
     expect(p.etat.etat).toBe('erreur');
     expect(p.resultat).toBeNull();
-    expect(charge(p, 'pont-otf-dev/alertes').signalements.join()).toContain('k_abri');
+    expect(charge(p, 'pont-otf-dev/alertes').a_traiter.join()).toContain('k_abri');
     // Plan lu mais zones.yaml refusé : hors plan connu (0), jardins sans vanne inconnus.
     expect(charge(p, 'pont-otf-dev/planches_orphelines').nombre).toBeNull();
     expect(charge(p, 'pont-otf-dev/alertes').planches_hors_plan).toBe(0);

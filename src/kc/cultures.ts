@@ -19,7 +19,8 @@ type Brut = Record<string, unknown>;
 
 /** Une culture d'une série, datée ; ou la raison pour laquelle on ne peut pas la placer dans le temps. */
 export type CultureDatee =
-  | { ok: true; dates: CultivationDates }
+  /** `datesPrevues` : aucune tâche de semis ni de plantation, dates prévues par OTF sur la série. */
+  | { ok: true; dates: CultivationDates; datesPrevues: boolean }
   | { ok: false; serie: string; espece: string; raison: string };
 
 export type Serie = { id: string; nom: string; cultures: CultureDatee[] };
@@ -28,6 +29,18 @@ const texte = (v: unknown, defaut: string) => (typeof v === 'string' ? v : defau
 
 function semaines(v: unknown): string[] {
   return Array.isArray(v) ? v.filter(isWeekKey) : [];
+}
+
+/**
+ * La semaine de `bedStartCalculated` / `bedStopCalculated` : deux entiers qu'OTF calcule sur la série,
+ * semaine + (année − saison) × 100 (module-irrigation-otf-public, docs/ETAT_DU_PROJET.md, lecture du code d'OTF ;
+ * le module ne les lit pas, ils ne sont pas dans la documentation de l'API). `null` : absent ou illisible.
+ */
+export function semainePrevue(saison: number, v: unknown): string | null {
+  if (typeof v !== 'number' || !Number.isInteger(v)) return null;
+  const decalage = Math.floor((v - 1) / 100);
+  const cle = `${saison + decalage}-W${String(v - decalage * 100).padStart(2, '0')}`;
+  return isWeekKey(cle) ? cle : null;
 }
 
 /** Les séries de la saison, chaque culture avec ses dates (semaines OTF → jours). */
@@ -60,14 +73,23 @@ export function seriesDatees(plan: PlanOtf): Map<string, Serie> {
           implantation = { semaine, genre: genres.get(idRelation(t.action)) as ImplantationKind };
         }
       }
+      // Sans tâche : la semaine prévue d'occupation de la planche. Semis ou plantation inconnu : « plantation »
+      // retenue (pas de délai de levée, le Kc ne monte pas plus tard qu'il ne faut).
+      const datesPrevues = implantation === null;
+      if (datesPrevues) {
+        const semaine = semainePrevue(plan.saison, s.bedStartCalculated);
+        if (semaine !== null) implantation = { semaine, genre: 'planting' };
+      }
       const jourZero = implantation === null ? null : weekStartDateKeyFromWeekKey(implantation.semaine);
       if (implantation === null || jourZero === null) {
-        return { ok: false, serie: nom, espece, raison: 'aucune tâche de semis direct ni de plantation' };
+        return { ok: false, serie: nom, espece, raison: 'aucune tâche de semis direct ni de plantation, aucune date prévue' };
       }
       const realisees = semaines(c.harvestWeeks);
       const toutes = [...realisees, ...semaines(c.harvestWeeksExpected)].sort();
       const premiere = (realisees.length > 0 ? [...realisees].sort() : toutes)[0];
-      const derniere = toutes.at(-1);
+      // Dates prévues et aucune récolte notée : la série finit avec l'occupation prévue de la planche.
+      const finPrevue = datesPrevues ? semainePrevue(plan.saison, s.bedStopCalculated) : null;
+      const derniere = toutes.at(-1) ?? (finPrevue !== null && finPrevue >= implantation.semaine ? finPrevue : undefined);
       const debutRecolte = premiere === undefined ? null : weekStartDateKeyFromWeekKey(premiere);
       const finRecolte = derniere === undefined ? null : weekEndDateKeyFromWeekKey(derniere);
       const miRecolte = debutRecolte !== null && finRecolte !== null && debutRecolte <= finRecolte
@@ -78,6 +100,7 @@ export function seriesDatees(plan: PlanOtf): Map<string, Serie> {
       const presence = s.cycle === 'perennial' && jourZero < debutSaison ? debutSaison : jourZero;
       return {
         ok: true,
+        datesPrevues,
         dates: {
           seriesId: id,
           seriesName: nom,
@@ -93,6 +116,8 @@ export function seriesDatees(plan: PlanOtf): Map<string, Serie> {
         },
       };
     });
+    // Une série sans mise en culture lisible ne doit pas passer pour « rien à arroser ».
+    if (cultures.length === 0) cultures.push({ ok: false, serie: nom, espece: 'espèce inconnue', raison: 'aucune mise en culture lisible' });
     series.set(id, { id, nom, cultures });
   }
   return series;

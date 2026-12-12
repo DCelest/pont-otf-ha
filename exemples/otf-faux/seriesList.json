@@ -6,6 +6,8 @@
       "season": 2027,
       "use": "bed",
       "cycle": "annual",
+      "bedStartCalculated": 14,
+      "bedStopCalculated": 36,
       "cultivations": [
         {
           "id": 1,
@@ -49,6 +51,8 @@
       "season": 2027,
       "use": "bed",
       "cycle": "annual",
+      "bedStartCalculated": 18,
+      "bedStopCalculated": 40,
       "cultivations": [
         {
           "id": 2,
@@ -92,6 +96,8 @@
       "season": 2027,
       "use": "bed",
       "cycle": "annual",
+      "bedStartCalculated": 10,
+      "bedStopCalculated": 19,
       "cultivations": [
         {
           "id": 3,
@@ -117,6 +123,8 @@
       "season": 2027,
       "use": "bed",
       "cycle": "annual",
+      "bedStartCalculated": 22,
+      "bedStopCalculated": 30,
       "cultivations": [
         {
           "id": 4,
@@ -144,6 +152,8 @@
       "season": 2027,
       "use": "bed",
       "cycle": "annual",
+      "bedStartCalculated": 16,
+      "bedStopCalculated": 33,
       "cultivations": [
         {
           "id": 5,
@@ -175,6 +185,8 @@
       "season": 2027,
       "use": "bed",
       "cycle": "annual",
+      "bedStartCalculated": 20,
+      "bedStopCalculated": 48,
       "cultivations": [
         {
           "id": 6,
@@ -210,6 +222,8 @@
       "season": 2027,
       "use": "bed",
       "cycle": "annual",
+      "bedStartCalculated": 21,
+      "bedStopCalculated": 41,
       "cultivations": [
         {
           "id": 7,
@@ -239,6 +253,8 @@
       "season": 2027,
       "use": "bed",
       "cycle": "annual",
+      "bedStartCalculated": 19,
+      "bedStopCalculated": 32,
       "cultivations": [
         {
           "id": 8,
@@ -262,6 +278,8 @@
       "season": 2027,
       "use": "bed",
       "cycle": "annual",
+      "bedStartCalculated": 36,
+      "bedStopCalculated": 52,
       "cultivations": [
         {
           "id": 9,
@@ -277,6 +295,8 @@
       "season": 2027,
       "use": "bed",
       "cycle": "annual",
+      "bedStartCalculated": 10,
+      "bedStopCalculated": 26,
       "cultivations": [
         {
           "id": 10,
@@ -293,7 +313,24 @@
           ]
         }
       ]
+    },
+    {
+      "id": 11,
+      "name": "Salade sans tâche",
+      "season": 2027,
+      "use": "bed",
+      "cycle": "annual",
+      "bedStartCalculated": 40,
+      "bedStopCalculated": 45,
+      "cultivations": [
+        {
+          "id": 11,
+          "plant": 2,
+          "harvestWeeks": [],
+          "harvestWeeksExpected": []
+        }
+      ]
     }
   ],
-  "count": 10
+  "count": 11
 }

@@ -326,7 +326,19 @@
       "length": null,
       "width": null,
       "area": 200
+    },
+    {
+      "id": 55,
+      "series": 11,
+      "bed": 65,
+      "length": 30
+    },
+    {
+      "id": 56,
+      "series": 11,
+      "bed": 66,
+      "length": 30
     }
   ],
-  "count": 54
+  "count": 56
 }

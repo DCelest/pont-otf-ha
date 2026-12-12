@@ -223,7 +223,7 @@ describe('lecture du faux plan', () => {
     const r = resumer(await lire());
     expect(r.jardins).toBe(20);
     expect(r.planches).toBe(320);
-    expect(r.series).toBe(10);
+    expect(r.series).toBe(11);
     expect(r.nomsJardins[0]).toBe('Érable 1');
   });
 

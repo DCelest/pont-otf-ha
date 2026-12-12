@@ -31,6 +31,13 @@ vannes:
     exceptions:
       - { jardin: "Sureau 1", planche: "5", systeme: micro_aspersion }
 
+  # Jardin sans culture : capteur Kc à 0, situation « aucune_culture ».
+  - entite: valve.exemple_champ_2
+    programmateur: Programmateur B
+    type: plein_champ
+    jardins_otf: ["Bruyère 4"]
+    systeme: aspersion
+
   - entite: valve.exemple_verger_1
     programmateur: Programmateur B
     type: verger
@@ -40,4 +47,4 @@ vannes:
     systeme: goutte_verger
 
 # Jardins OTF qu'aucune vanne n'arrose.
-jardins_sans_vanne: ["Bruyère 1", "Bruyère 2", "Bruyère 3", "Bruyère 4"]
+jardins_sans_vanne: ["Bruyère 1", "Bruyère 2", "Bruyère 3"]

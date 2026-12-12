@@ -96,7 +96,8 @@ const methodes: Json[] = [
   { id: 10, name: 'Arrosage manuel', action: 5 },
 ];
 
-// Séries : jardin (numéro global), planches visées (1 à n), plante, geste, semaine du geste, récolte.
+// Séries : jardin (numéro global), planches visées (1 à n), plante, geste (`null` : aucune tâche), semaine du
+// geste, récolte, fin d'occupation prévue (`bedStopCalculated`, sinon la dernière récolte).
 const seriesDef = [
   { nom: 'Tomate précoce', jardin: 1, de: 1, a: 8, plante: 1, geste: 2, semaine: 14, recolte: [24, 36] },
   { nom: 'Tomate tardive', jardin: 2, de: 1, a: 8, plante: 1, geste: 2, semaine: 18, recolte: [28, 40] },
@@ -111,6 +112,8 @@ const seriesDef = [
   { nom: 'Phacélie d\'automne', jardin: 11, de: 1, a: 4, plante: 7, geste: 1, semaine: 36, recolte: null },
   // Culture posée sur un jardin entier (pas de planche) : emplacement avec `plot` et `area`.
   { nom: 'Fève sur jardin entier', jardin: 6, de: 0, a: 0, plante: 8, geste: 1, semaine: 10, recolte: [24, 26] },
+  // Aucune tâche de semis ni de plantation : seules les dates prévues de la série la placent dans le temps.
+  { nom: 'Salade sans tâche', jardin: 5, de: 1, a: 2, plante: 2, geste: null, semaine: 40, recolte: null, fin: 45 },
 ];
 // Le jardin 5 (premier du Tunnel Frêne) et tous les autres non cités restent vides.
 
@@ -133,6 +136,9 @@ seriesDef.forEach((s, i) => {
     season: SAISON,
     use: 'bed',
     cycle: 'annual',
+    // Deux entiers calculés par OTF : semaine + (année − saison) × 100.
+    bedStartCalculated: s.semaine,
+    bedStopCalculated: s.fin ?? recolte?.[1] ?? 52,
     cultivations: [
       {
         id: idCulture,
@@ -155,6 +161,7 @@ seriesDef.forEach((s, i) => {
       length: 30,
     });
   }
+  if (s.geste === null) return;
   idTache += 1;
   const faite = s.semaine <= 20;
   taches.push({
