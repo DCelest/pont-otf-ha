@@ -1,0 +1,51 @@
+# Pile du pont sur le NAS (Container Manager). Aucun port publié : le pont ne fait que des connexions sortantes.
+# scripts/publier-nas.ps1 remplace « :local » par la version publiée.
+name: pont-otf-ha
+
+services:
+  # Une fois à chaque mise en route : donnees/ au compte du pont, config/ lisible par lui. Sans réseau.
+  droits:
+    image: pont-otf-ha:local
+    container_name: pont-otf-ha-droits
+    pull_policy: never
+    user: "0:0"
+    network_mode: none
+    restart: "no"
+    command:
+      - sh
+      - -c
+      - >-
+        chown -R node:node /app/donnees && chmod -R u+rwX,go+rX /app/donnees &&
+        for f in /app/config /app/config/*.yaml; do
+        [ -e "$$f" ] || continue;
+        su node -s /bin/sh -c "test -r '$$f'" || chmod o+rX "$$f";
+        done
+    volumes:
+      - ./donnees:/app/donnees
+      - ./config:/app/config
+
+  pont:
+    image: pont-otf-ha:local
+    container_name: pont-otf-ha
+    pull_policy: never
+    depends_on:
+      droits:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Imposé ici : un .env copié du PC ne peut pas publier en dev depuis le NAS.
+      PONT_ENV: prod
+      TZ: Europe/Paris
+    volumes:
+      - ./donnees:/app/donnees
+      - ./config:/app/config:ro
+    mem_limit: 128m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "3m"
+        max-file: "3"

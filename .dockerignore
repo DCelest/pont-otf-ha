@@ -1,0 +1,11 @@
+# Liste blanche : rien n'entre dans l'image sans être nommé ici (jamais .env, prive/, config réelle, donnees/, .git).
+*
+!package.json
+!package-lock.json
+!LICENSE
+!NOTICE
+!src
+!exemples
+!config
+config/*
+!config/*.exemple.yaml
