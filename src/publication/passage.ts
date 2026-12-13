@@ -14,7 +14,7 @@ import { cacheRecent, reserverLecture, type Reservation } from '../otf/reprise.t
 import { creerClient, lireSource, type Source } from '../otf/source.ts';
 import { estObjet, jardinsDuPlan, lireYaml } from '../zones/commun.ts';
 import { validerZones } from '../zones/valider.ts';
-import { construireAlertes } from './alertes.ts';
+import { construireAlertes, type Alertes } from './alertes.ts';
 import { discoveryCommune, discoveryVanne, etatAlertes, etatPont, etatVanne, nomVanne, type EtatPont, type Message } from './messages.ts';
 import { fichierVannes, lireVannesPubliees } from './memoire-vannes.ts';
 import type { Environnement } from './sujets.ts';
@@ -49,13 +49,16 @@ export type Passage = {
   reessayer: boolean;
   /** Plan repris du cache au démarrage, sans appel à OTF. */
   depuisCache: boolean;
+  alertes: Alertes;
+  /** Appels partis vers OTF à ce passage. */
+  appelsOtf: number;
   /** Vannes dont les capteurs sont publiés à ce passage (vide : rien de calculé), et celles retirées. */
   vannes: { actuelles: string[]; retirees: string[] };
 };
 
 const MESSAGE_401 = 'Jeton OTF refusé (401) : aucun nouvel essai. Recréer la clé OTF, puis relancer le pont.';
 
-type Lecture = { plan: PlanOtf | null; frais: boolean; message: string | null; reessayable: boolean; depuisCache: boolean };
+type Lecture = { plan: PlanOtf | null; frais: boolean; message: string | null; reessayable: boolean; depuisCache: boolean; appels: number };
 
 /** Une panne qui peut passer toute seule (réseau, 5xx, limite à la seconde ou à la minute) : nouvel essai utile. */
 function peutPasser(e: unknown): boolean {
@@ -69,10 +72,11 @@ async function lire(d: DemandePassage, source: Source, saison: number, instant: 
   const fichier = path.join(d.racine, 'donnees', `plan-otf-${source}.json`);
   if (d.reutiliserCache) {
     const recent = cacheRecent(fichier, saison, instant);
-    if (recent) return { plan: recent, frais: true, message: null, reessayable: false, depuisCache: true };
+    if (recent) return { plan: recent, frais: true, message: null, reessayable: false, depuisCache: true, appels: 0 };
   }
   let message: string;
   let reessayable = false;
+  let appels = 0;
   if (d.memoire.jetonRefuse) message = MESSAGE_401;
   else {
     let reservation: Reservation | null = null;
@@ -87,7 +91,8 @@ async function lire(d: DemandePassage, source: Source, saison: number, instant: 
         }
         if (!reservation) throw new Error("Trop d'appels à OTF sur les dernières 23 h : pas de lecture, pour garder le quota.");
       }
-      return { plan: await lireEtRanger(client, saison, fichier), frais: true, message: null, reessayable: false, depuisCache: false };
+      const plan = await lireEtRanger(client, saison, fichier);
+      return { plan, frais: true, message: null, reessayable: false, depuisCache: false, appels: client.appels };
     } catch (e) {
       if (e instanceof ErreurOtf && e.code === 'jeton-refuse') {
         d.memoire.jetonRefuse = true;
@@ -97,6 +102,7 @@ async function lire(d: DemandePassage, source: Source, saison: number, instant: 
         message = `Lecture OTF échouée : ${e instanceof Error ? e.message : 'erreur inattendue'}`;
       }
     } finally {
+      appels = client?.appels ?? 0;
       try {
         reservation?.terminer(client?.appels ?? 0);
       } catch {
@@ -105,7 +111,7 @@ async function lire(d: DemandePassage, source: Source, saison: number, instant: 
     }
   }
   const cache = lireCache(fichier);
-  return { plan: cache && cache.saison === saison ? cache : null, frais: false, message, reessayable, depuisCache: false };
+  return { plan: cache && cache.saison === saison ? cache : null, frais: false, message, reessayable, depuisCache: false, appels };
 }
 
 export async function preparerPassage(d: DemandePassage): Promise<Passage> {
@@ -121,6 +127,7 @@ export async function preparerPassage(d: DemandePassage): Promise<Passage> {
   let resultat: ResultatKc | null = null;
   let reessayer = false;
   let depuisCache = false;
+  let appelsOtf = 0;
 
   try {
     const source = lireSource(d.env.SOURCE_OTF);
@@ -140,6 +147,7 @@ export async function preparerPassage(d: DemandePassage): Promise<Passage> {
     const lecture = await lire(d, source, saison, instant);
     etat.message = lecture.message;
     depuisCache = lecture.depuisCache;
+    appelsOtf = lecture.appels;
     reessayer = lecture.reessayable && d.essai !== undefined && d.essai.numero < d.essai.max;
     if (lecture.message) messages.push(lecture.message);
     if (lecture.plan) {
@@ -197,5 +205,5 @@ export async function preparerPassage(d: DemandePassage): Promise<Passage> {
   for (const v of retirees) discovery.push(...discoveryVanne(env, v).map((m) => ({ ...m, charge: '' })));
   // En dernier : si la connexion coupe au milieu, HA ne reçoit pas un « ok » trompeur.
   etats.push(etatPont(env, etat));
-  return { discovery, etats, etat, resultat, reessayer, depuisCache, vannes: { actuelles, retirees } };
+  return { discovery, etats, etat, resultat, reessayer, depuisCache, alertes, appelsOtf, vannes: { actuelles, retirees } };
 }

@@ -7,7 +7,7 @@ Les libellés exacts de Container Manager peuvent différer un peu selon la vers
 
 ## A. Avant le premier démarrage (liste à cocher)
 - [ ] D'abord : plus de `npm.cmd run surveiller` en marche sur le PC (sinon il republie les capteurs de dev).
-- [ ] Sur le PC, `.env` avec `PONT_ENV=dev`, puis `npm.cmd run ha:retirer` : les capteurs « Pont OTF (dev) » disparaissent de Home Assistant.
+- [ ] Sur le PC, `.env` avec `PONT_ENV=dev`, `SOURCE_OTF=vrai`, puis `npm.cmd run ha:retirer` : les capteurs « Pont OTF (dev) » disparaissent de Home Assistant. La commande vide les capteurs des vannes de `config/zones.yaml`, de l'exemple et de la dernière publication de dev.
 - [ ] Dans les tableaux de bord et automatisations de Home Assistant (carte d'irrigation comprise), remplacer le préfixe `sensor.pont_otf_dev_` par `sensor.pont_otf_`.
 - [ ] Sur le NAS, `.env` avec `SOURCE_OTF=vrai` et la bonne `OTF_SAISON` (étape C).
 - [ ] `config\zones.yaml` et `config\especes.yaml` présents dans le dossier du NAS et à jour.
@@ -41,20 +41,23 @@ Container Manager → **Image** → **Action** (ou **Ajouter**) → **Importer d
 
 ## F. Ce qu'on doit voir
 - Deux conteneurs. `pont-otf-ha-droits` est **arrêté** avec le code 0 : c'est normal (il prépare les droits puis s'arrête). `pont-otf-ha` est en marche.
-- Journal de `pont-otf-ha` (onglet **Journal**) :
+- Journal de `pont-otf-ha` : onglet **Journal** du conteneur, ou fichier `donnees/journal.log` (File Station) :
   ```
   … · Pont OTF · état ok · Kc du AAAA-MM-JJ · N vannes
   Envoyé : X messages de discovery, Y états.
   Prochain passage : JJ/MM/AAAA 02:30:00 (heure de Paris).
   ```
 - Dans Home Assistant : Paramètres → Appareils et services → MQTT → appareil **« Pont OTF »**. `État` = `ok`, attribut `calcule_le` du jour.
-- Onglet Journal vide ? En secours, en SSH, une ligne à la fois :
+- Deux fichiers dans `donnees/`, lisibles avec File Station ou depuis le PC, sans secret ni adresse réseau :
+  - `dernier-passage.json` : le dernier passage (heure, `etat`, `calcule_le`, nombre de vannes, messages envoyés, `a_traiter`, `informations`, nouveaux essais, appels OTF, `erreur`). Les heures qui finissent par `Z` sont en temps universel (une ou deux heures de moins qu'à Paris).
+  - `journal.log` : les mêmes lignes que la console, à l'heure de Paris. 300 Ko au plus, puis `journal.1.log` et `journal.2.log`.
+- Onglet Journal vide ? Lire `donnees/journal.log`. En secours, en SSH, une ligne à la fois :
   `cd /volume1/Docker/pont-otf-ha && sudo -v`
   `sudo docker logs -t --tail 30 pont-otf-ha`
 
 ## G. Critère de fin : 3 nuits sans erreur
 Chaque matin, trois jours de suite :
-- capteur `État` = `ok` et attribut `calcule_le` à la date du matin, vers 02 h 30 ;
+- capteur `État` = `ok` et attribut `calcule_le` à la date du matin, vers 02 h 30 (ou, sans Home Assistant, dans `donnees/dernier-passage.json` : `etat` = `ok`, `erreur` = `null`, `messages_envoyes` qui n'est pas `null` et `calcule_le` du jour) ;
 - journal : une ligne « état ok » et une ligne « Envoyé » par nuit, pas de « Échec », « échouée » ni « Passage échoué » ;
 - capteur `Alertes` : lire `a_traiter`.
 
@@ -77,7 +80,7 @@ Chaque matin, trois jours de suite :
 ## J. Mettre à jour
 1. Sur le PC : étape B (le `.env` et la config du NAS ne sont pas touchés).
 2. Container Manager : importer la nouvelle image (étape D).
-3. Recréer le projet (§ I, deuxième point).
+3. Recréer le projet (§ I, deuxième point) : le nouveau `compose.yaml` désigne la nouvelle image.
 4. Vérifier le journal (étape F).
 
 ## K. Retour arrière
@@ -86,6 +89,8 @@ La version précédente est gardée dans `image/` et son `compose.yaml` s'appell
 2. Renommer `compose.yaml` en `compose.nouveau.yaml` (remplacer celui d'un retour arrière précédent), puis copier `compose.precedent.yaml` sous le nom `compose.yaml`.
 3. Si l'ancienne image n'est plus dans Container Manager, l'importer depuis `image/`.
 4. Recréer le projet (§ I).
+
+Une version 0.1.0 n'écrit ni `dernier-passage.json` ni `journal.log` : après un retour, ces deux fichiers restent figés.
 
 ## L. Arrêter
 Container Manager → Projet `pont-otf-ha` → **Arrêter**. Home Assistant et les vannes continuent sans le pont ; ses capteurs deviennent « indisponibles » au bout de 36 h.

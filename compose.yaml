@@ -44,8 +44,5 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    logging:
-      driver: json-file
-      options:
-        max-size: "3m"
-        max-file: "3"
+    # Pas de pilote de journaux imposé : Container Manager n'affiche que le sien. Le pont tient aussi
+    # son journal tournant dans donnees/journal.log.

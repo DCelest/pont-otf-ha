@@ -31,10 +31,11 @@ describe('compose.yaml', () => {
   const c = parse(lire('compose.yaml'));
   const pont = c.services.pont;
 
-  it('pile et conteneur pont-otf-ha, prod imposée, aucun port, 128 Mo, journaux tournants', () => {
+  it('pile et conteneur pont-otf-ha, prod imposée, aucun port, 128 Mo, pilote de journaux du NAS', () => {
     expect([c.name, pont.container_name, pont.restart, pont.mem_limit, pont.env_file]).toEqual(['pont-otf-ha', 'pont-otf-ha', 'unless-stopped', '128m', '.env']);
     expect(pont.environment.PONT_ENV).toBe('prod');
-    expect(pont.logging).toEqual({ driver: 'json-file', options: { 'max-size': '3m', 'max-file': '3' } });
+    // Container Manager n'affiche que son propre pilote (lot 15, BB).
+    for (const s of Object.values<Record<string, unknown>>(c.services)) expect(s).not.toHaveProperty('logging');
     for (const s of Object.values<Record<string, unknown>>(c.services)) expect(s).not.toHaveProperty('ports');
     expect(pont.volumes).toEqual(['./donnees:/app/donnees', './config:/app/config:ro']);
     expect([pont.read_only, pont.cap_drop, pont.user]).toEqual([true, ['ALL'], undefined]);

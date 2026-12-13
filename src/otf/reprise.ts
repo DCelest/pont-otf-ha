@@ -42,6 +42,16 @@ function ecrire(fichier: string, lectures: Lecture[]): void {
   renameSync(`${fichier}.tmp`, fichier);
 }
 
+/** Appels notés par la boucle sur les dernières 23 h ; `null` si le compteur manque ou est illisible. */
+export function appelsRecents(fichier: string, maintenant: Date): number | null {
+  try {
+    if (!Array.isArray(JSON.parse(readFileSync(fichier, 'utf8')))) return null;
+  } catch {
+    return null;
+  }
+  return lireCompteur(fichier, maintenant).reduce((n, l) => n + l.appels, 0);
+}
+
 export type Reservation = { terminer(appelsFaits: number): void };
 
 /**

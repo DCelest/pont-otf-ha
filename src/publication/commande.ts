@@ -1,8 +1,10 @@
 // `npm start` (un passage ; en dev `-- --date=2027-06-15`), `npm run surveiller` (boucle quotidienne), `npm run ha:retirer` (dev seulement).
 // Publie des capteurs, rien d'autre : aucune commande d'arrosage.
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { cheminConfig } from '../kc/commande.ts';
 import type { RequeteFetch } from '../otf/client.ts';
+import { appelsRecents } from '../otf/reprise.ts';
 import { lireSource } from '../otf/source.ts';
 import { isValidDateKey } from '../repris/dates.ts';
 import type { Appel } from '../zones/commandes.ts';
@@ -12,7 +14,8 @@ import { discoveryCommune, discoveryVanne } from './messages.ts';
 import { lireReglagesMqtt, publier, retirer } from './mqtt.ts';
 import { ecrireVannesPubliees, fichierVannes, lireVannesPubliees } from './memoire-vannes.ts';
 import { preparerPassage, type Memoire, type Passage } from './passage.ts';
-import { lireEnvironnement, type Environnement } from './sujets.ts';
+import { ecrireBilan, ecrireJournal, masquer, type Bilan } from './suivi.ts';
+import { lireEnvironnement, sujetEtatPont, type Environnement } from './sujets.ts';
 
 export type OptionsEnvoi = {
   delaiMs?: number;
@@ -73,11 +76,57 @@ async function envoyer(appel: Appel, environnement: Environnement, reglages: Reg
   appel.ecrire(`Envoyé : ${p.discovery.filter((m) => m.charge).length} messages de discovery, ${p.etats.length} états.`);
 }
 
+type Essais = Bilan['nouveaux_essais'] & { appels: number; envoyes: number | null; depuisCache: boolean };
+
+const sansEssai = (): Essais => ({ lecture_otf: 0, envoi: 0, appels: 0, envoyes: null, depuisCache: false });
+
+/** Les appels dont le bilan est déjà écrit : un échec ensuite ne l'efface pas. */
+const bilanFait = new WeakSet<Appel>();
+
+/** donnees/dernier-passage.json (lot 15, BC). Rien à blanc : ce n'est pas un passage. */
+function noter(appel: Appel, aBlanc: boolean, maintenant: Date, environnement: Environnement, p: Passage | null, essais: Essais, erreur: string | null = null): void {
+  if (aBlanc) return;
+  bilanFait.add(appel);
+  const propre = (t: string) => masquer(t, appel.env);
+  const liste = (l: string[], nombre = l.length) => ({ nombre, texte: l.map(propre) });
+  const message = erreur ?? p?.etat.message ?? null;
+  const ecrit = ecrireBilan(appel.racine, {
+    heure: maintenant.toISOString(),
+    environnement: environnement.nom,
+    // Envoi échoué : le fichier ne doit pas dire « ok » alors que HA n'a rien reçu.
+    etat: erreur === null ? (p?.etat.etat ?? 'erreur') : 'erreur',
+    calcule_le: p?.etat.calcule_le ?? null,
+    date_du_kc: p?.etat.date_du_kc ?? null,
+    derniere_lecture: p?.etat.derniere_lecture ?? null,
+    plan_du_cache: p ? essais.depuisCache : null,
+    vannes: p?.resultat?.vannes.length ?? null,
+    messages_envoyes: essais.envoyes,
+    a_traiter: p ? liste(p.alertes.a_traiter, p.alertes.nombre) : null,
+    informations: p ? liste(p.alertes.informations) : null,
+    nouveaux_essais: { lecture_otf: essais.lecture_otf, envoi: essais.envoi },
+    appels_otf: {
+      ce_passage: essais.appels,
+      sur_23_h: appelsRecents(path.join(appel.racine, 'donnees', `lectures-otf-${p?.etat.source ?? 'vrai'}.json`), maintenant),
+    },
+    erreur: message === null ? null : propre(message),
+  });
+  if (!ecrit) appel.ecrire("donnees/ non modifiable : dernier-passage.json n'est pas écrit.");
+}
+
+const texteErreur = (e: unknown) => (e instanceof Error ? e.message : 'envoi impossible');
+
 async function unPassage(appel: Appel, memoire: Memoire, aBlanc: boolean, options: OptionsEnvoi, date?: string): Promise<number> {
   const { environnement, reglages } = verifierReglages(appel, aBlanc);
   const p = await preparerPassage({ racine: appel.racine, env: appel.env, environnement, memoire, ...(date ? { date } : {}) });
   journal(appel, environnement, p);
-  await envoyer(appel, environnement, reglages, p, options);
+  const essais = { ...sansEssai(), appels: p.appelsOtf, depuisCache: p.depuisCache };
+  try {
+    await envoyer(appel, environnement, reglages, p, options);
+  } catch (e) {
+    noter(appel, aBlanc, new Date(), environnement, p, essais, texteErreur(e));
+    throw e;
+  }
+  noter(appel, aBlanc, new Date(), environnement, p, { ...essais, envoyes: reglages ? p.discovery.length + p.etats.length : null });
   return p.etat.etat === 'erreur' ? 1 : 0;
 }
 
@@ -87,52 +136,109 @@ async function unPassage(appel: Appel, memoire: Memoire, aBlanc: boolean, option
  */
 async function passageDeBoucle(appel: Appel, memoire: Memoire, aBlanc: boolean, options: OptionsEnvoi, demarrage: boolean): Promise<void> {
   const horloge = options.horloge ?? horlogeSysteme;
-  const { environnement, reglages } = verifierReglages(appel, aBlanc);
+  let reglagesLus: ReturnType<typeof verifierReglages>;
+  try {
+    reglagesLus = verifierReglages(appel, aBlanc);
+  } catch (e) {
+    noter(appel, aBlanc, new Date(horloge.maintenant()), lireEnvironnement(appel.env.PONT_ENV), null, sansEssai(), texteErreur(e));
+    throw e;
+  }
+  const { environnement, reglages } = reglagesLus;
   const debut = horloge.maintenant();
   // Démarrage avant 02 h 30 : ses envois s'arrêtent avant, pour ne pas faire sauter la lecture de la nuit, qui
   // insistera elle-même jusqu'à 04 h 00. Sinon : 90 min au moins, et jusqu'à 04 h 00.
   const nuit = prochainPassage(new Date(debut + ECART_MIN_MS)).getTime();
   const finEnvois = nuit < finDeNuit(new Date(debut)).getTime() ? nuit - ECART_MIN_MS : Math.max(debut + DUREE_ENVOI_MS, finDeNuit(new Date(debut)).getTime());
   let p: Passage;
+  const essais = sansEssai();
+  const bilan = (erreur: string | null = null) => noter(appel, aBlanc, new Date(horloge.maintenant()), environnement, p, essais, erreur);
   for (let numero = 1; ; numero += 1) {
-    p = await preparerPassage({
-      racine: appel.racine,
-      env: appel.env,
-      environnement,
-      memoire,
-      maintenant: new Date(horloge.maintenant()),
-      reutiliserCache: demarrage && numero === 1,
-      essai: { numero, max: ESSAIS_LECTURE },
-      limiterLectures: true,
-      ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
-    });
+    try {
+      p = await preparerPassage({
+        racine: appel.racine,
+        env: appel.env,
+        environnement,
+        memoire,
+        maintenant: new Date(horloge.maintenant()),
+        reutiliserCache: demarrage && numero === 1,
+        essai: { numero, max: ESSAIS_LECTURE },
+        limiterLectures: true,
+        ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+      });
+    } catch (e) {
+      // Imprévu : le bilan de la veille ne doit pas rester en place.
+      noter(appel, aBlanc, new Date(horloge.maintenant()), environnement, null, essais, texteErreur(e));
+      throw e;
+    }
     journal(appel, environnement, p);
+    essais.lecture_otf = numero - 1;
+    essais.appels += p.appelsOtf;
+    essais.depuisCache = p.depuisCache;
     if (!p.reessayer) break;
     // En attendant, HA montre où on en est ; un échec d'envoi sera repris à la fin.
+    let echec: string | null = null;
     try {
-      if (reglages) await envoyer(appel, environnement, reglages, p, options);
+      if (reglages) {
+        await envoyer(appel, environnement, reglages, p, options);
+        essais.envoyes = p.discovery.length + p.etats.length;
+      }
     } catch (e) {
-      appel.ecrire(e instanceof Error ? e.message : 'envoi impossible');
+      echec = texteErreur(e);
+      essais.envoyes = null;
+      appel.ecrire(echec);
     }
+    bilan(echec);
     appel.ecrire(`Nouvel essai de lecture OTF dans 30 minutes (essai ${numero + 1} sur ${ESSAIS_LECTURE}).`);
     await horloge.dormir(PAUSE_LECTURE_MS);
   }
   for (;;) {
     try {
       await envoyer(appel, environnement, reglages, p, options);
+      essais.envoyes = reglages ? p.discovery.length + p.etats.length : null;
+      bilan();
       return;
     } catch (e) {
+      essais.envoyes = null;
+      bilan(texteErreur(e));
       if (environnement.nom !== 'prod' || horloge.maintenant() + PAUSE_ENVOI_MS > finEnvois) {
         appel.ecrire("Envoi abandonné jusqu'au prochain passage.");
         throw e;
       }
       appel.ecrire(`${e instanceof Error ? e.message : 'envoi impossible'} Nouvel envoi dans 15 minutes (OTF n'est pas relu).`);
       await horloge.dormir(PAUSE_ENVOI_MS);
+      essais.envoi += 1;
     }
   }
 }
 
 export async function commandePont(appel: Appel, options: OptionsEnvoi = {}): Promise<number> {
+  const aBlanc = appel.args.includes('--a-blanc');
+  const maintenant = () => new Date(options.horloge?.maintenant() ?? Date.now());
+  const ecrire = (ligne: string) => {
+    const propre = masquer(ligne, appel.env);
+    appel.ecrire(propre);
+    if (!aBlanc) ecrireJournal(appel.racine, propre, maintenant());
+  };
+  const suivi = { ...appel, ecrire };
+  try {
+    return await executer(suivi, options);
+  } catch (e) {
+    const message = e instanceof Error ? e.message : 'erreur inconnue';
+    if (!aBlanc) {
+      ecrireJournal(appel.racine, masquer(`Échec : ${message}`, appel.env), maintenant());
+      // Un passage unique qui a déjà fait son bilan le garde ; sinon (réglage refusé), le dire dans le fichier.
+      try {
+        const environnement = lireEnvironnement(appel.env.PONT_ENV);
+        if (!bilanFait.has(suivi)) noter(suivi, aBlanc, maintenant(), environnement, null, sansEssai(), message);
+      } catch {
+        // PONT_ENV illisible : le journal le dit.
+      }
+    }
+    throw e;
+  }
+}
+
+async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
   const { values } = parseArgs({ args: appel.args, options: { 'a-blanc': { type: 'boolean' }, surveiller: { type: 'boolean' }, date: { type: 'string' } } });
   const memoire: Memoire = { jetonRefuse: false };
   const aBlanc = values['a-blanc'] ?? false;
@@ -167,19 +273,27 @@ export async function commandeRetirer(appel: Appel, attenteMs?: number): Promise
     return 1;
   }
   const reglages = lireReglagesMqtt(appel.env);
-  // Les capteurs attendus d'après zones.yaml, en plus de ceux que le broker a gardés.
-  let entites: string[] = [];
-  try {
-    const source = lireSource(appel.env.SOURCE_OTF);
-    const zones = lireYaml(cheminConfig(appel.racine, undefined, 'zones', source)).toJS() as unknown;
-    if (estObjet(zones) && Array.isArray(zones.vannes)) {
-      entites = zones.vannes.flatMap((v: unknown) => (estObjet(v) && typeof v.entite === 'string' ? [v.entite] : []));
+  // Sans compter sur le broker (il peut ne rien rendre) : les vannes de zones.yaml, celles de l'exemple et celles
+  // retenues dans donnees/, quelle que soit SOURCE_OTF. Vider un sujet qui n'existe pas est sans effet.
+  const entites = new Set(lireVannesPubliees(fichierVannes(appel.racine, environnement)));
+  for (const nom of ['zones.yaml', 'zones.exemple.yaml']) {
+    const fichier = path.join(appel.racine, 'config', nom);
+    if (!existsSync(fichier)) continue;
+    try {
+      const zones = lireYaml(fichier).toJS() as unknown;
+      if (estObjet(zones) && Array.isArray(zones.vannes)) {
+        for (const v of zones.vannes as unknown[]) if (estObjet(v) && typeof v.entite === 'string') entites.add(v.entite);
+      }
+    } catch {
+      appel.ecrire(`config/${nom} illisible : ses capteurs ne sont retirés que si le broker les rend.`);
     }
-  } catch {
-    appel.ecrire('config/zones.yaml illisible : seuls les capteurs gardés par le broker sont retirés.');
   }
-  const connus = [...discoveryCommune(environnement), ...entites.flatMap((e) => discoveryVanne(environnement, e))].map((m) => m.sujet);
-  const faits = await retirer(reglages, environnement, connus, attenteMs);
+  const connus = [
+    ...discoveryCommune(environnement).map((m) => m.sujet),
+    ...[...entites].flatMap((e) => discoveryVanne(environnement, e)).map((m) => m.sujet),
+    sujetEtatPont(environnement),
+  ];
+  const faits = await retirer(reglages, environnement, [...new Set(connus)], attenteMs);
   appel.ecrire(`${environnement.appareil} : ${faits.length} sujets vidés (capteurs retirés de Home Assistant).`);
   return 0;
 }
