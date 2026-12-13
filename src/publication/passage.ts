@@ -1,5 +1,7 @@
 // Un passage du pont : lire OTF, calculer le Kc du jour, préparer les messages. N'envoie rien lui-même.
-// Si OTF ne répond pas, le dernier plan lu (donnees/) est republié et marqué `perime`.
+// Si OTF ne répond pas, le dernier plan lu (donnees/) est republié et marqué `perime` ; quand la boucle abandonne
+// après ses nouveaux essais, l'état passe à `erreur` (lot 14, AE).
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { calculerKc, type ResultatKc, type Zones } from '../kc/calcul.ts';
 import { aujourdhui, cheminConfig } from '../kc/commande.ts';
@@ -8,11 +10,13 @@ import { lireMethodes } from '../kc/methodes.ts';
 import type { RequeteFetch } from '../otf/client.ts';
 import { ErreurOtf } from '../otf/erreurs.ts';
 import { lireCache, lireEtRanger, type PlanOtf } from '../otf/lecture.ts';
+import { cacheRecent, reserverLecture, type Reservation } from '../otf/reprise.ts';
 import { creerClient, lireSource, type Source } from '../otf/source.ts';
 import { estObjet, jardinsDuPlan, lireYaml } from '../zones/commun.ts';
 import { validerZones } from '../zones/valider.ts';
 import { construireAlertes } from './alertes.ts';
 import { discoveryCommune, discoveryVanne, etatAlertes, etatPont, etatVanne, nomVanne, type EtatPont, type Message } from './messages.ts';
+import { fichierVannes, lireVannesPubliees } from './memoire-vannes.ts';
 import type { Environnement } from './sujets.ts';
 
 /** Ce qui survit d'un passage à l'autre dans la boucle : après un 401, plus aucun essai. */
@@ -28,31 +32,80 @@ export type DemandePassage = {
   date?: string;
   /** Pour les tests : remplace la lecture OTF. */
   fetchImpl?: RequeteFetch;
+  /** Démarrage de la boucle : un plan de moins de 20 h n'est pas relu dans OTF. */
+  reutiliserCache?: boolean;
+  /** Boucle : numéro de l'essai de lecture en cours, et nombre d'essais au plus. */
+  essai?: { numero: number; max: number };
+  /** Boucle : compter les appels à OTF dans donnees/ et s'arrêter au plafond. */
+  limiterLectures?: boolean;
 };
 
-export type Passage = { discovery: Message[]; etats: Message[]; etat: EtatPont; resultat: ResultatKc | null };
+export type Passage = {
+  discovery: Message[];
+  etats: Message[];
+  etat: EtatPont;
+  resultat: ResultatKc | null;
+  /** La lecture a échoué d'une façon qui peut passer, et il reste un essai. */
+  reessayer: boolean;
+  /** Plan repris du cache au démarrage, sans appel à OTF. */
+  depuisCache: boolean;
+  /** Vannes dont les capteurs sont publiés à ce passage (vide : rien de calculé), et celles retirées. */
+  vannes: { actuelles: string[]; retirees: string[] };
+};
 
 const MESSAGE_401 = 'Jeton OTF refusé (401) : aucun nouvel essai. Recréer la clé OTF, puis relancer le pont.';
 
-type Lecture = { plan: PlanOtf | null; frais: boolean; message: string | null };
+type Lecture = { plan: PlanOtf | null; frais: boolean; message: string | null; reessayable: boolean; depuisCache: boolean };
 
-async function lire(d: DemandePassage, source: Source, saison: number): Promise<Lecture> {
+/** Une panne qui peut passer toute seule (réseau, 5xx, limite à la seconde ou à la minute) : nouvel essai utile. */
+function peutPasser(e: unknown): boolean {
+  if (!(e instanceof ErreurOtf)) return false;
+  if (e.code === 'statut') return (e.statut ?? 0) >= 500;
+  if (e.code === 'limite-atteinte') return !e.message.includes('rate_limit_day');
+  return ['reseau', 'delai', 'forme', 'page-manquante'].includes(e.code);
+}
+
+async function lire(d: DemandePassage, source: Source, saison: number, instant: Date): Promise<Lecture> {
   const fichier = path.join(d.racine, 'donnees', `plan-otf-${source}.json`);
+  if (d.reutiliserCache) {
+    const recent = cacheRecent(fichier, saison, instant);
+    if (recent) return { plan: recent, frais: true, message: null, reessayable: false, depuisCache: true };
+  }
   let message: string;
+  let reessayable = false;
   if (d.memoire.jetonRefuse) message = MESSAGE_401;
   else {
+    let reservation: Reservation | null = null;
+    let client: ReturnType<typeof creerClient> | undefined;
     try {
-      const client = creerClient(source, d.env, d.racine, d.fetchImpl);
-      return { plan: await lireEtRanger(client, saison, fichier), frais: true, message: null };
+      client = creerClient(source, d.env, d.racine, d.fetchImpl);
+      if (d.limiterLectures) {
+        try {
+          reservation = reserverLecture(path.join(d.racine, 'donnees', `lectures-otf-${source}.json`), instant);
+        } catch {
+          throw new Error("donnees/ n'est pas modifiable : OTF n'est pas lu (le quota ne serait plus compté). Vérifier les droits du dossier.");
+        }
+        if (!reservation) throw new Error("Trop d'appels à OTF sur les dernières 23 h : pas de lecture, pour garder le quota.");
+      }
+      return { plan: await lireEtRanger(client, saison, fichier), frais: true, message: null, reessayable: false, depuisCache: false };
     } catch (e) {
       if (e instanceof ErreurOtf && e.code === 'jeton-refuse') {
         d.memoire.jetonRefuse = true;
         message = MESSAGE_401;
-      } else message = `Lecture OTF échouée : ${e instanceof ErreurOtf ? e.message : 'erreur inattendue'}`;
+      } else {
+        reessayable = peutPasser(e);
+        message = `Lecture OTF échouée : ${e instanceof Error ? e.message : 'erreur inattendue'}`;
+      }
+    } finally {
+      try {
+        reservation?.terminer(client?.appels ?? 0);
+      } catch {
+        // La note prévue reste en place : le compte est surestimé, jamais sous-estimé.
+      }
     }
   }
   const cache = lireCache(fichier);
-  return { plan: cache && cache.saison === saison ? cache : null, frais: false, message };
+  return { plan: cache && cache.saison === saison ? cache : null, frais: false, message, reessayable, depuisCache: false };
 }
 
 export async function preparerPassage(d: DemandePassage): Promise<Passage> {
@@ -66,16 +119,28 @@ export async function preparerPassage(d: DemandePassage): Promise<Passage> {
   let zones: Zones | undefined;
   let especes: Especes | undefined;
   let resultat: ResultatKc | null = null;
+  let reessayer = false;
+  let depuisCache = false;
 
   try {
     const source = lireSource(d.env.SOURCE_OTF);
     etat.source = source;
+    // En prod avec le vrai plan, rien n'est deviné : ni la saison, ni les vannes et espèces de la ferme.
+    const prodReelle = env.nom === 'prod' && source === 'vrai';
+    if (prodReelle && !d.env.OTF_SAISON) throw new Error('OTF_SAISON est vide dans .env.');
     const saison = Number(d.env.OTF_SAISON || '2027');
     if (!Number.isInteger(saison)) throw new Error('OTF_SAISON doit être une année, par exemple 2027.');
     etat.saison = saison;
+    if (prodReelle) {
+      for (const n of ['zones', 'especes']) {
+        if (!existsSync(path.join(d.racine, 'config', `${n}.yaml`))) throw new Error(`config/${n}.yaml manque : rien n'est calculé.`);
+      }
+    }
 
-    const lecture = await lire(d, source, saison);
+    const lecture = await lire(d, source, saison, instant);
     etat.message = lecture.message;
+    depuisCache = lecture.depuisCache;
+    reessayer = lecture.reessayable && d.essai !== undefined && d.essai.numero < d.essai.max;
     if (lecture.message) messages.push(lecture.message);
     if (lecture.plan) {
       plan = lecture.plan;
@@ -101,7 +166,8 @@ export async function preparerPassage(d: DemandePassage): Promise<Passage> {
       especes = lireEspeces(contenu('especes'), nom(fichier('especes')));
       const methodes = lireMethodes(contenu('methodes'), nom(fichier('methodes')), Object.keys(zones.systemes));
       resultat = calculerKc(plan, zones, especes, methodes, date);
-      etat.etat = lecture.frais ? 'ok' : 'perime';
+      // La boucle qui abandonne (plus d'essai) le dit : `erreur`, même si les Kc du dernier plan sont republiés.
+      etat.etat = lecture.frais ? 'ok' : d.essai && !reessayer ? 'erreur' : 'perime';
     }
   } catch (e) {
     etat.message = e instanceof Error ? e.message : 'erreur inconnue';
@@ -109,9 +175,14 @@ export async function preparerPassage(d: DemandePassage): Promise<Passage> {
     resultat = null;
   }
 
+  // Une vanne retirée ou renommée : sa discovery est vidée. Sans calcul valide, on ne retire rien.
+  const actuelles = resultat?.vannes.map((v) => nomVanne(v.entite)) ?? [];
+  const retirees = actuelles.length ? lireVannesPubliees(fichierVannes(d.racine, env)).filter((v) => !actuelles.includes(v)) : [];
+
   const alertes = construireAlertes({
     date,
     messages,
+    ...(retirees.length ? { informations: [`Capteurs retirés de Home Assistant (vanne absente de zones.yaml) : ${retirees.join(', ')}.`] } : {}),
     saison: etat.saison,
     ...(plan ? { plan } : {}),
     ...(zones ? { zones } : {}),
@@ -123,7 +194,8 @@ export async function preparerPassage(d: DemandePassage): Promise<Passage> {
     discovery.push(...discoveryVanne(env, v.entite));
     etats.push(etatVanne(env, v, date));
   }
+  for (const v of retirees) discovery.push(...discoveryVanne(env, v).map((m) => ({ ...m, charge: '' })));
   // En dernier : si la connexion coupe au milieu, HA ne reçoit pas un « ok » trompeur.
   etats.push(etatPont(env, etat));
-  return { discovery, etats, etat, resultat };
+  return { discovery, etats, etat, resultat, reessayer, depuisCache, vannes: { actuelles, retirees } };
 }

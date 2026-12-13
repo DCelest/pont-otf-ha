@@ -51,6 +51,8 @@ export type DonneesAlertes = {
   date: string;
   /** Messages à montrer en tête (échec de lecture, erreurs de zones.yaml…). */
   messages: string[];
+  /** Informations propres à la publication (capteurs retirés…). */
+  informations?: string[];
   /** Saison demandée (OTF_SAISON). */
   saison: number | null;
   plan?: PlanOtf;
@@ -61,7 +63,7 @@ export type DonneesAlertes = {
 
 export function construireAlertes(d: DonneesAlertes): Alertes {
   const aTraiter = [...d.messages];
-  const informations: string[] = [];
+  const informations: string[] = [...(d.informations ?? [])];
   const saison = saisonAVerifier(d.saison, d.date);
   if (saison) aTraiter.push(saison);
 

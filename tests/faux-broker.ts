@@ -17,7 +17,7 @@ export type FauxBroker = {
 const correspond = (filtre: string, sujet: string) =>
   new RegExp(`^${filtre.replace(/\+/g, '[^/]+')}$`).test(sujet);
 
-export async function demarrerFauxBroker(options: { motDePasse?: string } = {}): Promise<FauxBroker> {
+export async function demarrerFauxBroker(options: { motDePasse?: string; port?: number } = {}): Promise<FauxBroker> {
   const recus: Recu[] = [];
   const retenus = new Map<string, string>();
   const connexions: IConnectPacket[] = [];
@@ -54,7 +54,7 @@ export async function demarrerFauxBroker(options: { motDePasse?: string } = {}):
     });
     prise.on('data', (d) => lecteur.parse(d as Buffer));
   });
-  await new Promise<void>((r) => serveur.listen(0, '127.0.0.1', r));
+  await new Promise<void>((r) => serveur.listen(options.port ?? 0, '127.0.0.1', r));
   return {
     url: `mqtt://127.0.0.1:${(serveur.address() as AddressInfo).port}`,
     recus,

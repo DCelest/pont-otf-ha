@@ -79,6 +79,7 @@ export class ClientOtf {
   private dernierDepart: number | null = null;
   private readonly departs: number[] = [];
   private jetonRefuse = false;
+  private nombreAppels = 0;
 
   constructor(options: OptionsClient) {
     if (!options.jeton.trim()) throw new ErreurOtf('jeton-absent', 'Le jeton OTF est absent.');
@@ -94,6 +95,11 @@ export class ClientOtf {
     this.taillePage = Math.min(Math.max(options.taillePage ?? TAILLE_PAGE_MAX, 1), TAILLE_PAGE_MAX);
     this.pagesMax = Math.min(Math.max(options.pagesMax ?? 50, 1), 100);
     this.delaiMs = Math.min(Math.max(options.delaiMs ?? 8000, 500), 30000);
+  }
+
+  /** Appels partis vers OTF (réussis ou non), pour compter le quota. */
+  get appels(): number {
+    return this.nombreAppels;
   }
 
   async me(): Promise<unknown> {
@@ -236,6 +242,7 @@ export class ClientOtf {
     }
     this.dernierDepart = this.horloge.maintenant();
     this.departs.push(this.dernierDepart);
+    this.nombreAppels += 1;
   }
 }
 

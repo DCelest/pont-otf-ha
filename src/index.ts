@@ -7,4 +7,13 @@ export function nomDuPont(): string {
   return 'pont-otf-ha';
 }
 
-if (import.meta.main) await lancer((appel) => commandePont(appel));
+if (import.meta.main) {
+  // Dans un conteneur, Node est le premier processus : sans cela, `docker stop` attendrait puis tuerait.
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+    process.once(signal, () => {
+      console.log("Arrêt demandé : le pont s'arrête.");
+      process.exit(0);
+    });
+  }
+  await lancer((appel) => commandePont(appel));
+}
