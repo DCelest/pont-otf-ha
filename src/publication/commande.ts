@@ -7,7 +7,7 @@ import { lireSource } from '../otf/source.ts';
 import { isValidDateKey } from '../repris/dates.ts';
 import type { Appel } from '../zones/commandes.ts';
 import { estObjet, lireYaml } from '../zones/commun.ts';
-import { finDeNuit, surveiller, type HorlogeBoucle } from './boucle.ts';
+import { ECART_MIN_MS, finDeNuit, prochainPassage, surveiller, type HorlogeBoucle } from './boucle.ts';
 import { discoveryCommune, discoveryVanne } from './messages.ts';
 import { lireReglagesMqtt, publier, retirer } from './mqtt.ts';
 import { ecrireVannesPubliees, fichierVannes, lireVannesPubliees } from './memoire-vannes.ts';
@@ -89,8 +89,10 @@ async function passageDeBoucle(appel: Appel, memoire: Memoire, aBlanc: boolean, 
   const horloge = options.horloge ?? horlogeSysteme;
   const { environnement, reglages } = verifierReglages(appel, aBlanc);
   const debut = horloge.maintenant();
-  // Un démarrage à 01 h ne doit pas abandonner à 02 h 30 et sauter la nuit : on insiste jusqu'à 04 h 00.
-  const finEnvois = Math.max(debut + DUREE_ENVOI_MS, finDeNuit(new Date(debut)).getTime());
+  // Démarrage avant 02 h 30 : ses envois s'arrêtent avant, pour ne pas faire sauter la lecture de la nuit, qui
+  // insistera elle-même jusqu'à 04 h 00. Sinon : 90 min au moins, et jusqu'à 04 h 00.
+  const nuit = prochainPassage(new Date(debut + ECART_MIN_MS)).getTime();
+  const finEnvois = nuit < finDeNuit(new Date(debut)).getTime() ? nuit - ECART_MIN_MS : Math.max(debut + DUREE_ENVOI_MS, finDeNuit(new Date(debut)).getTime());
   let p: Passage;
   for (let numero = 1; ; numero += 1) {
     p = await preparerPassage({

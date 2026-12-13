@@ -62,7 +62,7 @@ Chaque matin, trois jours de suite :
 | Message | Que faire |
 | --- | --- |
 | `Broker MQTT : connexion refusée` | Nom ou mot de passe MQTT dans `.env`. |
-| `Broker MQTT injoignable` | Adresse ou port dans `MQTT_URL` ; Home Assistant allumé ? Le pont réessaie toutes les 15 minutes pendant 90 minutes. |
+| `Broker MQTT injoignable` | Adresse ou port dans `MQTT_URL` ; Home Assistant allumé ? Le pont réessaie toutes les 15 minutes, au moins 90 minutes et jusqu'à 04 h 00. |
 | `Jeton OTF refusé (401)` | Recréer la clé OTF, la mettre dans `.env`, recréer le conteneur (§ I). Si le plan du cache a moins de 20 h, la nouvelle clé n'est essayée qu'à 02 h 30. |
 | `quota du jour atteint` ou `Trop d'appels à OTF` | Attendre le lendemain. Ne pas redémarrer en boucle. |
 | `config/zones.yaml manque` ou `a N erreur(s)` | Corriger le fichier dans `config/`, redémarrer le projet. |

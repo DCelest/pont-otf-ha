@@ -88,8 +88,11 @@ $composeModifie = $false
 if (Test-Path -LiteralPath $cibleCompose) {
   $ancien = [IO.File]::ReadAllText($cibleCompose, $sansBom)
   # « Précédent » = une autre version : republier la même ne doit pas effacer le retour arrière.
-  if (-not $ancien.Contains("image: $image`n")) { Copy-Verifie $cibleCompose "$Destination\compose.precedent.yaml" }
-  elseif ($ancien -cne $compose) { $composeModifie = $true }
+  if ($ancien -notmatch ('image: ' + [regex]::Escape($image) + '\r?\n')) { Copy-Verifie $cibleCompose "$Destination\compose.precedent.yaml" }
+  elseif ($ancien -cne $compose) {
+    Copy-Verifie $cibleCompose "$Destination\compose.retouche.yaml"
+    $composeModifie = $true
+  }
 }
 Write-Verifie $compose $cibleCompose
 Copy-Verifie (Join-Path $racine 'deploiement\env.nas.exemple') "$Destination\.env.exemple"
@@ -100,7 +103,7 @@ Write-Verifie $texteVersion $fichierVersion
 
 # 5. La config de la ferme : posée seulement si absente, jamais écrasée.
 $aSignaler = @()
-if ($composeModifie) { $aSignaler += 'compose.yaml avait été retouché sur le NAS (même version) : ses retouches sont remplacées.' }
+if ($composeModifie) { $aSignaler += 'compose.yaml avait été retouché sur le NAS (même version) : ses retouches sont remplacées (copie : compose.retouche.yaml).' }
 foreach ($nom in @('zones.yaml', 'especes.yaml', 'methodes.yaml', 'methodes.exemple.yaml')) {
   $source = Join-Path $racine "config\$nom"
   $cible = Join-Path $Destination "config\$nom"

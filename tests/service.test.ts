@@ -110,7 +110,7 @@ describe('AD : un redémarrage ne relit pas OTF', () => {
 
 describe('AE : la boucle réessaie', () => {
   /** Une horloge qui avance d'un coup ; `auSommeil` voit chaque attente. */
-  function boucle(broker: FauxBroker | string, d: string, plus: { env?: Record<string, string>; depart?: number; fetchImpl: RequeteFetch; auSommeil?: (ms: number, n: number) => Promise<void> }) {
+  function boucle(broker: FauxBroker | string, d: string, plus: { env?: Record<string, string>; depart?: number; nombre?: number; fetchImpl: RequeteFetch; auSommeil?: (ms: number, n: number) => Promise<void> }) {
     let t = plus.depart ?? NUIT;
     let passages = 0;
     const attentes: number[] = [];
@@ -125,7 +125,7 @@ describe('AE : la boucle réessaie', () => {
         t += ms;
       },
     };
-    const options: OptionsEnvoi = { delaiMs: 0, horloge, continuer: () => passages++ < 1, fetchImpl: plus.fetchImpl };
+    const options: OptionsEnvoi = { delaiMs: 0, horloge, continuer: () => passages++ < (plus.nombre ?? 1), fetchImpl: plus.fetchImpl };
     const lancer = () =>
       commandePont(
         {
@@ -198,11 +198,14 @@ describe('AE : la boucle réessaie', () => {
     await broker.fermer();
   });
 
-  it('démarrage à 01 h 00, broker éteint : on insiste jusqu\'à 04 h 00 (12 nouveaux envois)', async () => {
+  it('démarrage à 01 h 00, broker éteint : 5 envois jusqu\'à 02 h 15, puis la nuit de 02 h 30 a bien lieu (6 envois)', async () => {
     const d = racine();
-    const b = boucle((await brokerEteint()).url, d, { fetchImpl: otf(d).fetchImpl, depart: Date.parse('2027-06-14T23:00:00Z') });
+    const a = otf(d);
+    const b = boucle((await brokerEteint()).url, d, { fetchImpl: a.fetchImpl, depart: Date.parse('2027-06-14T23:00:00Z'), nombre: 2 });
     await b.lancer();
-    expect(b.lignes.filter((l) => l.includes('Nouvel envoi'))).toHaveLength(12);
+    expect(b.lignes.filter((l) => l.includes('Nouvel envoi'))).toHaveLength(5 + 6);
+    const lectures = JSON.parse(readFileSync(path.join(d, 'donnees', 'lectures-otf-vrai.json'), 'utf8')) as { quand: string }[];
+    expect(lectures.map((l) => l.quand)).toEqual(['2027-06-14T23:00:00.000Z', '2027-06-15T00:30:00.000Z']);
   });
 
   /** Un port libre où rien n'écoute, pour un broker éteint qu'on pourra rallumer. */
