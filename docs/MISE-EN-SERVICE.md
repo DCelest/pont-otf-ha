@@ -6,11 +6,11 @@ Il n'ouvre aucun port et ne commande aucune vanne.
 Les libellés exacts de Container Manager peuvent différer un peu selon la version de DSM : ils n'ont pas été vérifiés écran par écran.
 
 ## A. Avant le premier démarrage (liste à cocher)
+- [ ] D'abord : plus de `npm.cmd run surveiller` en marche sur le PC (sinon il republie les capteurs de dev).
 - [ ] Sur le PC, `.env` avec `PONT_ENV=dev`, puis `npm.cmd run ha:retirer` : les capteurs « Pont OTF (dev) » disparaissent de Home Assistant.
 - [ ] Dans les tableaux de bord et automatisations de Home Assistant (carte d'irrigation comprise), remplacer le préfixe `sensor.pont_otf_dev_` par `sensor.pont_otf_`.
 - [ ] Sur le NAS, `.env` avec `SOURCE_OTF=vrai` et la bonne `OTF_SAISON` (étape C).
 - [ ] `config\zones.yaml` et `config\especes.yaml` présents dans le dossier du NAS et à jour.
-- [ ] Plus de `npm.cmd run surveiller` en marche sur le PC.
 
 ## B. Écrire le paquet (sur le PC)
 1. Lancer Docker Desktop.
@@ -22,9 +22,9 @@ Le paquet contient `image/`, `compose.yaml`, `.env.exemple`, ce guide, `VERSION.
 
 ## C. Créer `.env` (à la main, une seule fois)
 1. Dans PowerShell, une ligne à la fois :
-   `Copy-Item D:\pont-otf-ha\.env.exemple D:\pont-otf-ha\.env`
+   `if (-not (Test-Path D:\pont-otf-ha\.env)) { Copy-Item D:\pont-otf-ha\.env.exemple D:\pont-otf-ha\.env }`
    `notepad D:\pont-otf-ha\.env`
-   Ne lancer la première ligne qu'une fois : elle écraserait un `.env` déjà rempli.
+   La première ligne ne fait rien si `.env` existe déjà.
 2. Remplir `OTF_SAISON`, `OTF_API_TOKEN`, `MQTT_URL` (`mqtt://` puis l'adresse de Home Assistant puis `:1883`), `MQTT_UTILISATEUR`, `MQTT_MOT_DE_PASSE`. Enregistrer, fermer.
 3. Une valeur qui contient `$` ou `#` s'entoure d'apostrophes : `MQTT_MOT_DE_PASSE='abc$def'`.
 
@@ -63,15 +63,16 @@ Chaque matin, trois jours de suite :
 | --- | --- |
 | `Broker MQTT : connexion refusée` | Nom ou mot de passe MQTT dans `.env`. |
 | `Broker MQTT injoignable` | Adresse ou port dans `MQTT_URL` ; Home Assistant allumé ? Le pont réessaie toutes les 15 minutes pendant 90 minutes. |
-| `Jeton OTF refusé (401)` | Recréer la clé OTF, la mettre dans `.env`, recréer le conteneur (§ I). |
+| `Jeton OTF refusé (401)` | Recréer la clé OTF, la mettre dans `.env`, recréer le conteneur (§ I). Si le plan du cache a moins de 20 h, la nouvelle clé n'est essayée qu'à 02 h 30. |
 | `quota du jour atteint` ou `Trop d'appels à OTF` | Attendre le lendemain. Ne pas redémarrer en boucle. |
 | `config/zones.yaml manque` ou `a N erreur(s)` | Corriger le fichier dans `config/`, redémarrer le projet. |
 | `donnees/ n'est pas modifiable` | Arrêter puis démarrer le projet (le service `droits` répare). |
 
 ## I. Changer un réglage
-- `config/` (vannes, espèces, méthodes) : modifier le fichier, puis **redémarrer** le projet. Le plan du cache est réutilisé : pas d'appel à OTF.
+- `config/` (vannes, espèces, méthodes) : modifier le fichier, puis **redémarrer** le projet. Si le plan du cache a moins de 20 h, il est réutilisé sans appel à OTF ; sinon le pont relit OTF.
 - `.env` ou `compose.yaml` : un simple redémarrage **ne les relit pas**. Recréer : Projet → Arrêter, Nettoyer (les fichiers restent), puis Générer. En SSH : `cd /volume1/Docker/pont-otf-ha && sudo -v` puis `sudo docker compose up -d`.
 - Forcer une relecture d'OTF (plan modifié dans la journée) : arrêter le projet, supprimer `donnees/plan-otf-vrai.json`, démarrer. Sinon, le passage de 02 h 30 le fera tout seul.
+  Si Windows ou File Station refuse la suppression (le dossier appartient au compte du pont), en SSH : `cd /volume1/Docker/pont-otf-ha && sudo -v` puis `sudo rm donnees/plan-otf-vrai.json`.
 
 ## J. Mettre à jour
 1. Sur le PC : étape B (le `.env` et la config du NAS ne sont pas touchés).
@@ -82,7 +83,7 @@ Chaque matin, trois jours de suite :
 ## K. Retour arrière
 La version précédente est gardée dans `image/` et son `compose.yaml` s'appelle `compose.precedent.yaml`.
 1. Arrêter le projet.
-2. Renommer `compose.yaml` en `compose.nouveau.yaml`, puis copier `compose.precedent.yaml` sous le nom `compose.yaml`.
+2. Renommer `compose.yaml` en `compose.nouveau.yaml` (remplacer celui d'un retour arrière précédent), puis copier `compose.precedent.yaml` sous le nom `compose.yaml`.
 3. Si l'ancienne image n'est plus dans Container Manager, l'importer depuis `image/`.
 4. Recréer le projet (§ I).
 

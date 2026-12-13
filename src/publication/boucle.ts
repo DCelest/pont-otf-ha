@@ -16,10 +16,10 @@ function heureParis(d: Date): { jour: string; minutes: number } {
  * L'instant du passage d'un jour : 02 h 30 à Paris, une seule fois par jour. La nuit où 02 h 30 n'existe pas
  * (passage à l'heure d'été), 03 h 30 ; la nuit où elle existe deux fois, la première.
  */
-function instantDuJour(jour: string): Date {
-  const cible = HEURE_PASSAGE.heure * 60 + HEURE_PASSAGE.minute;
+function instantDuJour(jour: string, heure = HEURE_PASSAGE.heure, minute = HEURE_PASSAGE.minute): Date {
+  const cible = heure * 60 + minute;
   const [a, m, j] = jour.split('-').map(Number) as [number, number, number];
-  const utc = (decalage: number) => new Date(Date.UTC(a, m - 1, j, HEURE_PASSAGE.heure - decalage, HEURE_PASSAGE.minute));
+  const utc = (decalage: number) => new Date(Date.UTC(a, m - 1, j, heure - decalage, minute));
   for (const d of [utc(2), utc(1)]) {
     const p = heureParis(d);
     if (p.jour === jour && p.minutes === cible) return d;
@@ -30,6 +30,11 @@ function instantDuJour(jour: string): Date {
 /** Le jour civil suivant (`AAAA-MM-JJ`). */
 function lendemain(jour: string): string {
   return new Date(Date.parse(`${jour}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+}
+
+/** 04 h 00 à Paris, le même jour civil que `maintenant` : la fin des nouveaux envois d'une nuit. */
+export function finDeNuit(maintenant: Date): Date {
+  return instantDuJour(heureParis(maintenant).jour, 4, 0);
 }
 
 export function prochainPassage(maintenant: Date): Date {

@@ -84,8 +84,12 @@ $compose = [IO.File]::ReadAllText((Join-Path $racine 'compose.yaml'), $sansBom)
 if (-not $compose.Contains('image: pont-otf-ha:local')) { throw 'compose.yaml : « image: pont-otf-ha:local » introuvable.' }
 $compose = $compose.Replace('image: pont-otf-ha:local', "image: $image")
 $cibleCompose = Join-Path $Destination 'compose.yaml'
-if ((Test-Path -LiteralPath $cibleCompose) -and [IO.File]::ReadAllText($cibleCompose, $sansBom) -cne $compose) {
-  Copy-Verifie $cibleCompose "$Destination\compose.precedent.yaml"
+$composeModifie = $false
+if (Test-Path -LiteralPath $cibleCompose) {
+  $ancien = [IO.File]::ReadAllText($cibleCompose, $sansBom)
+  # « Précédent » = une autre version : republier la même ne doit pas effacer le retour arrière.
+  if (-not $ancien.Contains("image: $image`n")) { Copy-Verifie $cibleCompose "$Destination\compose.precedent.yaml" }
+  elseif ($ancien -cne $compose) { $composeModifie = $true }
 }
 Write-Verifie $compose $cibleCompose
 Copy-Verifie (Join-Path $racine 'deploiement\env.nas.exemple') "$Destination\.env.exemple"
@@ -96,6 +100,7 @@ Write-Verifie $texteVersion $fichierVersion
 
 # 5. La config de la ferme : posée seulement si absente, jamais écrasée.
 $aSignaler = @()
+if ($composeModifie) { $aSignaler += 'compose.yaml avait été retouché sur le NAS (même version) : ses retouches sont remplacées.' }
 foreach ($nom in @('zones.yaml', 'especes.yaml', 'methodes.yaml', 'methodes.exemple.yaml')) {
   $source = Join-Path $racine "config\$nom"
   $cible = Join-Path $Destination "config\$nom"

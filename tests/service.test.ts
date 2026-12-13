@@ -87,6 +87,8 @@ describe('AD : un redémarrage ne relit pas OTF', () => {
     const f = path.join(racine(), 'donnees', 'lectures.json');
     for (let i = 0; i < 4; i += 1) expect(reserverLecture(f, new Date(NUIT + i * MIN))).not.toBeNull();
     expect(reserverLecture(f, new Date(NUIT + 5 * MIN))).toBeNull();
+    // Horloge qui recule : les notes « futures » comptent encore.
+    expect(reserverLecture(f, new Date(NUIT - MIN))).toBeNull();
     expect(reserverLecture(f, new Date(NUIT + 23 * H))).not.toBeNull();
   });
 
@@ -108,8 +110,8 @@ describe('AD : un redémarrage ne relit pas OTF', () => {
 
 describe('AE : la boucle réessaie', () => {
   /** Une horloge qui avance d'un coup ; `auSommeil` voit chaque attente. */
-  function boucle(broker: FauxBroker | string, d: string, plus: { env?: Record<string, string>; fetchImpl: RequeteFetch; auSommeil?: (ms: number, n: number) => Promise<void> }) {
-    let t = NUIT;
+  function boucle(broker: FauxBroker | string, d: string, plus: { env?: Record<string, string>; depart?: number; fetchImpl: RequeteFetch; auSommeil?: (ms: number, n: number) => Promise<void> }) {
+    let t = plus.depart ?? NUIT;
     let passages = 0;
     const attentes: number[] = [];
     const lignes: string[] = [];
@@ -177,6 +179,30 @@ describe('AE : la boucle réessaie', () => {
     expect(a.compte.appels).toBe(1);
     expect(dernier(broker, 'pont-otf/etat').etat).toBe('erreur');
     await broker.fermer();
+  });
+
+  it.each([
+    ['429 à la minute : 3 essais', 'rate_limit_minute', 3],
+    ['429 du quota du jour : aucun nouvel essai', 'rate_limit_day', 1],
+  ])('%s', async (_nom, code, attendus) => {
+    const d = racine();
+    const broker = await demarrerFauxBroker();
+    let appels = 0;
+    const fetchImpl: RequeteFetch = async () => {
+      appels += 1;
+      return { status: 429, ok: false, json: async () => ({ code }) };
+    };
+    await boucle(broker, d, { fetchImpl }).lancer();
+    expect(appels).toBe(attendus);
+    expect(dernier(broker, 'pont-otf/etat').etat).toBe('erreur');
+    await broker.fermer();
+  });
+
+  it('démarrage à 01 h 00, broker éteint : on insiste jusqu\'à 04 h 00 (12 nouveaux envois)', async () => {
+    const d = racine();
+    const b = boucle((await brokerEteint()).url, d, { fetchImpl: otf(d).fetchImpl, depart: Date.parse('2027-06-14T23:00:00Z') });
+    await b.lancer();
+    expect(b.lignes.filter((l) => l.includes('Nouvel envoi'))).toHaveLength(12);
   });
 
   /** Un port libre où rien n'écoute, pour un broker éteint qu'on pourra rallumer. */

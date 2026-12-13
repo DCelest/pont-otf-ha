@@ -7,7 +7,7 @@ import { lireSource } from '../otf/source.ts';
 import { isValidDateKey } from '../repris/dates.ts';
 import type { Appel } from '../zones/commandes.ts';
 import { estObjet, lireYaml } from '../zones/commun.ts';
-import { surveiller, type HorlogeBoucle } from './boucle.ts';
+import { finDeNuit, surveiller, type HorlogeBoucle } from './boucle.ts';
 import { discoveryCommune, discoveryVanne } from './messages.ts';
 import { lireReglagesMqtt, publier, retirer } from './mqtt.ts';
 import { ecrireVannesPubliees, fichierVannes, lireVannesPubliees } from './memoire-vannes.ts';
@@ -26,7 +26,7 @@ export type OptionsEnvoi = {
 /** Essais de lecture OTF d'un passage de la boucle : le premier et deux nouveaux. */
 export const ESSAIS_LECTURE = 3;
 export const PAUSE_LECTURE_MS = 30 * 60_000;
-/** Broker injoignable en prod : nouvel envoi toutes les 15 min, pendant 90 min (02 h 30 → 04 h 00). */
+/** Broker injoignable en prod : nouvel envoi toutes les 15 min, pendant 90 min (02 h 30 → 04 h 00) au moins, et jusqu'à 04 h 00. */
 export const PAUSE_ENVOI_MS = 15 * 60_000;
 export const DUREE_ENVOI_MS = 90 * 60_000;
 
@@ -89,6 +89,8 @@ async function passageDeBoucle(appel: Appel, memoire: Memoire, aBlanc: boolean, 
   const horloge = options.horloge ?? horlogeSysteme;
   const { environnement, reglages } = verifierReglages(appel, aBlanc);
   const debut = horloge.maintenant();
+  // Un démarrage à 01 h ne doit pas abandonner à 02 h 30 et sauter la nuit : on insiste jusqu'à 04 h 00.
+  const finEnvois = Math.max(debut + DUREE_ENVOI_MS, finDeNuit(new Date(debut)).getTime());
   let p: Passage;
   for (let numero = 1; ; numero += 1) {
     p = await preparerPassage({
@@ -118,7 +120,7 @@ async function passageDeBoucle(appel: Appel, memoire: Memoire, aBlanc: boolean, 
       await envoyer(appel, environnement, reglages, p, options);
       return;
     } catch (e) {
-      if (environnement.nom !== 'prod' || horloge.maintenant() + PAUSE_ENVOI_MS > debut + DUREE_ENVOI_MS) {
+      if (environnement.nom !== 'prod' || horloge.maintenant() + PAUSE_ENVOI_MS > finEnvois) {
         appel.ecrire("Envoi abandonné jusqu'au prochain passage.");
         throw e;
       }

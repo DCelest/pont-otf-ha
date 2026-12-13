@@ -28,7 +28,8 @@ function lireCompteur(fichier: string, maintenant: Date): Lecture[] {
     if (!Array.isArray(brut)) return [];
     return (brut as Lecture[]).filter((l) => {
       const age = maintenant.getTime() - Date.parse(l?.quand);
-      return Number.isFinite(l?.appels) && age >= 0 && age < FENETRE_APPELS_MS;
+      // Une note un peu dans le futur (horloge qui recule) compte aussi : on ne sous-estime jamais.
+      return Number.isFinite(l?.appels) && Math.abs(age) < FENETRE_APPELS_MS;
     });
   } catch {
     return [];
