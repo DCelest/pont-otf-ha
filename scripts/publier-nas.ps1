@@ -52,7 +52,9 @@ $image = "pont-otf-ha:$version"
 Write-Host "Construction de $image ..."
 docker build --platform linux/amd64 --provenance=false --sbom=false -t $image $racine
 Test-Sortie 'docker build (Docker Desktop est-il lancé ?)'
-$interdits = docker run --rm --network none --entrypoint sh $image -c 'find /app \( -name ".env*" -o -name prive -o -name journaux -o -name .git -o \( -path "/app/config/*.yaml" ! -name "*.exemple.yaml" \) -o -path "/app/donnees/*" -o -path "/app/node_modules/vitest" -o -path "/app/node_modules/typescript" \)'
+# Des apostrophes seulement : PowerShell 5.1 abîme les guillemets passés à un programme.
+$controle = 'find /app \( -name ''.env*'' -o -name prive -o -name journaux -o -name .git -o \( -path ''/app/config/*.yaml'' ! -name ''*.exemple.yaml'' \) -o -path ''/app/donnees/*'' -o -path /app/node_modules/vitest -o -path /app/node_modules/typescript \)'
+$interdits = docker run --rm --network none --entrypoint sh $image -c $controle
 Test-Sortie 'contrôle du contenu de l''image'
 if ($interdits) { throw "L'image contient des fichiers interdits : $($interdits -join ', ')" }
 Write-Host 'Contenu de l''image contrôlé : aucun fichier interdit.'
