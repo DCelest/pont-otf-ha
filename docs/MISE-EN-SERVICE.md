@@ -1,0 +1,93 @@
+# Mise en service sur le NAS (Synology, Container Manager)
+
+Le pont tourne dans un conteneur, lit OTF chaque nuit et publie des capteurs dans Home Assistant.
+Il n'ouvre aucun port et ne commande aucune vanne.
+
+Les libellés exacts de Container Manager peuvent différer un peu selon la version de DSM : ils n'ont pas été vérifiés écran par écran.
+
+## A. Avant le premier démarrage (liste à cocher)
+- [ ] Sur le PC, `.env` avec `PONT_ENV=dev`, puis `npm.cmd run ha:retirer` : les capteurs « Pont OTF (dev) » disparaissent de Home Assistant.
+- [ ] Dans les tableaux de bord et automatisations de Home Assistant (carte d'irrigation comprise), remplacer le préfixe `sensor.pont_otf_dev_` par `sensor.pont_otf_`.
+- [ ] Sur le NAS, `.env` avec `SOURCE_OTF=vrai` et la bonne `OTF_SAISON` (étape C).
+- [ ] `config\zones.yaml` et `config\especes.yaml` présents dans le dossier du NAS et à jour.
+- [ ] Plus de `npm.cmd run surveiller` en marche sur le PC.
+
+## B. Écrire le paquet (sur le PC)
+1. Lancer Docker Desktop.
+2. Dans PowerShell, dans le dossier du projet :
+   `powershell -ExecutionPolicy Bypass -File scripts\publier-nas.ps1`
+3. La dernière partie doit dire « Paquet écrit : version … ». Lire les avertissements en jaune.
+
+Le paquet contient `image/`, `compose.yaml`, `.env.exemple`, ce guide, `VERSION.txt`, les notes de version, `MANIFESTE.sha256`, `config/` et `donnees/`.
+
+## C. Créer `.env` (à la main, une seule fois)
+1. Dans PowerShell, une ligne à la fois :
+   `Copy-Item D:\pont-otf-ha\.env.exemple D:\pont-otf-ha\.env`
+   `notepad D:\pont-otf-ha\.env`
+   Ne lancer la première ligne qu'une fois : elle écraserait un `.env` déjà rempli.
+2. Remplir `OTF_SAISON`, `OTF_API_TOKEN`, `MQTT_URL` (`mqtt://` puis l'adresse de Home Assistant puis `:1883`), `MQTT_UTILISATEUR`, `MQTT_MOT_DE_PASSE`. Enregistrer, fermer.
+3. Une valeur qui contient `$` ou `#` s'entoure d'apostrophes : `MQTT_MOT_DE_PASSE='abc$def'`.
+
+Ne jamais coller ce fichier ni un de ses secrets dans une conversation.
+
+## D. Importer l'image
+Container Manager → **Image** → **Action** (ou **Ajouter**) → **Importer depuis un fichier** → choisir le fichier `.tar` du dossier `pont-otf-ha/image/` indiqué dans `VERSION.txt`.
+
+## E. Créer le projet
+1. Container Manager → **Projet** → **Créer**.
+2. Nom : `pont-otf-ha`. Chemin : le dossier `pont-otf-ha` du partage Docker (`/volume1/Docker/pont-otf-ha`).
+3. Source : utiliser le fichier `compose.yaml` présent dans le dossier. S'il n'est pas proposé, choisir « Importer » et désigner ce fichier.
+4. Ne pas configurer de portail web. Valider : le projet démarre.
+
+## F. Ce qu'on doit voir
+- Deux conteneurs. `pont-otf-ha-droits` est **arrêté** avec le code 0 : c'est normal (il prépare les droits puis s'arrête). `pont-otf-ha` est en marche.
+- Journal de `pont-otf-ha` (onglet **Journal**) :
+  ```
+  … · Pont OTF · état ok · Kc du AAAA-MM-JJ · N vannes
+  Envoyé : X messages de discovery, Y états.
+  Prochain passage : JJ/MM/AAAA 02:30:00 (heure de Paris).
+  ```
+- Dans Home Assistant : Paramètres → Appareils et services → MQTT → appareil **« Pont OTF »**. `État` = `ok`, attribut `calcule_le` du jour.
+- Onglet Journal vide ? En secours, en SSH, une ligne à la fois :
+  `cd /volume1/Docker/pont-otf-ha && sudo -v`
+  `sudo docker logs -t --tail 30 pont-otf-ha`
+
+## G. Critère de fin : 3 nuits sans erreur
+Chaque matin, trois jours de suite :
+- capteur `État` = `ok` et attribut `calcule_le` à la date du matin, vers 02 h 30 ;
+- journal : une ligne « état ok » et une ligne « Envoyé » par nuit, pas de « Échec », « échouée » ni « Passage échoué » ;
+- capteur `Alertes` : lire `a_traiter`.
+
+## H. Messages d'erreur
+| Message | Que faire |
+| --- | --- |
+| `Broker MQTT : connexion refusée` | Nom ou mot de passe MQTT dans `.env`. |
+| `Broker MQTT injoignable` | Adresse ou port dans `MQTT_URL` ; Home Assistant allumé ? Le pont réessaie toutes les 15 minutes pendant 90 minutes. |
+| `Jeton OTF refusé (401)` | Recréer la clé OTF, la mettre dans `.env`, recréer le conteneur (§ I). |
+| `quota du jour atteint` ou `Trop d'appels à OTF` | Attendre le lendemain. Ne pas redémarrer en boucle. |
+| `config/zones.yaml manque` ou `a N erreur(s)` | Corriger le fichier dans `config/`, redémarrer le projet. |
+| `donnees/ n'est pas modifiable` | Arrêter puis démarrer le projet (le service `droits` répare). |
+
+## I. Changer un réglage
+- `config/` (vannes, espèces, méthodes) : modifier le fichier, puis **redémarrer** le projet. Le plan du cache est réutilisé : pas d'appel à OTF.
+- `.env` ou `compose.yaml` : un simple redémarrage **ne les relit pas**. Recréer : Projet → Arrêter, Nettoyer (les fichiers restent), puis Générer. En SSH : `cd /volume1/Docker/pont-otf-ha && sudo -v` puis `sudo docker compose up -d`.
+- Forcer une relecture d'OTF (plan modifié dans la journée) : arrêter le projet, supprimer `donnees/plan-otf-vrai.json`, démarrer. Sinon, le passage de 02 h 30 le fera tout seul.
+
+## J. Mettre à jour
+1. Sur le PC : étape B (le `.env` et la config du NAS ne sont pas touchés).
+2. Container Manager : importer la nouvelle image (étape D).
+3. Recréer le projet (§ I, deuxième point).
+4. Vérifier le journal (étape F).
+
+## K. Retour arrière
+La version précédente est gardée dans `image/` et son `compose.yaml` s'appelle `compose.precedent.yaml`.
+1. Arrêter le projet.
+2. Renommer `compose.yaml` en `compose.nouveau.yaml`, puis copier `compose.precedent.yaml` sous le nom `compose.yaml`.
+3. Si l'ancienne image n'est plus dans Container Manager, l'importer depuis `image/`.
+4. Recréer le projet (§ I).
+
+## L. Arrêter
+Container Manager → Projet `pont-otf-ha` → **Arrêter**. Home Assistant et les vannes continuent sans le pont ; ses capteurs deviennent « indisponibles » au bout de 36 h.
+
+## Sauvegarde
+Sauvegarder le dossier `pont-otf-ha` du partage Docker : `config/`, `donnees/` et `.env` (qui contient des secrets).

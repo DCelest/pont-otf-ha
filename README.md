@@ -31,6 +31,9 @@ npm run ha:retirer        # retire les capteurs de dev de Home Assistant
 ```
 `scripts/sources.ps1` (ou `.sh`) récupère les dépôts repris dans `vendor/` (non suivi par git).
 
+## Mise en service sur un NAS
+Petit conteneur Docker (`Dockerfile`, `compose.yaml`), image construite sur le PC par `scripts/publier-nas.ps1`. Guide : `docs/MISE-EN-SERVICE.md`.
+
 ## Origine et licence
 Ce projet reprend du code de **lechampdelaurore-boop** (module d'irrigation pour OTF, https://github.com/lechampdelaurore-boop/module-irrigation-otf-public) et s'appuie sur le moteur hydrique commun (lechampdelaurore-boop et Jardins Pentus, https://github.com/lechampdelaurore-boop/moteur-hydrique-commun-public). Chaque fichier repris porte en tête son origine. Le code écrit pour ce projet porte la notice de DCelest ; la notice de lechampdelaurore-boop couvre le code repris ou inspiré de ses dépôts (voir `NOTICE`). Les projets de la communauté sont recensés dans le registre `Algoculture/otf-communaute-projets`.
 

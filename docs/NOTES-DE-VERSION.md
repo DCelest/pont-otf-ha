@@ -1,0 +1,8 @@
+# Notes de version
+
+## 0.1.0 (décembre 2026) : première mise en service
+- Kc du jour par vanne, publié dans Home Assistant (appareil « Pont OTF »). Aucune commande d'arrosage.
+- Un passage au démarrage, puis chaque nuit à 02 h 30, heure de Paris.
+- Au démarrage, un plan lu il y a moins de 20 h est réutilisé sans appeler OTF.
+- OTF en panne : deux nouveaux essais à 30 minutes. Broker injoignable : nouvel envoi toutes les 15 minutes pendant 90 minutes.
+- Une vanne retirée de `config/zones.yaml` voit ses capteurs retirés.
