@@ -11,6 +11,7 @@ import { lireMeteo, lireSourceMeteo, type RequeteMeteo } from '../meteo/client.t
 import { chargerPlan } from '../otf/charger.ts';
 import { lireCache, type PlanOtf } from '../otf/lecture.ts';
 import { lireSource } from '../otf/source.ts';
+import { nomVanne, type Message } from '../publication/messages.ts';
 import { lireReglagesMqtt, publier, type ReglagesMqtt } from '../publication/mqtt.ts';
 import { ecrireJournal, masquer } from '../publication/suivi.ts';
 import { lireEnvironnement, type Environnement } from '../publication/sujets.ts';
@@ -18,7 +19,7 @@ import { isValidDateKey } from '../repris/dates.ts';
 import type { Appel } from '../zones/commandes.ts';
 import { lireYaml } from '../zones/commun.ts';
 import { calculerPlan, lundiDe, planEnErreur, type PlanSemaine, type TypePlan } from './calcul.ts';
-import { messagesPlan } from './messages.ts';
+import { discoveryPlanCommune, etatSansPlan, EXPIRE_PLAN_S, messagesPlan } from './messages.ts';
 import { validerSolem } from './solem.ts';
 
 /** Broker injoignable en prod : 3 nouveaux envois à 15 min (18 h 00 → 18 h 45), avant la notification de 20 h. */
@@ -58,10 +59,13 @@ function lireReference(racine: string, sources: { otf: string; meteo: string; en
 
 /** Écriture atomique de donnees/plan-<type>.json (le mercredi relit celui du dimanche). Faux si impossible. */
 export function ecrirePlan(racine: string, plan: PlanSemaine): boolean {
-  const fichier = fichierPlan(racine, plan.type);
+  return ecrireJson(fichierPlan(racine, plan.type), plan);
+}
+
+function ecrireJson(fichier: string, contenu: unknown): boolean {
   try {
     mkdirSync(path.dirname(fichier), { recursive: true });
-    writeFileSync(`${fichier}.tmp`, `${JSON.stringify(plan, null, 2)}\n`, 'utf8');
+    writeFileSync(`${fichier}.tmp`, `${JSON.stringify(contenu, null, 2)}\n`, 'utf8');
     renameSync(`${fichier}.tmp`, fichier);
     return true;
   } catch {
@@ -88,6 +92,40 @@ export function referenceAGarder(racine: string, plan: PlanSemaine): boolean {
 function enregistrer(racine: string, plan: PlanSemaine, ecrire: (l: string) => void): void {
   if (referenceAGarder(racine, plan)) ecrire('donnees/plan-dimanche.json gardé : le recalcul du mercredi compare au plan de la semaine en cours.');
   else if (!ecrirePlan(racine, plan)) ecrire(`donnees/ non modifiable : plan-${plan.type}.json n'est pas écrit.`);
+}
+
+/**
+ * Le dernier plan publié, par environnement (lot 21, IB). À part de plan-dimanche.json, qui reste la référence du
+ * mercredi et peut être plus vieux que ce que HA montre (recalcul à la main du lundi au mercredi).
+ */
+export const fichierPlanPublie = (racine: string, env: Environnement) => path.join(racine, 'donnees', `plan-publie-${env.nom}.json`);
+
+function retenirPlanPublie(racine: string, env: Environnement, plan: PlanSemaine, ecrire: (l: string) => void): void {
+  if (!ecrireJson(fichierPlanPublie(racine, env), plan)) ecrire("donnees/ non modifiable : le dernier plan publié n'est pas retenu.");
+}
+
+/**
+ * Ce qu'il faut (re)publier du plan au démarrage du pont ou de HA, sans rien recalculer :
+ * - le dernier plan publié, s'il a moins de 5 jours (`calcule_le` garde sa vraie date : HA refuse un vieux plan) ;
+ * - jamais aucun plan calculé : le capteur est annoncé, « inconnu » ;
+ * - sinon (plan trop vieux, ou publié par une version d'avant) : l'annonce seule, le broker garde l'état retenu.
+ * `vannes` : celles de zones.yaml aujourd'hui (vide : inconnues) ; une vanne retirée ne revient pas.
+ */
+export function messagesPlanPublie(racine: string, env: Environnement, maintenant: Date, vannes: string[] = []): { discovery: Message[]; etats: Message[] } {
+  const annonce = { discovery: discoveryPlanCommune(env), etats: [] as Message[] };
+  const fichier = fichierPlanPublie(racine, env);
+  if (!existsSync(fichier)) {
+    const dejaCalcule = existsSync(fichierPlan(racine, 'dimanche')) || existsSync(fichierPlan(racine, 'mercredi'));
+    return dejaCalcule ? annonce : { ...annonce, etats: [etatSansPlan(env)] };
+  }
+  try {
+    const plan = JSON.parse(readFileSync(fichier, 'utf8')) as PlanSemaine;
+    const age = maintenant.getTime() - Date.parse(plan.calcule_le);
+    if (!(age < EXPIRE_PLAN_S * 1000)) return annonce;
+    return messagesPlan(env, { ...plan, vannes: plan.vannes.filter((v) => !vannes.length || vannes.includes(nomVanne(v.vanne))) });
+  } catch {
+    return annonce; // fichier abîmé
+  }
 }
 
 /** Calcule le plan ; toute erreur donne un plan « en erreur » (aucun envoi, l'erreur dite), jamais une exception. */
@@ -191,6 +229,7 @@ export async function tachePlan(appel: Appel, environnement: Environnement, regl
     return;
   }
   enregistrer(appel.racine, plan, appel.ecrire);
+  retenirPlanPublie(appel.racine, environnement, plan, appel.ecrire);
   const messages = messagesPlan(environnement, plan);
   for (let essai = 1; ; essai += 1) {
     try {
@@ -235,6 +274,7 @@ export async function commandePlan(appel: Appel, options: OptionsPlan = {}): Pro
     return plan.erreur ? 1 : 0;
   }
   enregistrer(appel.racine, plan, ecrire);
+  retenirPlanPublie(appel.racine, environnement, plan, ecrire);
   const messages = messagesPlan(environnement, plan);
   await publier(reglages, environnement, messages, options.delaiMs);
   ecrire(`Plan envoyé : ${messages.discovery.length} messages de discovery, ${messages.etats.length} états.`);

@@ -61,7 +61,7 @@ export function prochainCalculPlan(apres: Date): Date {
 /** Une autre tâche de la boucle, à heure fixe (le plan de la semaine). */
 export type RendezVous = { nom: string; prochain(apres: Date): Date; lancer(instant: Date): Promise<unknown> };
 
-/** Une tâche demandée à la main (bouton de HA) : prise au prochain réveil, une minute au plus, jamais pendant une autre. */
+/** Une tâche demandée hors horaire (bouton de HA, redémarrage de HA) : prise au prochain réveil, une minute au plus, jamais pendant une autre. */
 export type Demande = { nom: string; enAttente(): boolean; lancer(): Promise<unknown> };
 
 export type HorlogeBoucle = { maintenant(): number; dormir(ms: number): Promise<void> };
@@ -76,7 +76,7 @@ export async function surveiller(
   horloge: HorlogeBoucle = { maintenant: () => Date.now(), dormir: (ms) => new Promise((r) => setTimeout(r, ms)) },
   continuer: () => boolean = () => true,
   autres: RendezVous[] = [],
-  demande?: Demande,
+  demandes: Demande[] = [],
 ): Promise<void> {
   const executer = async (t: { nom: string; lancer: () => Promise<unknown> }) => {
     try {
@@ -101,7 +101,7 @@ export async function surveiller(
     ecrire(`Prochain ${quoi} : ${cible.toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })} (heure de Paris).`);
     // Petits sommeils : l'heure est relue, un PC sorti de veille ne prend pas de retard.
     while (horloge.maintenant() < cible.getTime()) {
-      if (demande?.enAttente()) await executer({ nom: demande.nom, lancer: () => demande.lancer() });
+      for (const d of demandes) if (d.enAttente()) await executer({ nom: d.nom, lancer: () => d.lancer() });
       const reste = cible.getTime() - horloge.maintenant();
       if (reste > 0) await horloge.dormir(Math.min(60_000, reste));
     }

@@ -19,7 +19,11 @@ import { discoveryPlanVanne } from '../plan/messages.ts';
 import { sujetPlanVanne, type Environnement } from './sujets.ts';
 
 /** Ce qui survit d'un passage à l'autre dans la boucle : après un 401, plus aucun essai. */
-export type Memoire = { jetonRefuse: boolean };
+export type Memoire = {
+  jetonRefuse: boolean;
+  /** Le dernier passage préparé : republié si HA redémarre (lot 21, IB), sans relire OTF ni recalculer. */
+  dernier?: Passage;
+};
 
 export type DemandePassage = {
   racine: string;

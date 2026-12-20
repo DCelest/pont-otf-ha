@@ -35,9 +35,12 @@ export const sujetVanne = (env: Environnement, v: string) => `${env.racine}/vann
 export const sujetPlanSemaine = (env: Environnement) => `${env.racine}/plan_semaine`;
 export const sujetPlanVanne = (env: Environnement, v: string) => `${env.racine}/plan/${v}`;
 
-/** Bouton « Recalculer le plan » (lot 20, HC) : sa discovery, et le seul sujet que le pont écoute (il n'y écrit jamais). */
+/** Bouton « Recalculer le plan » (lot 20, HC) : sa discovery, et le sujet des appuis, que le pont écoute (il n'y écrit jamais). */
 export const sujetDiscoveryBouton = (env: Environnement) => `${PREFIXE_DISCOVERY}/button/${env.noeud}/recalculer_plan/config`;
 export const sujetBoutonPlan = (env: Environnement) => `${env.racine}/recalculer_plan`;
+
+/** Home Assistant y dit « online » quand il a (re)démarré (lot 21, IB). Écouté seulement, jamais écrit (`sujetPermis`). */
+export const SUJET_STATUT_HA = `${PREFIXE_DISCOVERY}/status`;
 
 /** Vrai seulement pour les sujets du pont, dans son environnement. */
 export function sujetPermis(env: Environnement, sujet: string): boolean {

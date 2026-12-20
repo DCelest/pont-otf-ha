@@ -11,10 +11,10 @@ import type { Appel } from '../zones/commandes.ts';
 import { estObjet, lireYaml } from '../zones/commun.ts';
 import type { RequeteMeteo } from '../meteo/client.ts';
 import { discoveryPlanCommune, discoveryPlanVanne } from '../plan/messages.ts';
-import { tachePlan } from '../plan/commande.ts';
-import { discoveryBoutonPlan, ecouterBouton } from './bouton.ts';
+import { messagesPlanPublie, tachePlan } from '../plan/commande.ts';
+import { discoveryBoutonPlan, ecouter } from './bouton.ts';
 import { ECART_MIN_MS, finDeNuit, prochainCalculPlan, prochainPassage, surveiller, type HorlogeBoucle } from './boucle.ts';
-import { discoveryCommune, discoveryVanne, nomVanne } from './messages.ts';
+import { discoveryCommune, discoveryVanne, EXPIRE_APRES_S, nomVanne } from './messages.ts';
 import { lireReglagesMqtt, publier, retirer } from './mqtt.ts';
 import { ecrireVannesPubliees, fichierVannes, lireVannesPubliees } from './memoire-vannes.ts';
 import { preparerPassage, type Memoire, type Passage } from './passage.ts';
@@ -176,6 +176,7 @@ async function passageDeBoucle(appel: Appel, memoire: Memoire, aBlanc: boolean, 
       noter(appel, aBlanc, new Date(horloge.maintenant()), environnement, null, essais, texteErreur(e));
       throw e;
     }
+    memoire.dernier = p;
     journal(appel, environnement, p);
     essais.lecture_otf = numero - 1;
     essais.appels += p.appelsOtf;
@@ -215,6 +216,25 @@ async function passageDeBoucle(appel: Appel, memoire: Memoire, aBlanc: boolean, 
       essais.envoi += 1;
     }
   }
+}
+
+/**
+ * HA a redémarré, ou le broker est revenu (lot 21, IB) : les états des vannes ne sont pas retenus, HA les montrerait
+ * « indisponibles » jusqu'à 02 h 30. Republie le dernier passage et le dernier plan, sans rien lire ni calculer. Un
+ * passage de plus de 36 h n'est pas republié : il doit rester « indisponible » (`expire_after`).
+ */
+async function republier(appel: Appel, environnement: Environnement, reglages: NonNullable<Reglages>, memoire: Memoire, quoi: 'plan' | 'tout', options: OptionsEnvoi): Promise<void> {
+  const maintenant = new Date((options.horloge ?? horlogeSysteme).maintenant());
+  const plan = messagesPlanPublie(appel.racine, environnement, maintenant, memoire.dernier?.vannes.actuelles);
+  const p = quoi === 'tout' ? memoire.dernier : undefined;
+  if (!p || maintenant.getTime() - Date.parse(p.etat.calcule_le) >= EXPIRE_APRES_S * 1000) {
+    await publier(reglages, environnement, plan, options.delaiMs);
+    appel.ecrire(`Plan de la semaine annoncé à Home Assistant : ${plan.discovery.length} messages de discovery, ${plan.etats.length} états.`);
+    return;
+  }
+  appel.ecrire(`Home Assistant ou le broker a redémarré : capteurs republiés (calcul du ${p.etat.calcule_le}).`);
+  // L'état du pont reste le dernier message.
+  await envoyer(appel, environnement, reglages, { ...p, discovery: [...p.discovery, ...plan.discovery], etats: [...plan.etats, ...p.etats] }, options);
 }
 
 export async function commandePont(appel: Appel, options: OptionsEnvoi = {}): Promise<number> {
@@ -266,7 +286,9 @@ async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
   };
   // Bouton de HA (lot 20, HC) : plusieurs appuis avant le prochain réveil = un seul calcul.
   let appui = false;
-  const ecoute = reglages ? ecouterBouton(reglages, environnement, () => { appui = true; }, appel.ecrire) : null;
+  // Au démarrage, après le premier passage : le plan seulement. Après un redémarrage de HA : tout (lot 21, IB).
+  let aRepublier: 'plan' | 'tout' | null = reglages ? 'plan' : null;
+  const ecoute = reglages ? ecouter(reglages, environnement, { appui: () => { appui = true; }, retour: () => { aRepublier = 'tout'; } }, appel.ecrire) : null;
   const boucle = surveiller(
     () => {
       const premier = demarrage;
@@ -282,7 +304,7 @@ async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
       prochain: prochainCalculPlan,
       lancer: (instant) => tachePlan(appel, environnement, reglages, instant, optionsPlan),
     }],
-    {
+    [{
       nom: 'Calcul du plan à la main',
       enAttente: () => appui,
       lancer: () => {
@@ -291,7 +313,15 @@ async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
         // Le mercredi : les jours restants ; un autre jour : la semaine suivante, comme `npm run plan`.
         return tachePlan(appel, environnement, reglages, new Date((options.horloge ?? horlogeSysteme).maintenant()), optionsPlan);
       },
-    },
+    }, {
+      nom: 'Envoi à Home Assistant',
+      enAttente: () => aRepublier !== null,
+      lancer: async () => {
+        const quoi = aRepublier;
+        aRepublier = null;
+        if (reglages && quoi) await republier(appel, environnement, reglages, memoire, quoi, options);
+      },
+    }],
   );
   try {
     await boucle;

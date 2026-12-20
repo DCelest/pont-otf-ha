@@ -82,7 +82,7 @@ describe('BC : dernier-passage.json', () => {
     await boucle(d, otf(d));
     const b = bilan(d);
     expect([b.environnement, b.etat, b.erreur, b.vannes, b.plan_du_cache]).toEqual(['prod', 'ok', null, 4, false]);
-    expect(b.messages_envoyes).toBe(broker.recus.filter((m) => !m.sujet.startsWith('homeassistant/button/')).length);
+    expect(b.messages_envoyes).toBe(broker.recus.filter((m) => !m.sujet.includes('plan_semaine') && !m.sujet.startsWith('homeassistant/button/')).length);
     expect(b.calcule_le).toBe('2027-06-15T00:30:00.000Z');
     expect(b.nouveaux_essais).toEqual({ lecture_otf: 0, envoi: 0 });
     expect(b.appels_otf.ce_passage).toBeGreaterThan(5);

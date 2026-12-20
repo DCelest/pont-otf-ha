@@ -1,12 +1,12 @@
 // Lot 20, HC : bouton « Recalculer le plan ». Faux plan, fausse météo, faux broker : aucun vrai service appelé.
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { PlanSemaine } from '../src/plan/calcul.ts';
-import { ecrirePlan, fichierPlan, preparerPlan, referenceAGarder } from '../src/plan/commande.ts';
+import { ecrirePlan, fichierPlan, fichierPlanPublie, messagesPlanPublie, preparerPlan, referenceAGarder } from '../src/plan/commande.ts';
 import { surveiller } from '../src/publication/boucle.ts';
-import { discoveryBoutonPlan, estAppui } from '../src/publication/bouton.ts';
+import { discoveryBoutonPlan, estAppui, estRetourDeHa } from '../src/publication/bouton.ts';
 import { commandePont } from '../src/publication/commande.ts';
 import { lireEnvironnement, sujetBoutonPlan, sujetPermis } from '../src/publication/sujets.ts';
 import { demarrerFauxBroker } from './faux-broker.ts';
@@ -56,7 +56,7 @@ describe('boucle : tâche demandée à la main', () => {
       async () => void passages.push(new Date(t).toISOString()), (l) => lignes.push(l),
       { maintenant: () => t, dormir: async (ms) => { t += ms; if (t === Date.parse('2027-06-17T11:00:00Z')) attente = true; } },
       () => passages.length < 2, [],
-      { nom: 'À la main', enAttente: () => attente, lancer: async () => { attente = false; faits.push(t); throw new Error('météo absente'); } },
+      [{ nom: 'À la main', enAttente: () => attente, lancer: async () => { attente = false; faits.push(t); throw new Error('météo absente'); } }],
     );
     expect(faits).toEqual([Date.parse('2027-06-17T11:00:00Z')]);
     expect(lignes).toContain('À la main échoué : météo absente');
@@ -124,5 +124,67 @@ describe('le plan du dimanche reste la référence du mercredi', () => {
     expect(referenceAGarder(d, await plan('2027-06-20'))).toBe(false);
     expect(referenceAGarder(d, await plan('2027-06-22'))).toBe(false); // le gardé est de la semaine d'avant
     expect((JSON.parse(readFileSync(fichierPlan(d, 'dimanche'), 'utf8')) as PlanSemaine).semaine).toBe('2027-06-14');
+  });
+});
+
+describe('redémarrage de Home Assistant (lot 21, IB)', () => {
+  it('seul un « online » frais compte ; le pont n\'écrit jamais sur ce sujet', () => {
+    expect(estRetourDeHa('homeassistant/status', 'online', false)).toBe(true);
+    expect(estRetourDeHa('homeassistant/status', 'online', true)).toBe(false);
+    expect(estRetourDeHa('homeassistant/status', 'offline', false)).toBe(false);
+    expect(sujetPermis(prod, 'homeassistant/status')).toBe(false);
+  });
+
+  it('« online » : discovery et états republiés dans la minute, même calcul, état du pont en dernier ; plan annoncé dès le démarrage', async () => {
+    const d = racine();
+    const broker = await demarrerFauxBroker();
+    let t = Date.parse('2027-06-17T10:00:00Z');
+    let etape = 0;
+    let n = 0;
+    let avant = 0;
+    await commandePont(
+      { racine: d, args: ['--surveiller'], ecrire: () => {}, env: { ...ENV, MQTT_URL: broker.url } },
+      {
+        delaiMs: 0,
+        horloge: {
+          maintenant: () => t,
+          dormir: async (ms) => {
+            if (etape === 0) {
+              // Aucun plan calculé : capteur annoncé, état inconnu et non 0.
+              expect(JSON.parse(broker.retenus.get('pont-otf-dev/plan_semaine')!)).toMatchObject({ stations: null, calcule_le: null, envois: [], a_proposer: false });
+              while (!broker.emettre('homeassistant/status', 'online')) await new Promise((r) => setTimeout(r, 5));
+              await new Promise((r) => setTimeout(r, 50));
+              avant = broker.recus.length;
+            }
+            etape += 1;
+            t += ms;
+          },
+        },
+        continuer: () => n++ < 1,
+      },
+    );
+    const suite = broker.recus.slice(avant);
+    const vannes = suite.filter((m) => m.sujet.startsWith('pont-otf-dev/vanne/'));
+    expect(vannes).toHaveLength(4);
+    expect(suite.some((m) => m.sujet === 'homeassistant/sensor/pont_otf_dev/plan_semaine/config')).toBe(true);
+    expect(suite.at(-1)!.sujet).toBe('pont-otf-dev/etat');
+    expect((JSON.parse(suite.at(-1)!.charge) as { calcule_le: string }).calcule_le).toBe('2027-06-17T10:00:00.000Z');
+    expect(broker.recus.every((m) => sujetPermis(dev, m.sujet))).toBe(true);
+    await broker.fermer();
+  });
+
+  it('dernier plan publié : republié avant 5 jours, annonce seule après, fichier abîmé ou plan d\'une version d\'avant ; vanne retirée oubliée', async () => {
+    const d = racine();
+    const maintenant = new Date('2027-06-13T16:00:00Z');
+    const plan = await preparerPlan({ racine: d, env: ENV, type: 'dimanche', date: '2027-06-13', maintenant, lecture: 'charger' });
+    ecrirePlan(d, plan);
+    expect(messagesPlanPublie(d, dev, maintenant).etats).toEqual([]); // plan-dimanche.json seul : le broker garde l'état
+    writeFileSync(fichierPlanPublie(d, dev), JSON.stringify(plan));
+    const apres = (jours: number) => messagesPlanPublie(d, dev, new Date(maintenant.getTime() + jours * 86_400_000));
+    expect((JSON.parse(apres(4).etats.at(-1)!.charge) as PlanSemaine).calcule_le).toBe(plan.calcule_le);
+    expect([apres(5).discovery.length, apres(5).etats.length]).toEqual([1, 0]);
+    expect(messagesPlanPublie(d, dev, maintenant, ['exemple_serre_1']).etats.map((m) => m.sujet)).toEqual(['pont-otf-dev/plan/exemple_serre_1', 'pont-otf-dev/plan_semaine']);
+    writeFileSync(fichierPlanPublie(d, dev), '{');
+    expect(apres(0).etats).toEqual([]);
   });
 });
