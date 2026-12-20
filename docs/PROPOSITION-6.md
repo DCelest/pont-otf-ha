@@ -1,6 +1,6 @@
 # PROPOSITION-6 : moteur hydrique, besoin de la semaine et plan du dimanche
 
-20/12/2026, lot 18 (points EA à ED). **Proposition seulement : aucun code.** À valider par le maraîcher avant toute session de code. Couvre les étapes 6 et 7 du PLAN et le « plan du dimanche » dans Home Assistant (HA). Les détails de la ferme (vannes, programmes Solem, valeurs, exemples chiffrés réels) sont dans un fichier privé, `prive/docs/PROPOSITION-6-ferme.md`. Ici, toutes les valeurs sont inventées ou génériques.
+20/12/2026, lot 18 (points EA à ED). **Validée le 20/12** avec les réponses par défaut, modifiée par FA (plan calculé le dimanche vers 18 h, pas chaque nuit) et FB (recalcul du mercredi 7 h, seuils 20 % et 3 mm) : voir `docs/DECISIONS.md`. Session 6b faite (lot 19, `docs/SPEC.md` § 6 bis). Le § 10 (enchaînement des programmateurs) est ajouté par le lot 19, à valider. Couvre les étapes 6 et 7 du PLAN et le « plan du dimanche » dans Home Assistant (HA). Les détails de la ferme (vannes, programmes Solem, valeurs, exemples chiffrés réels) sont dans un fichier privé, `prive/docs/PROPOSITION-6-ferme.md`. Ici, toutes les valeurs sont inventées ou génériques.
 
 ## 0. En bref
 - Chaque nuit, le pont tient pour chaque vanne un **bilan d'eau du sol** (le « manque », en mm) avec le moteur commun (`vendor/moteur`, `suivre()`, v0.3.0).
@@ -262,3 +262,33 @@ Premier envoi réel : HA en mode réel, mais le plan filtré à **une** station 
 - SPEC § 6 : ET0 d'Open-Meteo (au lieu des capteurs de HA), sol en RU fixe, départ « sol plein », journal du pont. SPEC § 7 : `plan_semaine` en plus.
 - PLAN : étapes 6 et 7 redécoupées comme au § 5 ; la condition « après la phase 2 » est remplacée par cette proposition (le plan du dimanche est construit ici, avec le pont).
 - `DECISIONS.md` : une ligne datée par réponse.
+
+## 10. Enchaînement des programmateurs (GE, à préparer : rien de codé)
+20/12/2026, lot 19. Besoin du maraîcher : la pompe de surface (commune à tous les programmateurs) doit tourner **d'une traite** au lieu de démarrer et s'arrêter sans cesse. Il faut donc, plus tard, calculer aussi les **heures de départ** de chaque programme, que `set_program_schedule` sait changer (`start_times`). Dans le lot 19, seule la place est prévue : chaque envoi du capteur `plan_semaine` porte un champ `start_times`, **vide** (HA ne change alors pas les heures). Réalisation dans une session à part, après 6c.
+
+### 10.1 Principe
+- Un **ordre** fixe des programmes d'un même départ (par exemple serre nord, serre sud, puis les jardins de plein champ), déclaré dans `config/solem.yaml`.
+- Départ du programme suivant = départ du précédent + **durée totale** du précédent (somme des durées de ses stations, qui s'arrosent l'une après l'autre) + une **marge**.
+- La marge couvre l'écart d'horloge entre modules et le retard de la liaison radio (LoRa) : proposée **2 min**, réglable. Trop courte : deux programmes se chevauchent un instant (sans danger tant que le débit total reste sous celui de la pompe) ; trop longue : la pompe s'arrête quelques minutes.
+- Le premier programme garde l'heure déclarée par le maraîcher ; les suivants sont calculés. Une heure calculée qui dépasse une limite (par exemple 20 h) est signalée, pas envoyée.
+
+### 10.2 Débit de la pompe et programmes simultanés
+- Pompe : un débit maximal (m³/h) dans `config/`. Chaque station a un débit estimé (L/h) dans `config/solem.yaml` (à mesurer).
+- Deux programmes **peuvent tourner ensemble** si la somme des débits des stations qui tournent au même moment reste sous le débit de la pompe (avec une marge de 10 %). Sinon, enchaînés.
+- Cas simple d'abord : tout enchaîné, aucun chevauchement. Le calcul « ensemble si ça passe » viendra ensuite, s'il raccourcit vraiment la matinée.
+
+### 10.3 Garde-fous
+- Les heures ne changent que si le maraîcher valide (même notification, mêmes règles qu'au § 4.4, à blanc par défaut).
+- Un programme sans proposition cette semaine garde ses heures ; les suivants partent de sa durée **actuelle** si elle est connue, sinon la chaîne s'arrête (heures non proposées).
+- Programmes périodiques (un jour sur N) : on n'enchaîne que les programmes qui arrosent le même jour.
+- Quota Solem : changer les heures ne demande pas d'envoi en plus (même appel que les durées).
+
+### 10.4 Questions au maraîcher
+| # | Question | Réponse par défaut |
+| --- | --- | --- |
+| Q-GE1 | Ordre des programmes le matin | serres d'abord, puis les programmateurs de plein champ |
+| Q-GE2 | Marge entre deux programmes | 2 min |
+| Q-GE3 | Débit de la pompe et débits des stations (mesurés ou estimés) | à donner |
+| Q-GE4 | Heure limite de fin d'arrosage | à donner |
+| Q-GE5 | Deux programmes ensemble si le débit le permet, ou toujours enchaînés ? | toujours enchaînés au départ |
+| Q-GE6 | Les programmes à 2 départs par jour (matin et début d'après-midi) : enchaîner les deux vagues ? | oui, chaque vague séparément |

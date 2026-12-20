@@ -26,7 +26,8 @@ npm run zones:valider     # vérifie config/zones.yaml contre le plan
 npm run kc -- 2027-06-15  # Kc de chaque vanne ce jour-là (--detail : planche par planche)
 npm start -- --a-blanc    # montre les messages MQTT, sans rien envoyer
 npm start -- --date=2027-06-15   # publie en dev (broker dans .env)
-npm run surveiller        # au démarrage puis chaque nuit à 02 h 30
+npm run plan -- --a-blanc --date=2027-06-13   # plan de la semaine (besoin, durée par départ), sans envoi
+npm run surveiller        # au démarrage puis chaque nuit à 02 h 30 ; plan le dimanche 18 h et le mercredi 7 h
 npm run ha:retirer        # retire les capteurs de dev de Home Assistant
 ```
 `scripts/sources.ps1` (ou `.sh`) récupère les dépôts repris dans `vendor/` (non suivi par git).

@@ -103,11 +103,24 @@ Commande : `npm run kc -- AAAA-MM-JJ` (sans date : aujourd'hui). Elle lit le pla
 - **Système du jour** : calculé et exposé par vanne (§ 4) ; il ne change pas le Kc. « En reprise » est exposé, sans coefficient (à revoir à l'étape 6 avec une source).
 
 ## 6. Moteur hydrique (étape 6)
+**Plan de la semaine, version 1 (lot 19, session 6b, réalisée)** : voir § 6 bis. Ce qui suit (bilan du sol) est la session 6d de `docs/PROPOSITION-6.md` ; là où ce paragraphe et la proposition diffèrent, la proposition validée le 20/12/2026 fait foi (ET0 d'Open-Meteo, RU fixe, départ « sol plein », journal du pont).
 `suivre(entree, jeu)` de `vendor/moteur/dist/moteur-hydrique.mjs` (v0.3.0), une unité = une vanne, jeu `JEU_OTF` (journalier) au départ.
 - ETM du jour = ET0 × K_abri × Kc vanne. ET0 : capteurs HA `sensor.exemple_et0_exterieur` / `sensor.exemple_et0_serre` (déjà calculés par Smart Irrigation), sinon Open-Meteo.
 - Pluie : station de la ferme (MQTT `<station>/meteo/state`, champ `rain_total`, cumul depuis toujours : pluie du jour = différence entre deux jours civils, heure de Paris ; `null` = inconnue, jamais 0), `abri: true` sous serre.
 - Sol : argile limoneuse, `theta_u_mm_m` et profondeur de racines dans `config/sol.yaml` (valeurs à sourcer, voir QUESTIONS Q4).
 - Arrosages : historique HA des vannes (ouverture → fermeture) × intensité mm/h du système **du jour de l'arrosage** (§ 4).
+
+## 6 bis. Plan de la semaine, version 1 sans bilan (lot 19)
+- **Quand** : le dimanche à 18 h 00 (lundi → dimanche suivants) et le mercredi à 7 h 00 (mercredi → dimanche), heure de Paris, dans la boucle ; à la main : `npm run plan` (`-- --a-blanc`, `-- --mercredi`, en dev `-- --date=AAAA-MM-JJ` avec la fausse météo). Le passage de 02 h 30 ne change pas. Le calcul de la boucle prend le plan OTF gardé par ce passage : **aucun appel à OTF**.
+- **Météo** : Open-Meteo, **liste blanche** d'une seule adresse : `GET https://api.open-meteo.com/v1/forecast` avec `daily=et0_fao_evapotranspiration,precipitation_sum`, `timezone=Europe/Paris`, `past_days=7`, `forecast_days=8` ; sans clé ni compte ; une requête par calcul (deux par semaine) ; aucune redirection suivie. Coordonnées `METEO_LATITUDE` / `METEO_LONGITUDE` de `.env`, arrondies à 0,01°, jamais affichées. `SOURCE_METEO=faux` (défaut) lit `exemples/meteo-faux/forecast.json` (inventé). En prod, `SOURCE_METEO=faux` est refusé.
+- **Par vanne et par jour** : ETM = ET0 × K_abri × Kc (Kc du jour de l'étape 4 ; « aucune culture » certain : 0 ; Kc inconnu : inconnu). ET0 hors de 0 à 15 mm/j : inconnue (bornes du moteur commun). Pluie utile prévue = pluie prévue × `part_pluie_prevue` (0,5), 0 sous serre (formule `pluieUtilePrevue` du moteur, jeu OTF sans interception).
+- **Besoin** (version 1) = max(0 ; Σ ETM − Σ pluie utile) sur les jours visés ; un jour inconnu rend le besoin inconnu.
+- **Durée par départ** = besoin / (intensité × départs) × 60, arrondie à la minute ; au moins `minutes_min`, au plus `minutes_max` (alerte « besoin non couvert ») ; 0 seulement pour une vanne sans culture certaine tous les jours visés. Intensité : système du premier jour visé (Q3).
+- **`config/solem.yaml`** (privé ; modèle `config/solem.exemple.yaml`) : vanne → interrupteur, programme (nom exact), station ; départs déclarés (heures ; jours `tous`, `{ tous_les: N, depuis: date }` ou jours de la semaine) ; plancher, plafond ; `observation_seulement` ; réglages `part_pluie_prevue` et seuils du mercredi. Validé par le pont ; une erreur = pas de plan, le reste continue.
+- **Pas de proposition** (station non citée, Solem garde sa durée) : Kc, ET0 ou pluie inconnus un jour visé, intensité inconnue, vanne absente de `solem.yaml`, programme sans heure de départ, jours d'arrosage inconnus, aucun départ dans la période. Vergers : observation (besoin publié, aucune durée).
+- **Mercredi** (FB) : besoin des jours restants comparé à celui des mêmes jours dans le plan du dimanche (`donnees/plan-dimanche.json`, mêmes sources) ; `a_proposer` vrai si une vanne proposée a un écart > `ecart_pct` % **et** ≥ `ecart_mm` mm (20 % et 3 mm). Sans plan du dimanche de la même semaine : rien à proposer.
+- **Publié** (retenu, `expire_after` 5 jours) : `sensor.pont_otf_plan_semaine` (état : stations proposées ; attributs : `type`, `semaine`, `debut`, `fin`, `calcule_le`, `methode: brut`, `envois` [`interrupteur`, `programme`, `durations`, `start_times` vide], `observation`, `sans_proposition`, `alertes`, `resume`, `a_proposer`, `reference`, `erreur`) ; par vanne `…_besoin_semaine` (mm) et `…_duree_proposee` (min), sujet `…/plan/<v>`. Plan en erreur : `stations` inconnu, aucun envoi, `erreur` dit pourquoi. Le pont écrit aussi `donnees/plan-<type>.json`.
+- **Le pont ne fait rien d'autre** : aucun appel à HA, aucun service `solem_irrigation.*` ; HA décide et envoie après « Valider » (session 6c).
 
 ## 7. Ce que HA reçoit (MQTT discovery)
 Préfixe discovery `homeassistant/`, appareil « Pont OTF », un groupe d'entités par vanne `<v>` :
@@ -119,10 +132,11 @@ Préfixe discovery `homeassistant/`, appareil « Pont OTF », un groupe d'entit�
 | `sensor.pont_otf_<v>_part_cultivee` | % | 5 |
 | `sensor.pont_otf_<v>_manque` | mm | 6 |
 | `sensor.pont_otf_<v>_remplissage` | % | 6 |
-| `sensor.pont_otf_<v>_besoin_semaine` | mm | 7 |
-| `sensor.pont_otf_<v>_duree_proposee` | min | 7 |
+| `sensor.pont_otf_<v>_besoin_semaine` | mm | 6b (version 1), 7 (bilan) |
+| `sensor.pont_otf_<v>_duree_proposee` | min | 6b |
+| `sensor.pont_otf_plan_semaine` (attributs : § 6 bis) | stations | 6b |
 | `sensor.pont_otf_etat` (dernière lecture, `ok`/`perime`/`erreur`) | texte | 5 |
-`expire_after` de 36 h sur tout : un pont arrêté se voit dans HA.
+`expire_after` de 36 h sur tout (5 jours pour le plan de la semaine, recalculé deux fois par semaine) : un pont arrêté se voit dans HA.
 
 **Étape 5 (réalisée)**.
 - Environnement `PONT_ENV` : `dev` (défaut) publie sous `pont-otf-dev/`, appareil « Pont OTF (dev) », entités `sensor.pont_otf_dev_…` ; `prod` sous `pont-otf/`, « Pont OTF », `sensor.pont_otf_…`. `<v>` est le nom de la vanne sans `valve.`.
@@ -133,7 +147,8 @@ Préfixe discovery `homeassistant/`, appareil « Pont OTF », un groupe d'entit�
 - `ok` : OTF lu à ce passage (ou, au démarrage, plan de moins de 20 h) ; `perime` : lecture échouée, dernier plan lu republié ; `erreur` : ni l'un ni l'autre, `zones.yaml` en erreur (aucun Kc publié), ou boucle qui abandonne la lecture (les Kc du dernier plan restent publiés). Un jardin sans vanne n'empêche pas de publier (planches orphelines signalées).
 - Passage au démarrage puis à 02 h 30 (heure de Paris ; 03 h 30 la nuit du passage à l'heure d'été). Après un 401, plus aucun essai tant que le pont n'est pas relancé.
 - Boucle (étape 8) : au démarrage, plan de moins de 20 h repris sans appel à OTF ; 100 appels au plus sur 23 h ; panne passagère d'OTF : 2 nouveaux essais à 30 min ; en prod, broker injoignable : nouvel envoi toutes les 15 min pendant 90 min au moins, et jusqu'à 04 h 00. Une vanne sortie de `zones.yaml` a sa discovery vidée (liste des vannes publiées dans `donnees/`).
-- Commandes : `npm start` (un passage ; `-- --a-blanc` sans envoi ; en dev `-- --date=AAAA-MM-JJ`), `npm run surveiller`, `npm run ha:retirer` (dev seulement : retire les capteurs de dev).
+- Commandes : `npm start` (un passage ; `-- --a-blanc` sans envoi ; en dev `-- --date=AAAA-MM-JJ`), `npm run surveiller`, `npm run plan` (plan de la semaine, § 6 bis), `npm run ha:retirer` (dev seulement : retire les capteurs de dev, plan compris).
+- Sujets du plan (lot 19) : `…/plan_semaine` et `…/plan/<v>`, retenus (HA vérifie `calcule_le`).
 
 ## 8. Confidentialité et plan de sortie
 - Vraies données uniquement sur le NAS. Le cache `donnees/` est du JSON lisible.

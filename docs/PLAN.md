@@ -40,6 +40,16 @@ Fini quand : `npm test` passe (un test vide), `vendor/` contient les trois dép�
 - La disposition des jardins est dans un fichier de config privé ; le dépôt ne porte qu'un exemple inventé.
 - Fini quand : le maraîcher a validé la proposition.
 
+## Étapes 6 et 7 redécoupées (20/12/2026, docs/PROPOSITION-6.md § 5, validée avec FA et FB)
+- **6a** (fait, lot 18) : proposition, sans code.
+- **6b** (fait, lot 19, relecture) : Open-Meteo, ETM, besoin version 1, `config/solem.yaml`, durée par départ, plan le dimanche 18 h et le mercredi 7 h, `npm run plan`, capteurs `besoin_semaine`, `duree_proposee`, `plan_semaine`.
+- **6c** : automatisation HA (dimanche 20 h, mercredi), modèle générique et version de la ferme, guide ; essai à blanc.
+- **GE** (session à part, après 6c) : enchaînement des programmateurs (heures de départ).
+- **6d** (relecture) : reprise du moteur, historique HA, journal `donnees/bilan/`, `config/sol.yaml`, manque et remplissage.
+- **7** (relecture) : besoin version 2 (bilan), vérification.
+- **8b** : premier envoi réel sur une station.
+Les deux paragraphes ci-dessous sont l'ancien découpage, gardés pour mémoire.
+
 ## Étape 6 : moteur hydrique (2 sessions, relecture) — après la phase 2
 - Session a, sans code : `docs/PROPOSITION-6.md` (entrées du moteur par vanne, sol, arrosages lus dans l'historique HA, risques). Le maraîcher valide.
 - Session b : branchement de `suivre()`, capteurs manque et remplissage, tests sur les cas partagés `vendor/moteur/cas/`.
