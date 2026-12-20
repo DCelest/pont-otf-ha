@@ -1,5 +1,11 @@
 # Notes de version
 
+## 0.2.3 (décembre 2026) : nouvelles tentatives si Open-Meteo est en panne, bouton « Recalculer » dans la notification
+- **Open-Meteo en panne** (réseau, délai dépassé, réponse 500 à 599) au calcul du dimanche 18 h ou du mercredi 7 h : le pont refait le calcul à +10, +20, +40 et +60 min (dernière tentative avant 19 h 45 le dimanche, avant 9 h le mercredi). Il respecte l'attente demandée par Open-Meteo (`Retry-After`). Le capteur `Plan de la semaine` montre l'erreur dès le premier échec et la garde tant qu'aucune tentative n'a réussi. Une réponse 400 à 499 (requête refusée, quota) n'est pas retentée. Cinq appels au plus par calcul.
+- Le bouton « Recalculer le plan » ne retente pas : un seul calcul, résultat en une minute environ.
+- **Package : bouton « Recalculer »** dans la notification « Plan d'arrosage : pas de proposition », quand le plan manque, est en erreur, est d'un autre type ou a plus de 6 h. Il appuie sur le bouton du pont, attend le nouveau plan (5 min au plus), puis relance la proposition : mêmes contrôles, mode à blanc respecté, même heure limite de réponse. Encore en échec : nouvelle notification avec le motif et le bouton. Pas de bouton pour « rien à proposer », « plan maintenu », un pont en panne, ni un autre jour que le dimanche (ou le mercredi pour le plan corrigé).
+- Mise à jour : publier et importer l'image (`MISE-EN-SERVICE.md`, § J), puis remplacer le package (`docs/ha/PLAN-SEMAINE.md`, « Mettre à jour le package »). Rien à changer dans `.env` ni `config/`.
+
 ## 0.2.2 (décembre 2026) : durées justifiées, capteurs de retour après un redémarrage de Home Assistant
 - **Besoin visible** : le plan de la semaine donne l'ET0 cumulée, la pluie prévue et la pluie utile, et le besoin en mm de chaque station. La notification commence par « Semaine : ET0 … mm, pluie prévue … mm (utile …) », puis « Exemple Nord : st. 1 = 13 min (2,7 mm) ».
 - **Notification plus courte** sur le téléphone : une ligne par programme, programmes à 0 min et programmateurs pas actifs regroupés. Le texte complet reste dans Home Assistant.

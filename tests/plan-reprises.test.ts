@@ -172,6 +172,20 @@ describe('tâche du plan avec nouvelles tentatives', () => {
     }
   });
 
+  it('PC sorti de veille après 19 h 45 pendant l\'attente : pas de tentative en retard, erreur gardée', async () => {
+    const d = racine();
+    await preparerPlan({ racine: d, env: ENV, type: 'dimanche', date: '2027-06-13', lecture: 'charger' });
+    let t = DIMANCHE_18H.getTime();
+    const { appels, fetchMeteo } = reseau([503, 200], () => t, DIMANCHE_18H);
+    const lignes: string[] = [];
+    await tachePlan(
+      { racine: d, env: ENV, args: [], ecrire: (l) => lignes.push(l) }, lireEnvironnement('dev'), null, DIMANCHE_18H,
+      { fetchMeteo, reprises: true, horloge: { maintenant: () => t, dormir: async () => { t = DIMANCHE_18H.getTime() + 120 * MIN; } } },
+    );
+    expect(appels).toEqual([0]);
+    expect(lignes).toContain('Réveil après 19:45 : pas de nouvelle tentative, le capteur reste en erreur.');
+  });
+
   it('bouton « Recalculer » (sans reprises) : un seul appel, même en panne', async () => {
     const r = await lancer([503, 200], { reprises: false });
     expect(r.appels).toEqual([0]);

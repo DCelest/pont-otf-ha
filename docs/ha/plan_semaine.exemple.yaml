@@ -1,4 +1,4 @@
-# Package Home Assistant : plan d'arrosage de la semaine (session 6c de docs/PROPOSITION-6.md, lot 21).
+# Package Home Assistant : plan d'arrosage de la semaine (session 6c de docs/PROPOSITION-6.md, lot 22 : bouton « Recalculer »).
 # MODÈLE GÉNÉRIQUE : une seule ligne à adapter, marquée « À ADAPTER » (le téléphone). Pose et essai : PLAN-SEMAINE.md.
 #
 # Le pont calcule et publie sensor.pont_otf_plan_semaine ; ce package le propose, et n'envoie qu'après « Valider ».
@@ -116,7 +116,7 @@ automation:
       - condition: template
         value_template: >-
           {{ (trigger.event.data.action | default('') | string).startswith('FERME_PLAN_')
-             and is_state('script.ferme_plan_proposer', 'off') }}
+             and is_state('script.ferme_plan_proposer', 'off') and is_state('script.ferme_plan_recalculer', 'off') }}
     actions:
       - action: script.turn_on
         target:
@@ -194,17 +194,39 @@ script:
             options:
               - dimanche
               - mercredi
+      # Les trois suivants : posés par « Ferme plan recalculer » seulement (bouton « Recalculer », lot 22).
+      relance:
+        description: "Vrai après un appui sur « Recalculer »"
+        required: false
+        selector:
+          boolean:
+      recalcul_vu:
+        description: "Vrai si le pont a publié un nouveau plan après l'appui"
+        required: false
+        selector:
+          boolean:
+      limite:
+        description: "Heure limite de réponse de la première proposition (horodatage) : le délai ne s'allonge pas"
+        required: false
+        selector:
+          number:
+            min: 0
+            max: 9999999999
+            mode: box
     sequence:
-      # Le mercredi, le pont calcule aussi à 7 h (et réessaie jusqu'à 7 h 45 si le broker ne répond pas) : on attend
-      # son nouveau plan au lieu de lire celui du dimanche.
+      # Le mercredi, le pont calcule aussi à 7 h (et réessaie jusqu'à 7 h 45 si le broker ne répond pas, 9 h si
+      # Open-Meteo est en panne) : on attend son nouveau plan SANS ERREUR au lieu de lire celui du dimanche ou la
+      # première erreur (lot 22 : sinon une reprise réussie à 7 h 10 ne serait jamais proposée). Toujours en erreur à
+      # 9 h 05 : on lit l'erreur (notification avec « Recalculer »). Pas après « Recalculer ».
       - if:
           - condition: template
-            value_template: "{{ type_plan | default('') == 'mercredi' }}"
+            value_template: "{{ type_plan | default('') == 'mercredi' and relance | default(false) != true }}"
         then:
           - wait_template: >-
               {{ is_state_attr('sensor.pont_otf_plan_semaine', 'type', 'mercredi')
+                 and not state_attr('sensor.pont_otf_plan_semaine', 'erreur')
                  and as_timestamp(now()) - as_timestamp(state_attr('sensor.pont_otf_plan_semaine', 'calcule_le'), 0) < 6 * 3600 }}
-            timeout: "00:50:00"
+            timeout: "02:05:00"
             continue_on_timeout: true
       # Copie figée : c'est elle qui est montrée, puis envoyée, même si le capteur change entre-temps.
       - variables:
@@ -230,11 +252,14 @@ script:
           cle: "{{ plan.semaine }}_{{ plan.type }}"
           # Figé ici : changé avant « Valider », l'envoi réel est refusé.
           filtre: "{{ states('input_text.ferme_plan_stations_autorisees') }}"
-          # Dimanche : le lendemain 8 h. Mercredi : le jour même 20 h.
-          secondes: >-
-            {% set limite = today_at('20:00') if type_plan | default('') == 'mercredi' else today_at('08:00') + timedelta(days=1) %}
-            {{ (as_timestamp(limite) - as_timestamp(now())) | int }}
+          # Dimanche : le lendemain 8 h. Mercredi : le jour même 20 h. Après « Recalculer » : la limite de la première
+          # proposition, gardée telle quelle.
+          limite_ts: >-
+            {% if limite | default(0) | float(0) > 0 %}{{ limite | float | int }}
+            {% else %}{{ as_timestamp(today_at('20:00') if type_plan | default('') == 'mercredi' else today_at('08:00') + timedelta(days=1)) | int }}
+            {% endif %}
       - variables:
+          secondes: "{{ (limite_ts | int - as_timestamp(now())) | int }}"
           maintenu: "{{ plan.type == 'mercredi' and type_plan | default('') == 'mercredi' and not plan.erreur and plan.reference is not none and plan.a_proposer is false }}"
           raison: >-
             {% if not is_state('sensor.pont_otf_etat', 'ok') %}état du pont : {{ states('sensor.pont_otf_etat') }}
@@ -247,6 +272,22 @@ script:
             {% elif secondes < 60 %}trop tard pour répondre
             {% else %}ok
             {% endif %}
+      - variables:
+          relance_faite: "{{ relance | default(false) == true }}"
+          # Lot 22, IF : « Recalculer » seulement si le plan manque, est en erreur, d'un autre type ou trop vieux (jamais
+          # pour « rien à proposer », « plan maintenu », « trop tard » ni un pont en panne) ; le jour même (un autre
+          # jour, le pont calculerait une autre semaine) ; s'il reste 10 min pour répondre ; si le bouton du pont existe.
+          bouton_recalculer: >-
+            {{ true if (raison != 'ok' and is_state('sensor.pont_otf_etat', 'ok')
+                        and (plan.calcule_le is none or plan.erreur or plan.type != type_plan | default('') or age_h < -0.1 or age_h >= 6)
+                        and now().weekday() == (2 if type_plan | default('') == 'mercredi' else 6)
+                        and secondes >= 600
+                        and state_attr('button.pont_otf_recalculer_plan', 'friendly_name') is not none
+                        and not is_state('button.pont_otf_recalculer_plan', 'unavailable')) else false }}
+          # Une action par notification : un vieux bouton ne relance rien (« Ferme plan trop tard » répond).
+          action_recalculer: "FERME_PLAN_RECALCULER_{{ type_plan | default('?') }}_{{ now().timestamp() | int }}"
+          motif: >-
+            {{ "après « Recalculer », le pont n'a pas publié de nouveau plan en 5 min ; " if relance_faite and recalcul_vu | default(false) != true else '' }}{{ raison }}
       - if:
           - condition: template
             value_template: "{{ raison != 'ok' }}"
@@ -254,25 +295,52 @@ script:
           - action: logbook.log
             data:
               name: "Plan d'arrosage"
-              message: "pas de proposition ({{ type_plan | default('?') }}) : {{ raison }}"
+              message: "pas de proposition ({{ type_plan | default('?') }}{{ ', après Recalculer' if relance_faite else '' }}) : {{ motif }}"
+          # « Plan maintenu » : seulement le journal de bord, sauf si on vient de toucher « Recalculer » (il faut une réponse).
           - if:
               - condition: template
-                value_template: "{{ not raison.startswith('plan maintenu') }}"
+                value_template: "{{ not raison.startswith('plan maintenu') or relance_faite }}"
             then:
               - action: persistent_notification.create
                 data:
                   notification_id: ferme_plan_propose
                   title: "Plan d'arrosage : pas de proposition"
-                  message: "{{ raison }}. Solem garde ses durées."
+                  message: >-
+                    {{ motif }}. Solem garde ses durées.{{ ' Sur le téléphone : « Recalculer » relance le calcul du pont.' if bouton_recalculer else '' }}
               - action: script.turn_on
                 target:
                   entity_id: script.ferme_plan_prevenir
                 data:
                   variables:
                     titre: "Plan d'arrosage : pas de proposition"
-                    texte: "{{ raison }}. Solem garde ses durées."
+                    texte: "{{ motif }}. Solem garde ses durées."
                     etiquette: ferme_plan
-                    boutons: []
+                    boutons: >-
+                      {{ [{'action': action_recalculer, 'title': 'Recalculer'}] if bouton_recalculer else [] }}
+          - if:
+              - condition: template
+                value_template: "{{ bouton_recalculer }}"
+            then:
+              # Le script reste en cours pendant l'attente : un appui à temps n'est pas pris pour « trop tard ».
+              - wait_for_trigger:
+                  - trigger: event
+                    event_type: mobile_app_notification_action
+                    event_data:
+                      action: "{{ action_recalculer }}"
+                timeout:
+                  seconds: "{{ [secondes - 360, 60] | max }}"
+                continue_on_timeout: true
+              - if:
+                  - condition: template
+                    value_template: "{{ wait.trigger is not none }}"
+                then:
+                  - action: script.turn_on
+                    target:
+                      entity_id: script.ferme_plan_recalculer
+                    data:
+                      variables:
+                        type_plan: "{{ type_plan }}"
+                        limite: "{{ limite_ts | int }}"
           - stop: "Rien à proposer"
       - variables:
           action_valider: "FERME_PLAN_VALIDER_{{ cle }}_{{ as_timestamp(plan.calcule_le) | int }}"
@@ -405,6 +473,105 @@ script:
                 texte: "{{ reponse | capitalize }} : Solem garde ses durées."
                 etiquette: ferme_plan
                 boutons: []
+
+  # Lot 22, IF : bouton « Recalculer » d'une notification « pas de proposition ». Appuie sur le bouton du pont (qui
+  # CALCULE seulement : il n'arrose rien, n'envoie rien à Solem), attend son nouveau plan, puis relance la proposition
+  # avec les mêmes contrôles, le même mode à blanc et la même heure limite de réponse.
+  ferme_plan_recalculer:
+    alias: "Ferme plan recalculer"
+    description: "Après « Recalculer » : relance le calcul du pont (5 min au plus), puis la proposition."
+    mode: single
+    fields:
+      type_plan:
+        description: "dimanche ou mercredi"
+        example: dimanche
+        required: true
+        selector:
+          select:
+            options:
+              - dimanche
+              - mercredi
+      limite:
+        description: "Heure limite de réponse de la première proposition (horodatage)"
+        required: true
+        selector:
+          number:
+            min: 0
+            max: 9999999999
+            mode: box
+    sequence:
+      - variables:
+          avant: "{{ state_attr('sensor.pont_otf_plan_semaine', 'calcule_le') }}"
+          # Revérifié ici : l'appui a pu venir tard (jour changé, délai presque fini, pont disparu).
+          possible: >-
+            {{ true if (type_plan | default('') in ['dimanche', 'mercredi']
+                        and now().weekday() == (2 if type_plan == 'mercredi' else 6)
+                        and now() < today_at('23:50')
+                        and (limite | default(0) | float(0)) - as_timestamp(now()) >= 360
+                        and state_attr('button.pont_otf_recalculer_plan', 'friendly_name') is not none
+                        and not is_state('button.pont_otf_recalculer_plan', 'unavailable')) else false }}
+      - if:
+          - condition: template
+            value_template: "{{ not possible }}"
+        then:
+          - action: logbook.log
+            data:
+              name: "Plan d'arrosage"
+              message: "recalcul impossible ({{ type_plan | default('?') }})"
+          - action: script.turn_on
+            target:
+              entity_id: script.ferme_plan_prevenir
+            data:
+              variables:
+                titre: "Plan d'arrosage : recalcul impossible"
+                texte: "Trop tard (jour changé ou délai de réponse presque fini), ou bouton du pont absent. Solem garde ses durées."
+                etiquette: ferme_plan
+                boutons: []
+          - stop: "Recalcul impossible"
+      - action: logbook.log
+        data:
+          name: "Plan d'arrosage"
+          message: "recalcul demandé ({{ type_plan }})"
+      # Même étiquette : remplace la notification d'échec, son bouton disparaît.
+      - action: script.turn_on
+        target:
+          entity_id: script.ferme_plan_prevenir
+        data:
+          variables:
+            titre: "Plan d'arrosage : recalcul en cours"
+            texte: "Le pont recalcule le plan. Une nouvelle notification doit suivre dans les 5 min ; sinon, voir les traces de « Ferme plan recalculer »."
+            etiquette: ferme_plan
+            boutons: []
+      - action: button.press
+        target:
+          entity_id: button.pont_otf_recalculer_plan
+      - wait_template: "{{ state_attr('sensor.pont_otf_plan_semaine', 'calcule_le') != avant }}"
+        timeout: "00:05:00"
+        continue_on_timeout: true
+      # Passé minuit pendant l'attente, le pont a calculé une autre semaine : ne pas la proposer.
+      - if:
+          - condition: template
+            value_template: "{{ now().weekday() != (2 if type_plan == 'mercredi' else 6) }}"
+        then:
+          - action: script.turn_on
+            target:
+              entity_id: script.ferme_plan_prevenir
+            data:
+              variables:
+                titre: "Plan d'arrosage : recalcul trop tard"
+                texte: "Minuit est passé pendant le recalcul : ce plan n'est pas proposé. Solem garde ses durées."
+                etiquette: ferme_plan
+                boutons: []
+          - stop: "Jour changé"
+      - action: script.turn_on
+        target:
+          entity_id: script.ferme_plan_proposer
+        data:
+          variables:
+            type_plan: "{{ type_plan }}"
+            relance: true
+            recalcul_vu: "{{ wait.completed }}"
+            limite: "{{ limite | float | int }}"
 
   ferme_plan_envoyer:
     alias: "Ferme plan envoyer"

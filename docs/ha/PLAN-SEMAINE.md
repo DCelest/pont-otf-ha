@@ -7,9 +7,10 @@ Fichier à poser : `plan_semaine.exemple.yaml` (modèle), ou la version privée 
 | Quand | Quoi |
 | --- | --- |
 | Dimanche 20 h | Contrôle le plan du pont (calculé à 18 h), le propose sur le téléphone : **Valider** / **Refuser**. Attente jusqu'au lundi 8 h. |
-| Mercredi 7 h | Attend le recalcul du pont (50 min au plus). Écart au-delà des seuils : propose « plan corrigé (mercredi → dimanche) », attente jusqu'à 20 h. Sinon : une ligne « plan maintenu » dans le journal de bord. |
+| Mercredi 7 h | Attend le recalcul du pont sans erreur (jusqu'à 9 h 05 au plus : le pont retente jusqu'à 9 h si Open-Meteo est en panne). Écart au-delà des seuils : propose « plan corrigé (mercredi → dimanche) », attente jusqu'à 20 h. Sinon : une ligne « plan maintenu » dans le journal de bord. |
 | Après Valider | À blanc : « aurait envoyé : … ». En réel : une sauvegarde Solem des programmateurs concernés, puis un envoi par programme. |
 | Refuser ou sans réponse | Rien n'est envoyé. Solem garde ses durées. |
+| Plan absent, en erreur ou trop vieux | La notification « pas de proposition » porte un bouton **Recalculer** (le dimanche, ou le mercredi pour le plan corrigé). Il relance le calcul du pont, attend le nouveau plan (5 min au plus), puis relance la proposition. |
 | Lundi 9 h | Rappel si aucun « Valider » depuis plus de 2 semaines (un « Valider » à blanc compte). |
 
 Contrôles avant de proposer : `sensor.pont_otf_etat` = `ok` ; plan calculé depuis moins de 6 h, du bon type, sans erreur ; au moins un envoi. Sinon : une notification (téléphone et Home Assistant) dit pourquoi.
@@ -19,7 +20,7 @@ Seules les durées des stations citées changent : ni jours, ni heures de dépar
 
 ## Avant la pose
 - Home Assistant 2025.6 ou plus récent, fuseau horaire Europe/Paris.
-- Pont en 0.2.2 (en 0.2.1, la notification n'a ni météo ni mm ; `MISE-EN-SERVICE.md`, § M) : `sensor.pont_otf_plan_semaine` et `button.pont_otf_recalculer_plan` existent.
+- Pont en 0.2.3 (en 0.2.2, le bouton « Recalculer » de la notification marche aussi, mais le pont ne retente pas un calcul quand Open-Meteo est en panne ; en 0.2.1, la notification n'a ni météo ni mm ; `MISE-EN-SERVICE.md`, § M) : `sensor.pont_otf_plan_semaine` et `button.pont_otf_recalculer_plan` existent.
 - L'application Home Assistant du téléphone, et l'intégration Solem (`solem_irrigation`).
 - Ligne marquée « À ADAPTER » : le nom du service de notification du téléphone (une seule ligne).
 
@@ -54,8 +55,24 @@ Seules les durées des stations citées changent : ni jours, ni heures de dépar
 7. Refaire avec **Refuser** : « Plan d'arrosage non envoyé ».
 
 Le mercredi, le bouton calcule les jours restants : lancer alors **Ferme plan mercredi** (il ne propose rien si l'écart est faible : c'est normal).
-« pas de proposition » s'affiche ? Le message dit pourquoi.
+« pas de proposition » s'affiche ? Le message dit pourquoi (bouton « Recalculer » : voir ci-dessous).
 Comparer le message « Aurait envoyé » aux noms des programmes et aux stations de l'appli Solem : c'est le but de l'essai.
+
+## Bouton « Recalculer » de la notification « pas de proposition »
+Il apparaît quand le plan du pont manque, est en erreur (par exemple « Open-Meteo a répondu 503 »), est celui d'un autre jour ou a plus de 6 h ; seulement le dimanche (ou le mercredi pour le plan corrigé), s'il reste au moins 10 minutes pour répondre et si `button.pont_otf_recalculer_plan` existe.
+Il n'apparaît pas pour « rien à proposer », « plan maintenu » ni un pont en panne (`sensor.pont_otf_etat` pas `ok`).
+Le toucher : « recalcul en cours », puis dans les 5 minutes une nouvelle notification, soit la proposition (Valider / Refuser, à blanc si l'interrupteur est allumé, même heure limite qu'avant), soit de nouveau « pas de proposition » avec le motif et le bouton.
+Il ne fait que relancer le **calcul** du pont : rien ne part vers Solem sans « Valider ».
+
+### L'essayer (à blanc), un dimanche
+1. `input_boolean.ferme_plan_a_blanc` est `on`.
+2. Un dimanche **avant 18 h** (le plan du pont est alors celui du mercredi, ou a plus de 6 h) : Paramètres → Automatisations → **Ferme plan dimanche** → ⋮ → **Exécuter**.
+3. Le téléphone reçoit « Plan d'arrosage : pas de proposition » avec le motif et le bouton **Recalculer**. Le toucher.
+4. « Recalcul en cours », puis dans les 2 minutes environ « À BLANC : plan d'arrosage de la semaine ». Toucher **Refuser** (ou Valider : à blanc, rien ne part).
+5. Pas de nouvelle notification après 5 minutes : Paramètres → Automatisations → Scripts → « Ferme plan recalculer » → Traces, et transmettre l'erreur.
+
+### Si Open-Meteo est en panne le dimanche (pont 0.2.3)
+Le pont retente seul le calcul à 18 h 10, 18 h 20, 18 h 40 et 19 h 00 (le mercredi : 7 h 10 … 8 h 00). Pendant ces reprises, le bouton « Recalculer le plan » attend la fin des reprises : un appui à ce moment-là dépasse les 5 min de Home Assistant (recalculer de nouveau ensuite). Encore en panne à 20 h : notification « pas de proposition » avec **Recalculer** ; le toucher plus tard dans la soirée.
 
 ## Passer en réel (session 8b seulement)
 Ne pas éteindre `input_boolean.ferme_plan_a_blanc` avant la session 8b. Éteint et filtre **vide**, « Valider » envoie **tous** les programmes proposés dont le programmateur est actif.

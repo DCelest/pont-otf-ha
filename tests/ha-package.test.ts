@@ -18,7 +18,7 @@ function objets(v: unknown): Objet[] {
   return [v as Objet, ...Object.values(v).flatMap(objets)];
 }
 /** Les services appelés (ni les boutons de la notification, ni le filtre d'événement des deux réponses). */
-const REPONSES = ['{{ action_valider }}', '{{ action_refuser }}'];
+const REPONSES = ['{{ action_valider }}', '{{ action_refuser }}', '{{ action_recalculer }}'];
 const actions = (v: unknown) => objets(v).filter((o) => typeof o.action === 'string' && !REPONSES.includes(o.action));
 const noms = (v: unknown) => [...new Set(actions(v).map((o) => o.action as string))].sort();
 
@@ -34,7 +34,7 @@ describe('package HA du plan de la semaine', () => {
 
   it('seulement des services connus : rien n\'ouvre une vanne, ne réactive un programmateur ni ne pousse un programme', () => {
     expect(noms(modele)).toEqual([
-      'input_boolean.turn_on', 'input_datetime.set_datetime', 'input_text.set_value', 'logbook.log', 'notify.mobile_app_exemple',
+      'button.press', 'input_boolean.turn_on', 'input_datetime.set_datetime', 'input_text.set_value', 'logbook.log', 'notify.mobile_app_exemple',
       'persistent_notification.create', 'persistent_notification.dismiss', 'script.turn_on',
       'solem_irrigation.create_backup', 'solem_irrigation.set_program_schedule',
     ]);
@@ -94,6 +94,40 @@ describe('package HA du plan de la semaine', () => {
     for (const [, domaine, nom] of texte.matchAll(/\b(input_boolean|input_datetime|input_text|script)\.(ferme_[a-z_]+)/g)) {
       expect(Object.keys(modele[domaine as 'script'])).toContain(nom);
     }
+  });
+
+  it('bouton « Recalculer » (lot 22, IF) : un seul button.press, sur le bouton du pont, dans un seul script ; jamais un bouton Solem', () => {
+    const appuis = actions(modele).filter((o) => o.action === 'button.press');
+    expect(appuis.map((o) => (o.target as Objet).entity_id)).toEqual(['button.pont_otf_recalculer_plan']);
+    const { ferme_plan_recalculer: recalculer, ...autres } = modele.script;
+    expect(noms([autres, modele.automation])).not.toContain('button.press');
+    // Ce que fait le script, dans l'ordre : contrôle, appui, attente bornée à 5 min, nouvelle proposition (pas d'envoi).
+    expect(recalculer!.mode).toBe('single');
+    const texte = JSON.stringify(recalculer);
+    expect(texte).toContain('"timeout":"00:05:00"');
+    expect(texte).toContain('"entity_id":"script.ferme_plan_proposer"');
+    expect(texte).toContain('"relance":true');
+    expect(texte).toContain('"recalcul_vu":"{{ wait.completed }}"');
+    expect(texte).not.toContain('ferme_plan_envoyer');
+    expect(texte).toContain("now().weekday() == (2 if type_plan == 'mercredi' else 6)");
+  });
+
+  it('« Recalculer » seulement si le plan manque, est en erreur, d\'un autre type ou trop vieux ; même heure limite ; action unique', () => {
+    const proposer = modele.script.ferme_plan_proposer!;
+    const v = Object.assign({}, ...objets(proposer).map((o) => o.variables ?? {})) as Record<string, string>;
+    for (const t of ["raison != 'ok'", "is_state('sensor.pont_otf_etat', 'ok')", 'plan.calcule_le is none or plan.erreur', 'age_h >= 6', 'secondes >= 600']) {
+      expect(v.bouton_recalculer).toContain(t);
+    }
+    // « rien à proposer » et « plan maintenu » viennent après ces cas dans « raison » : le bouton ne s'y montre pas.
+    expect(v.bouton_recalculer).not.toContain('maintenu');
+    expect(v.action_recalculer).toMatch(/^FERME_PLAN_RECALCULER_.*now\(\)\.timestamp\(\)/);
+    expect(v.limite_ts).toContain("limite | default(0) | float(0) > 0");
+    expect(JSON.stringify(proposer)).toContain('"limite":"{{ limite_ts | int }}"');
+    expect(JSON.stringify(proposer)).toContain("{{ [{'action': action_recalculer, 'title': 'Recalculer'}] if bouton_recalculer else [] }}");
+    // Après « Recalculer », le mercredi n'attend pas 50 min un plan qui ne viendra pas.
+    expect(JSON.stringify(proposer)).toContain("type_plan | default('') == 'mercredi' and relance | default(false) != true");
+    // Un vieux bouton touché pendant le recalcul n'est pas pris pour « trop tard ».
+    expect(JSON.stringify(modele.automation.find((a) => a.id === 'ferme_plan_trop_tard'))).toContain("is_state('script.ferme_plan_recalculer', 'off')");
   });
 
   const prive = path.join(RACINE, 'prive', 'ha', 'ferme_plan_semaine.yaml');

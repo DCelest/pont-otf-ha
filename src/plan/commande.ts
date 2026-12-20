@@ -278,6 +278,12 @@ export async function tachePlan(appel: Appel, environnement: Environnement, regl
     }
     const reste = suivante.getTime() - horloge.maintenant();
     if (reste > 0) await horloge.dormir(reste);
+    // PC sorti de veille après la limite : pas de tentative en retard.
+    const limite = rendezVous.getTime() + LIMITE_REPRISES_MIN[type] * 60_000;
+    if (horloge.maintenant() > limite) {
+      appel.ecrire(`Réveil après ${heureCourte(new Date(limite))} : pas de nouvelle tentative, le capteur reste en erreur.`);
+      break;
+    }
     ({ plan, cause } = await calculer());
     if (!plan.erreur) appel.ecrire(`Calcul réussi à la ${tentative + 1}ᵉ tentative.`);
   }
