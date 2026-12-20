@@ -69,9 +69,10 @@ describe('BA : ha:retirer avec le faux plan', () => {
     expect(vides).toContain('homeassistant/sensor/pont_otf_dev/plan_semaine/config');
     expect(vides).toContain('homeassistant/sensor/pont_otf_dev/invente_ferme_duree_proposee/config');
     expect(vides).toContain('pont-otf-dev/plan_semaine');
+    expect(vides).toContain('homeassistant/button/pont_otf_dev/recalculer_plan/config');
     expect(vides).toContain('pont-otf-dev/plan/invente_ancienne');
-    expect(vides).toHaveLength(4 + 6 * 6 + 1 + 1 + 6);
-    expect(lignes.join()).toContain('48 sujets vidés');
+    expect(vides).toHaveLength(4 + 6 * 6 + 1 + 1 + 6 + 1);
+    expect(lignes.join()).toContain('49 sujets vidés');
   });
 });
 
@@ -81,7 +82,7 @@ describe('BC : dernier-passage.json', () => {
     await boucle(d, otf(d));
     const b = bilan(d);
     expect([b.environnement, b.etat, b.erreur, b.vannes, b.plan_du_cache]).toEqual(['prod', 'ok', null, 4, false]);
-    expect(b.messages_envoyes).toBe(broker.recus.length);
+    expect(b.messages_envoyes).toBe(broker.recus.filter((m) => !m.sujet.startsWith('homeassistant/button/')).length);
     expect(b.calcule_le).toBe('2027-06-15T00:30:00.000Z');
     expect(b.nouveaux_essais).toEqual({ lecture_otf: 0, envoi: 0 });
     expect(b.appels_otf.ce_passage).toBeGreaterThan(5);

@@ -61,6 +61,9 @@ export function prochainCalculPlan(apres: Date): Date {
 /** Une autre tâche de la boucle, à heure fixe (le plan de la semaine). */
 export type RendezVous = { nom: string; prochain(apres: Date): Date; lancer(instant: Date): Promise<unknown> };
 
+/** Une tâche demandée à la main (bouton de HA) : prise au prochain réveil, une minute au plus, jamais pendant une autre. */
+export type Demande = { nom: string; enAttente(): boolean; lancer(): Promise<unknown> };
+
 export type HorlogeBoucle = { maintenant(): number; dormir(ms: number): Promise<void> };
 
 /**
@@ -73,14 +76,18 @@ export async function surveiller(
   horloge: HorlogeBoucle = { maintenant: () => Date.now(), dormir: (ms) => new Promise((r) => setTimeout(r, ms)) },
   continuer: () => boolean = () => true,
   autres: RendezVous[] = [],
+  demande?: Demande,
 ): Promise<void> {
+  const executer = async (t: { nom: string; lancer: () => Promise<unknown> }) => {
+    try {
+      await t.lancer();
+    } catch (e) {
+      ecrire(`${t.nom} échoué : ${e instanceof Error ? e.message : 'erreur inconnue'}`);
+    }
+  };
   let tache: { nom: string; lancer: () => Promise<unknown> } = { nom: 'Passage', lancer: passage };
   while (continuer()) {
-    try {
-      await tache.lancer();
-    } catch (e) {
-      ecrire(`${tache.nom} échoué : ${e instanceof Error ? e.message : 'erreur inconnue'}`);
-    }
+    await executer(tache);
     // Au moins une minute entre deux lectures OTF (30 appels par minute au plus) : un démarrage à
     // 02 h 29 ne relit pas à 02 h 30.
     const maintenant = horloge.maintenant();
@@ -93,7 +100,11 @@ export async function surveiller(
     const quoi = suivante.nom === 'Passage' ? 'passage' : suivante.nom.charAt(0).toLowerCase() + suivante.nom.slice(1);
     ecrire(`Prochain ${quoi} : ${cible.toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })} (heure de Paris).`);
     // Petits sommeils : l'heure est relue, un PC sorti de veille ne prend pas de retard.
-    while (horloge.maintenant() < cible.getTime()) await horloge.dormir(Math.min(60_000, cible.getTime() - horloge.maintenant()));
+    while (horloge.maintenant() < cible.getTime()) {
+      if (demande?.enAttente()) await executer({ nom: demande.nom, lancer: () => demande.lancer() });
+      const reste = cible.getTime() - horloge.maintenant();
+      if (reste > 0) await horloge.dormir(Math.min(60_000, reste));
+    }
     tache = suivante;
   }
 }

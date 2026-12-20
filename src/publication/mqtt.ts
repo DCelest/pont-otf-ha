@@ -21,7 +21,7 @@ export function lireReglagesMqtt(env: Record<string, string | undefined>): Regla
 }
 
 /** Une erreur MQTT sans adresse ni mot de passe. */
-function erreurPropre(e: unknown): Error {
+export function erreurPropre(e: unknown): Error {
   const code = (e as { code?: unknown } | null)?.code;
   if (code === 4 || code === 5 || code === 134 || code === 135) return new Error('Broker MQTT : connexion refusée (nom ou mot de passe).');
   return new Error(`Broker MQTT injoignable${typeof code === 'string' && /^[A-Z_]+$/.test(code) ? ` (${code})` : ''}.`);
@@ -102,7 +102,7 @@ export async function retirer(reglages: ReglagesMqtt, env: Environnement, connus
     c.on('message', (sujet, charge) => {
       if (charge.length > 0 && sujetPermis(env, sujet)) sujets.add(sujet);
     });
-    await c.subscribeAsync([`${PREFIXE_DISCOVERY}/sensor/${env.noeud}/+/config`, `${env.racine}/etat`, `${env.racine}/plan_semaine`, `${env.racine}/plan/+`], { qos: 1 });
+    await c.subscribeAsync([`${PREFIXE_DISCOVERY}/sensor/${env.noeud}/+/config`, `${PREFIXE_DISCOVERY}/button/${env.noeud}/+/config`, `${env.racine}/etat`, `${env.racine}/plan_semaine`, `${env.racine}/plan/+`], { qos: 1 });
     await new Promise((r) => setTimeout(r, attenteMs));
     const liste = [...sujets].sort();
     const vides = liste.map((sujet) => ({ sujet, charge: '', retain: true }));

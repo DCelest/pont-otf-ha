@@ -17,7 +17,7 @@ import { lireEnvironnement, type Environnement } from '../publication/sujets.ts'
 import { isValidDateKey } from '../repris/dates.ts';
 import type { Appel } from '../zones/commandes.ts';
 import { lireYaml } from '../zones/commun.ts';
-import { calculerPlan, planEnErreur, type PlanSemaine, type TypePlan } from './calcul.ts';
+import { calculerPlan, lundiDe, planEnErreur, type PlanSemaine, type TypePlan } from './calcul.ts';
 import { messagesPlan } from './messages.ts';
 import { validerSolem } from './solem.ts';
 
@@ -67,6 +67,27 @@ export function ecrirePlan(racine: string, plan: PlanSemaine): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Vrai si ce plan « dimanche », calculé à la main un lundi, mardi ou mercredi, remplacerait celui de la semaine en
+ * cours : le recalcul du mercredi (FB) en a encore besoin.
+ */
+export function referenceAGarder(racine: string, plan: PlanSemaine): boolean {
+  const jour = new Date(`${plan.date_du_calcul}T12:00:00Z`).getUTCDay();
+  if (plan.type !== 'dimanche' || jour < 1 || jour > 3) return false;
+  try {
+    const p = JSON.parse(readFileSync(fichierPlan(racine, 'dimanche'), 'utf8')) as PlanSemaine;
+    const memesSources = p.source_otf === plan.source_otf && p.source_meteo === plan.source_meteo;
+    return p.erreur === null && p.environnement === plan.environnement && p.semaine === lundiDe(plan.date_du_calcul) && (memesSources || plan.erreur !== null);
+  } catch {
+    return false;
+  }
+}
+
+function enregistrer(racine: string, plan: PlanSemaine, ecrire: (l: string) => void): void {
+  if (referenceAGarder(racine, plan)) ecrire('donnees/plan-dimanche.json gardé : le recalcul du mercredi compare au plan de la semaine en cours.');
+  else if (!ecrirePlan(racine, plan)) ecrire(`donnees/ non modifiable : plan-${plan.type}.json n'est pas écrit.`);
 }
 
 /** Calcule le plan ; toute erreur donne un plan « en erreur » (aucun envoi, l'erreur dite), jamais une exception. */
@@ -169,7 +190,7 @@ export async function tachePlan(appel: Appel, environnement: Environnement, regl
     appel.ecrire("À blanc : le plan n'a pas été envoyé.");
     return;
   }
-  if (!ecrirePlan(appel.racine, plan)) appel.ecrire(`donnees/ non modifiable : plan-${type}.json n'est pas écrit.`);
+  enregistrer(appel.racine, plan, appel.ecrire);
   const messages = messagesPlan(environnement, plan);
   for (let essai = 1; ; essai += 1) {
     try {
@@ -213,7 +234,7 @@ export async function commandePlan(appel: Appel, options: OptionsPlan = {}): Pro
     ecrire("À blanc : rien n'a été envoyé ni écrit dans donnees/.");
     return plan.erreur ? 1 : 0;
   }
-  if (!ecrirePlan(appel.racine, plan)) ecrire(`donnees/ non modifiable : plan-${type}.json n'est pas écrit.`);
+  enregistrer(appel.racine, plan, ecrire);
   const messages = messagesPlan(environnement, plan);
   await publier(reglages, environnement, messages, options.delaiMs);
   ecrire(`Plan envoyé : ${messages.discovery.length} messages de discovery, ${messages.etats.length} états.`);

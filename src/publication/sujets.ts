@@ -1,6 +1,6 @@
 // Sujets MQTT du pont (SPEC § 7) et garde-fou de publication.
-// Le pont ne publie que ses messages de discovery et ses états : jamais un sujet de commande (`…/set`),
-// jamais `garden/#`, jamais les sujets de la station météo. Il ne commande jamais une vanne.
+// Le pont ne publie que ses messages de discovery et ses états : jamais un sujet de commande (`…/set`, ni celui
+// de son propre bouton), jamais `garden/#`, jamais les sujets de la station météo. Il ne commande jamais une vanne.
 
 export type NomEnv = 'dev' | 'prod';
 
@@ -35,9 +35,13 @@ export const sujetVanne = (env: Environnement, v: string) => `${env.racine}/vann
 export const sujetPlanSemaine = (env: Environnement) => `${env.racine}/plan_semaine`;
 export const sujetPlanVanne = (env: Environnement, v: string) => `${env.racine}/plan/${v}`;
 
+/** Bouton « Recalculer le plan » (lot 20, HC) : sa discovery, et le seul sujet que le pont écoute (il n'y écrit jamais). */
+export const sujetDiscoveryBouton = (env: Environnement) => `${PREFIXE_DISCOVERY}/button/${env.noeud}/recalculer_plan/config`;
+export const sujetBoutonPlan = (env: Environnement) => `${env.racine}/recalculer_plan`;
+
 /** Vrai seulement pour les sujets du pont, dans son environnement. */
 export function sujetPermis(env: Environnement, sujet: string): boolean {
   const discovery = new RegExp(`^${PREFIXE_DISCOVERY}/sensor/${env.noeud}/[a-z0-9_]+/config$`);
   const etat = new RegExp(`^${env.racine}/(etat|alertes|planches_orphelines|plan_semaine|vanne/[a-z0-9_]+|plan/[a-z0-9_]+)$`);
-  return discovery.test(sujet) || etat.test(sujet);
+  return discovery.test(sujet) || etat.test(sujet) || sujet === sujetDiscoveryBouton(env);
 }

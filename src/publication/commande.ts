@@ -12,6 +12,7 @@ import { estObjet, lireYaml } from '../zones/commun.ts';
 import type { RequeteMeteo } from '../meteo/client.ts';
 import { discoveryPlanCommune, discoveryPlanVanne } from '../plan/messages.ts';
 import { tachePlan } from '../plan/commande.ts';
+import { discoveryBoutonPlan, ecouterBouton } from './bouton.ts';
 import { ECART_MIN_MS, finDeNuit, prochainCalculPlan, prochainPassage, surveiller, type HorlogeBoucle } from './boucle.ts';
 import { discoveryCommune, discoveryVanne, nomVanne } from './messages.ts';
 import { lireReglagesMqtt, publier, retirer } from './mqtt.ts';
@@ -258,7 +259,15 @@ async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
   const environnement = lireEnvironnement(appel.env.PONT_ENV);
   const reglages = aBlanc ? null : lireReglagesMqtt(appel.env);
   let demarrage = true;
-  await surveiller(
+  const optionsPlan = {
+    ...(options.delaiMs === undefined ? {} : { delaiMs: options.delaiMs }),
+    ...(options.horloge ? { horloge: options.horloge } : {}),
+    ...(options.fetchMeteo ? { fetchMeteo: options.fetchMeteo } : {}),
+  };
+  // Bouton de HA (lot 20, HC) : plusieurs appuis avant le prochain réveil = un seul calcul.
+  let appui = false;
+  const ecoute = reglages ? ecouterBouton(reglages, environnement, () => { appui = true; }, appel.ecrire) : null;
+  const boucle = surveiller(
     () => {
       const premier = demarrage;
       demarrage = false;
@@ -271,13 +280,24 @@ async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
     [{
       nom: 'Calcul du plan',
       prochain: prochainCalculPlan,
-      lancer: (instant) => tachePlan(appel, environnement, reglages, instant, {
-        ...(options.delaiMs === undefined ? {} : { delaiMs: options.delaiMs }),
-        ...(options.horloge ? { horloge: options.horloge } : {}),
-        ...(options.fetchMeteo ? { fetchMeteo: options.fetchMeteo } : {}),
-      }),
+      lancer: (instant) => tachePlan(appel, environnement, reglages, instant, optionsPlan),
     }],
+    {
+      nom: 'Calcul du plan à la main',
+      enAttente: () => appui,
+      lancer: () => {
+        appui = false;
+        appel.ecrire('Bouton « Recalculer le plan » : calcul demandé depuis Home Assistant.');
+        // Le mercredi : les jours restants ; un autre jour : la semaine suivante, comme `npm run plan`.
+        return tachePlan(appel, environnement, reglages, new Date((options.horloge ?? horlogeSysteme).maintenant()), optionsPlan);
+      },
+    },
   );
+  try {
+    await boucle;
+  } finally {
+    await ecoute?.fermer();
+  }
   return 0;
 }
 
@@ -306,6 +326,7 @@ export async function commandeRetirer(appel: Appel, attenteMs?: number): Promise
   const connus = [
     ...discoveryCommune(environnement).map((m) => m.sujet),
     ...discoveryPlanCommune(environnement).map((m) => m.sujet),
+    discoveryBoutonPlan(environnement).sujet,
     ...[...entites].flatMap((e) => [...discoveryVanne(environnement, e), ...discoveryPlanVanne(environnement, e)]).map((m) => m.sujet),
     sujetEtatPont(environnement),
     // États retenus du plan de la semaine.
