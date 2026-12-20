@@ -9,6 +9,9 @@
 # - cible_part_raw : manque visé par le plan (session 7) = cible_part_raw × RAW (0,5 : milieu de la zone facile).
 # - ouverture_max_min : une vanne ouverte plus longtemps a sans doute un état figé (liaison perdue) : l'eau de cet
 #   arrosage est inconnue. Sert aux vannes absentes de solem.yaml (les autres prennent celui de leur programme).
+# - indisponible_max_min : une vanne de solem.yaml indisponible dans HA (unavailable/unknown) plus longtemps,
+#   cumulé sur une journée, même hors heure de départ : ce jour devient inconnu (un arrosage à la main pendant la
+#   coupure ne serait pas compté). Au plus : 0 mm connu. Décision du 20/12 (lot 24) : 120 min (2 h). Absent : 120.
 # - debut_suivi : jour où le suivi commence, avec l'hypothèse « sol plein » ce jour-là (vrai en hiver).
 #   Vide : la date du premier calcul, retenue par le pont dans donnees/bilan/debut-suivi.json.
 #   Ici, une date inventée pour le faux plan de dev (semaine du 2027-06-06).
@@ -19,4 +22,5 @@ reserve_utile_mm:
 part_facile: 0.5
 cible_part_raw: 0.5
 ouverture_max_min: 240
+indisponible_max_min: 120
 debut_suivi: 2027-06-06

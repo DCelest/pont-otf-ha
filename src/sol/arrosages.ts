@@ -4,6 +4,8 @@
 // - la vanne reste ouverte plus de `ouverture_max_min` (état figé probable : liaison perdue) ;
 // - elle devient indisponible (ou inconnue) pendant l'arrosage ;
 // - elle est indisponible à l'heure d'un départ déclaré dans config/solem.yaml (le jour entier est alors inconnu) ;
+// - elle est indisponible plus de `indisponible_max_min` cumulées dans la journée, même hors départ (lot 24, MA :
+//   un arrosage à la main pendant la coupure ne serait pas compté ; le jour entier est alors inconnu) ;
 // - l'intensité du système est inconnue (`null`) ;
 // - l'historique n'a pas été lu (jeton absent ou refusé, HA éteint) ou ne contient pas la vanne.
 import { bornesDuJour } from '../repris/moteur/moteur-hydrique.mjs';
@@ -44,6 +46,8 @@ export type EntreeArrosages = {
   /** Jours de la fenêtre, consécutifs (`AAAA-MM-JJ`, heure de Paris). */
   jours: string[];
   ouvertureMaxMin: number;
+  /** Indisponibilité cumulée tolérée dans une journée (min) ; au-delà, le jour est inconnu (lot 24, MA). */
+  indisponibleMaxMin: number;
   /** Intensité du système de la vanne ce jour-là (mm/h) ; `null` : inconnue. */
   intensite: (date: string) => number | null;
   /** Départs déclarés du programme de la vanne ; `null` : vanne absente de solem.yaml. */
@@ -116,6 +120,21 @@ export function arrosagesDesJours(e: EntreeArrosages): Record<string, ArrosagesJ
           sortie[d] = { ...sortie[d]!, connus: false, raison: `indisponible au départ de ${h}` };
         }
       }
+    }
+  }
+  // Indisponible plus de `indisponibleMaxMin` cumulées dans la journée (même hors départ) : jour inconnu (lot 24, MA).
+  // Au plus le seuil : 0 mm connu, comme avant. Strictement « plus de » : 2 h pile reste connu.
+  for (const d of e.jours) {
+    const { debut, fin } = bornesDuJour(d);
+    let ms = 0;
+    etats.forEach((x, k) => {
+      if (!ETATS_INCONNUS.has(x.etat)) return;
+      const a = Math.max(x.t, debut);
+      const b = Math.min(etats[k + 1]?.t ?? finFenetre, fin);
+      if (b > a) ms += b - a;
+    });
+    if (ms > e.indisponibleMaxMin * 60_000 && sortie[d]!.connus) {
+      sortie[d] = { ...sortie[d]!, connus: false, raison: `indisponible ${minutes(ms)} min ce jour-là (plus de ${e.indisponibleMaxMin} min cumulées)` };
     }
   }
   // Sans départs déclarés (vanne absente de solem.yaml), on ne peut pas dire si une indisponibilité a caché un

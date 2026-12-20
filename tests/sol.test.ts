@@ -38,7 +38,7 @@ describe('config/sol.yaml', () => {
   it('le modèle suivi est valide (RU 80 / 160 mm, p 0,5, Q9)', () => {
     const v = validerSol(lireYaml(path.join(RACINE, 'config', 'sol.exemple.yaml')).toJS());
     expect(v.erreurs).toEqual([]);
-    expect(v.sol).toEqual({ reserve_utile_mm: { jardin: 80, verger: 160 }, part_facile: 0.5, cible_part_raw: 0.5, ouverture_max_min: 240, debut_suivi: '2027-06-06' });
+    expect(v.sol).toEqual({ reserve_utile_mm: { jardin: 80, verger: 160 }, part_facile: 0.5, cible_part_raw: 0.5, ouverture_max_min: 240, indisponible_max_min: 120, debut_suivi: '2027-06-06' });
     expect(reserveUtile(v.sol!, 'serre')).toBe(80);
     expect(reserveUtile(v.sol!, 'plein_champ')).toBe(80);
     expect(reserveUtile(v.sol!, 'verger')).toBe(160);
@@ -50,6 +50,14 @@ describe('config/sol.yaml', () => {
     expect(v.sol).toBeNull();
     expect(v.erreurs).toHaveLength(6);
     expect(validerSol('texte').sol).toBeNull();
+  });
+
+  it('indisponible_max_min (lot 24, MA) : absent = 120 min ; entier de 0 à 1440, sinon erreur', () => {
+    const ok = { reserve_utile_mm: { jardin: 80, verger: 160 }, part_facile: 0.5, cible_part_raw: 0.5, ouverture_max_min: 240, debut_suivi: null };
+    expect(validerSol(ok).sol?.indisponible_max_min).toBe(120);
+    expect(validerSol({ ...ok, indisponible_max_min: 30 }).sol?.indisponible_max_min).toBe(30);
+    expect(validerSol({ ...ok, indisponible_max_min: 0 }).sol?.indisponible_max_min).toBe(0);
+    for (const mauvais of [-1, 1441, 90.5, '90']) expect(validerSol({ ...ok, indisponible_max_min: mauvais }).erreurs[0]).toContain('indisponible_max_min');
   });
 });
 
@@ -142,7 +150,7 @@ describe('historique de HA : liste blanche et jeton', () => {
 
 const SEMAINE = ['2027-06-06', '2027-06-07', '2027-06-08'];
 const t = (jour: string, hhmm: string) => new Date(instantParis(jour, hhmm)).toISOString();
-const base = { nonLu: null, jours: SEMAINE, ouvertureMaxMin: 60, intensite: () => 14 as number | null, departs: null };
+const base = { nonLu: null, jours: SEMAINE, ouvertureMaxMin: 60, indisponibleMaxMin: 120, intensite: () => 14 as number | null, departs: null };
 
 describe('arrosages lus (mm = durée × intensité)', () => {
   it('heure de Paris : été UTC+2, hiver UTC+1, jour du changement d\'heure', () => {
@@ -204,6 +212,30 @@ describe('arrosages lus (mm = durée × intensité)', () => {
     expect(sansSolem['2027-06-07']!.raison).toContain('départs inconnus');
   });
 
+  it('indisponible plus de 2 h cumulées hors départ (lot 24, MA) : jour inconnu ; 2 h pile ou moins : 0 mm connu', () => {
+    const departs = { heures: ['09:30'], jours: 'tous' as const };
+    // 1 h 30 + 40 min = 130 min cumulées le 07, hors du départ de 9 h 30 : inconnu.
+    const plus = arrosagesDesJours({ ...base, departs, etats: [
+      { etat: 'closed', instant: t('2027-06-06', '00:00') },
+      { etat: 'unavailable', instant: t('2027-06-07', '02:00') }, { etat: 'closed', instant: t('2027-06-07', '03:30') },
+      { etat: 'unknown', instant: t('2027-06-07', '14:00') }, { etat: 'closed', instant: t('2027-06-07', '14:40') },
+    ] });
+    expect(SEMAINE.map((d) => plus[d]!.connus)).toEqual([true, false, true]);
+    expect(plus['2027-06-07']!.raison).toBe('indisponible 130 min ce jour-là (plus de 120 min cumulées)');
+    // 2 h pile (10 h → 12 h) : connu, 0 mm.
+    const pile = arrosagesDesJours({ ...base, departs, etats: [
+      { etat: 'closed', instant: t('2027-06-06', '00:00') }, { etat: 'unavailable', instant: t('2027-06-07', '10:00') }, { etat: 'closed', instant: t('2027-06-07', '12:00') },
+    ] });
+    expect(pile['2027-06-07']).toEqual({ connus: true, raison: null, ouvertures: [] });
+    // À cheval sur minuit (22 h → 1 h) : 2 h le 06, 1 h le 07 : les deux connus ; avec un seuil de 90 min, le 06 inconnu.
+    const nuit = [{ etat: 'closed', instant: t('2027-06-06', '00:00') }, { etat: 'unavailable', instant: t('2027-06-06', '22:00') }, { etat: 'closed', instant: t('2027-06-07', '01:00') }];
+    expect(SEMAINE.map((d) => arrosagesDesJours({ ...base, departs, etats: nuit })[d]!.connus)).toEqual([true, true, true]);
+    expect(SEMAINE.map((d) => arrosagesDesJours({ ...base, departs, indisponibleMaxMin: 90, etats: nuit })[d]!.connus)).toEqual([false, true, true]);
+    // Indisponible jusqu'à la fin de la fenêtre (depuis le 08 à 20 h) : 4 h le 08, inconnu.
+    const fin = arrosagesDesJours({ ...base, departs, etats: [{ etat: 'closed', instant: t('2027-06-06', '00:00') }, { etat: 'unavailable', instant: t('2027-06-08', '20:00') }] });
+    expect(fin['2027-06-08']!.raison).toBe('indisponible 240 min ce jour-là (plus de 120 min cumulées)');
+  });
+
   it('intensité inconnue, historique non lu, vanne absente : inconnu, jamais 0', () => {
     const etats = [{ etat: 'closed', instant: t('2027-06-06', '00:00') }, { etat: 'open', instant: t('2027-06-06', '09:00') }, { etat: 'closed', instant: t('2027-06-06', '09:10') }];
     const sansIntensite = arrosagesDesJours({ ...base, intensite: () => null, etats });
@@ -255,7 +287,7 @@ describe('journal donnees/bilan/', () => {
 
 // ---------- calcul chiffré ----------
 
-const SOL: ConfigSol = { reserve_utile_mm: { jardin: 80, verger: 160 }, part_facile: 0.5, cible_part_raw: 0.5, ouverture_max_min: 240, debut_suivi: null };
+const SOL: ConfigSol = { reserve_utile_mm: { jardin: 80, verger: 160 }, part_facile: 0.5, cible_part_raw: 0.5, ouverture_max_min: 240, indisponible_max_min: 120, debut_suivi: null };
 function entree(journal: JourJournal[], plus: Partial<EntreeBilan> = {}): EntreeBilan {
   const m = new Map(journal.map((j) => [j.date, j]));
   return {

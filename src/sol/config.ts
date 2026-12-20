@@ -13,9 +13,18 @@ export type ConfigSol = {
   cible_part_raw: number;
   /** Ouverture plus longue (min) : état figé probable, eau de l'arrosage inconnue. Pour une vanne absente de solem.yaml. */
   ouverture_max_min: number;
+  /**
+   * Vanne indisponible (`unavailable`/`unknown`) plus longtemps (min, cumulé sur la journée), même hors départ :
+   * le jour est inconnu (un arrosage à la main pendant la coupure ne serait pas compté). Décision du 20/12 (lot 24, MA).
+   * Absent du fichier : 120 min (2 h), la valeur décidée.
+   */
+  indisponible_max_min: number;
   /** Début du suivi, sol plein ce jour-là ; `null` : la date du premier calcul (retenue dans donnees/bilan/). */
   debut_suivi: string | null;
 };
+
+/** Seuil d'indisponibilité par défaut (min) : 2 h cumulées dans la journée (décision du 20/12, lot 24, MA). */
+export const INDISPONIBLE_MAX_MIN_DEFAUT = 120;
 
 export type ValidationSol = { sol: ConfigSol | null; erreurs: string[] };
 
@@ -41,6 +50,11 @@ export function validerSol(brut: unknown): ValidationSol {
   if (!(typeof ouverture === 'number' && Number.isInteger(ouverture) && ouverture >= 1 && ouverture <= 24 * 60)) {
     erreurs.push('« ouverture_max_min » doit être un nombre de minutes entier (1 à 1440).');
   }
+  // Optionnel (ajouté au lot 24) : absent, la valeur décidée (2 h), pour ne pas casser un fichier d'avant.
+  const indispo = brut.indisponible_max_min ?? INDISPONIBLE_MAX_MIN_DEFAUT;
+  if (!(typeof indispo === 'number' && Number.isInteger(indispo) && indispo >= 0 && indispo <= 24 * 60)) {
+    erreurs.push('« indisponible_max_min » doit être un nombre de minutes entier (0 à 1440), ou absent (120).');
+  }
   let debut: string | null = null;
   const d = brut.debut_suivi;
   // YAML lit 2027-03-01 comme une date : on l'accepte aussi.
@@ -52,7 +66,7 @@ export function validerSol(brut: unknown): ValidationSol {
   return {
     sol: {
       reserve_utile_mm: { jardin, verger }, part_facile: brut.part_facile as number, cible_part_raw: brut.cible_part_raw as number,
-      ouverture_max_min: ouverture as number, debut_suivi: debut,
+      ouverture_max_min: ouverture as number, indisponible_max_min: indispo as number, debut_suivi: debut,
     },
     erreurs,
   };
