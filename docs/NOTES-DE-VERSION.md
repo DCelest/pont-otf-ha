@@ -1,5 +1,16 @@
 # Notes de version
 
+## 0.3.0 (décembre 2026) : bilan du sol (manque et remplissage par vanne)
+- **Nouveau : bilan d'eau du sol** pour chaque vanne, avec le moteur hydrique commun (v0.3.0). Le dimanche à 18 h (avec le plan) et à chaque appui sur « Recalculer le plan », le pont relit les 7 jours d'avant : ET0 et pluie passées (même requête Open-Meteo que le plan), Kc de chaque jour, et les ouvertures des vannes dans l'historique de Home Assistant. Il les garde dans `donnees/bilan/` et recalcule le bilan depuis le début du suivi.
+- Nouveaux capteurs par vanne : `manque d'eau du sol` (mm, 0 = sol plein) et `remplissage du sol` (%). Attributs : réserve (RU), eau facile (RAW), cible, jours inconnus sur 7 jours, raison, pluie, arrosage et ETM des 7 jours.
+- **Une valeur inconnue reste inconnue** : un jour non relu, un arrosage d'eau inconnue (vanne figée ouverte, indisponible au départ, intensité inconnue) ou un Kc inconnu rendent le manque « inconnu » jusqu'à ce que le sol se remplisse (grosse pluie ou arrosage).
+- **Le plan ne change pas** (version 1) : les durées proposées ne tiennent pas encore compte du bilan. Ce sera la session 7.
+- Lecture de Home Assistant **seulement en GET** (historique des vannes), une fois par calcul. Il faut un jeton : créer un utilisateur HA **non administrateur**, un jeton longue durée, et le coller dans `.env` (`HA_URL`, `HA_JETON`, `SOURCE_HA_HISTORIQUE=vrai`). Sans jeton : arrosages inconnus, le capteur le dit, le plan continue.
+- Nouveau fichier privé `config/sol.yaml` (modèle `config/sol.exemple.yaml`) : réserve du sol (80 mm jardins, 160 mm vergers, à confirmer), début du suivi (vide = date du premier calcul, « sol plein » ce jour-là).
+- Nouvelle commande : `npm run bilan` (`-- --a-blanc` ; en dev `-- --date=2027-06-13` avec les fausses sources).
+- `ha:retirer` retire aussi les capteurs du bilan (dev).
+- Mise à jour : `MISE-EN-SERVICE.md`, § N. **Paquet NAS pas publié avec ce lot** (le maraîcher publie d'abord la 0.2.3).
+
 ## 0.2.3 (décembre 2026) : nouvelles tentatives si Open-Meteo est en panne, bouton « Recalculer » dans la notification
 - **Open-Meteo en panne** (réseau, délai dépassé, réponse 500 à 599) au calcul du dimanche 18 h ou du mercredi 7 h : le pont refait le calcul à +10, +20, +40 et +60 min (dernière tentative avant 19 h 45 le dimanche, avant 9 h le mercredi). Il respecte l'attente demandée par Open-Meteo (`Retry-After`). Le capteur `Plan de la semaine` montre l'erreur dès le premier échec et la garde tant qu'aucune tentative n'a réussi. Une réponse 400 à 499 (requête refusée, quota) n'est pas retentée. Cinq appels au plus par calcul.
 - Le bouton « Recalculer le plan » ne retente pas : un seul calcul, résultat en une minute environ.

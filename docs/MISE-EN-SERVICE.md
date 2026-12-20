@@ -113,5 +113,20 @@ Container Manager → Projet `pont-otf-ha` → **Arrêter**. Home Assistant et l
 
 Le plan est calculé le dimanche à 18 h et le mercredi à 7 h. Au printemps et à l'automne, remettre à jour les heures et les jours de départ dans `config/solem.yaml`, puis redémarrer le projet.
 
+## N. Passer à la 0.3.0 (bilan du sol)
+À faire **avant** de recréer le projet. Sans ces réglages, le plan continue ; seul le bilan du sol est « inconnu » ou « en erreur », et le dit.
+1. **Créer un utilisateur Home Assistant non administrateur**, réservé au pont : Paramètres → Personnes → Ajouter une personne, nom par exemple « pont-otf », « Autoriser la connexion » coché, **« Administrateur » décoché**. Choisir un mot de passe soi-même.
+2. Se connecter à HA avec cet utilisateur (fenêtre privée du navigateur). Cliquer sur son nom en bas à gauche → onglet **Sécurité** → **Jetons d'accès longue durée** → Créer un jeton, nom « pont-otf-ha ». Copier le jeton (il ne s'affiche qu'une fois).
+3. Ouvrir le `.env` du NAS : `notepad D:\pont-otf-ha\.env`. Ajouter à la fin, sans espace autour du `=` :
+   - `SOURCE_HA_HISTORIQUE=vrai` (`faux` est refusé sur le NAS) ;
+   - `HA_URL=` : l'adresse de HA vue du NAS, par exemple `http://adresse-de-ha:8123` ;
+   - `HA_JETON=` : coller le jeton.
+4. Écrire le paquet (§ B) : il pose `config\sol.yaml` s'il manque sur le NAS (réserve 80 mm jardins, 160 mm vergers, début du suivi vide = date du premier calcul). Ne jamais l'écraser ensuite : le début du suivi est retenu dans `donnees/bilan/`.
+5. Importer l'image (§ D), puis **recréer** le projet (§ I).
+6. Appuyer sur **Recalculer le plan**. Dans les 2 minutes : `Bilan du sol (relu du … au …)` puis `Plan et bilan du sol envoyés` dans le journal. Dans HA, chaque vanne a **manque d'eau du sol** et **remplissage du sol**. Le premier jour : 0 mm et 100 % (hypothèse « sol plein »). Le dimanche suivant : de vrais chiffres.
+7. Manque « inconnu » ? Lire l'attribut `raison_inconnu` et `historique_ha` : « HA_JETON est vide », « refusé le jeton (401) » (refaire les points 2 et 3), « indisponible au départ de … » (vanne sans liaison ce jour-là). Il redevient connu après une grosse pluie ou un arrosage qui remplit le sol.
+
+Le jeton ne sert qu'à **lire** l'historique des vannes, une fois par dimanche. Le pont n'appelle aucun service de HA. Pour le retirer : supprimer le jeton dans le profil de l'utilisateur « pont-otf ».
+
 ## Sauvegarde
 Sauvegarder le dossier `pont-otf-ha` du partage Docker : `config/`, `donnees/` et `.env` (qui contient des secrets).
