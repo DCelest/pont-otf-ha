@@ -6,7 +6,7 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { ResultatKc, VanneJour, Zones } from '../src/kc/calcul.ts';
 import type { Meteo, RequeteMeteo } from '../src/meteo/client.ts';
-import { calculerPlan, joursVises, lundiDe, type PlanSemaine } from '../src/plan/calcul.ts';
+import { calculerPlan, joursVises, lundiDe, nomLisible, planEnErreur, type PlanSemaine } from '../src/plan/calcul.ts';
 import { commandePlan, ecrirePlan, fichierPlan, preparerPlan, typeDuCalcul } from '../src/plan/commande.ts';
 import { EXPIRE_PLAN_S, messagesPlan } from '../src/plan/messages.ts';
 import { validerSolem, type Solem } from '../src/plan/solem.ts';
@@ -120,12 +120,12 @@ describe('plan du dimanche (version 1)', () => {
     const p = plan();
     expect(vanne(p, 'valve.t_vide')).toMatchObject({ situation: 'proposee', besoin_mm: 0, duree_min: 0 });
     expect(p.envois).toEqual([
-      { interrupteur: 'switch.t_serre_arrosage_active', programme: 'Serre', durations: { 1: 10 }, start_times: [] },
-      { interrupteur: 'switch.t_champ_arrosage_active', programme: 'Champ', durations: { 1: 0, 2: 14 }, start_times: [] },
+      { interrupteur: 'switch.t_serre_arrosage_active', programme: 'Serre', durations: { 1: 10 }, besoins_mm: { 1: expect.closeTo(28, 10) }, start_times: [] },
+      { interrupteur: 'switch.t_champ_arrosage_active', programme: 'Champ', durations: { 1: 0, 2: 14 }, besoins_mm: { 1: 0, 2: expect.closeTo(26.5, 10) }, start_times: [] },
     ]);
     expect(p.stations).toBe(3);
     expect(p.a_proposer).toBe(true);
-    expect(p.resume).toBe('t_serre « Serre » : station 1 10 min ; t_champ « Champ » : station 1 0 min, station 2 14 min');
+    expect(p.resume).toBe('T Serre « Serre » : st. 1 10 min (28 mm) ; T Champ « Champ » : st. 1 0 min (0 mm), st. 2 14 min (26,5 mm)');
   });
 
   it('pluie suffisante (lot 20, HA) : champ cultivé à besoin 0 → 0 min cité dans l\'envoi, et dit en alerte ; serre inchangée', () => {
@@ -262,6 +262,40 @@ describe('recalcul du mercredi (FB : 20 % et 3 mm)', () => {
       expect(vanne(p, 'valve.t_serre').besoin_dimanche_mm).toBeNull();
       expect(p.alertes).toContain('Pas de plan du dimanche pour cette semaine : écart non calculé, rien à proposer.');
     }
+  });
+});
+
+describe('météo de la période (lot 21, IA)', () => {
+  it('dimanche : ET0 5 × 7 = 35 mm, pluie 6 + 4 = 10 mm, utile 10 × 0,5 = 5 mm ; mercredi : 5 jours, ET0 25 mm', () => {
+    const attendu = { et0_mm: expect.closeTo(35, 10), pluie_mm: expect.closeTo(10, 10), pluie_utile_mm: expect.closeTo(5, 10) };
+    expect(plan().meteo).toEqual(attendu);
+    expect(plan({ type: 'mercredi', date: '2027-06-16' }).meteo).toEqual({ ...attendu, et0_mm: expect.closeTo(25, 10) });
+  });
+
+  it('un jour inconnu, ou une ET0 hors bornes : somme inconnue (null), jamais une somme partielle', () => {
+    const un = (m: object) => plan({ meteo: meteo((d) => (d === '2027-06-17' ? m : {})) }).meteo;
+    expect(un({ et0_mm: null })).toMatchObject({ et0_mm: null, pluie_mm: 10 });
+    expect(un({ et0_mm: 40 })).toMatchObject({ et0_mm: null });
+    expect(un({ pluie_mm: null })).toMatchObject({ et0_mm: 35, pluie_mm: null, pluie_utile_mm: null });
+  });
+
+  it('besoins_mm : mêmes stations que durations ; un Kc inconnu n\'est ni dans l\'un ni dans l\'autre', () => {
+    const p = plan({ kcDuJour: (d) => kcNormal(d, { 'valve.t_champ': { kc: null } }) });
+    for (const e of p.envois) expect(Object.keys(e.besoins_mm)).toEqual(Object.keys(e.durations));
+    expect(p.envois[1]!.besoins_mm).toEqual({ 1: 0 });
+  });
+
+  it('publié arrondi au dixième ; plan en erreur : météo null', () => {
+    const p = plan({ meteo: meteo(() => ({ et0_mm: 1.234, pluie_mm: 0.55 })) });
+    const c = JSON.parse(messagesPlan(lireEnvironnement('dev'), p).etats.at(-1)!.charge) as PlanSemaine;
+    // 1,234 × 7 = 8,638 ; 0,55 × 7 = 3,85, utile 1,925 ; serre : 8,638 × 0,8 = 6,91.
+    expect(c.meteo).toEqual({ et0_mm: 8.6, pluie_mm: 3.9, pluie_utile_mm: 1.9 });
+    expect(c.envois[0]!.besoins_mm).toEqual({ 1: 6.9 });
+    expect(planEnErreur('dimanche', '2027-06-13', DIMANCHE_18H, 'x', { environnement: 'dev' }).meteo).toBeNull();
+  });
+
+  it('nom lisible du programmateur', () => {
+    expect([nomLisible('switch.exemple_nord_arrosage_active'), nomLisible('switch.drone_9_arrosage_active')]).toEqual(['Exemple Nord', 'Drone 9']);
   });
 });
 

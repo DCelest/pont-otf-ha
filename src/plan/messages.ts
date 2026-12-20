@@ -59,7 +59,23 @@ function etatVannePlan(env: Environnement, plan: PlanSemaine, v: VannePlan): Mes
 /** Le capteur commun : tout le plan sauf le détail par vanne (déjà dans les capteurs de vanne). */
 export function etatPlanSemaine(env: Environnement, plan: PlanSemaine): Message {
   const { vannes, ...reste } = plan;
-  const charge = { ...reste, observation: reste.observation.map((o) => ({ ...o, besoin_mm: arrondi(o.besoin_mm, 1) })), vannes: vannes.length };
+  const { meteo } = reste;
+  const charge = {
+    ...reste,
+    meteo: meteo && { et0_mm: arrondi(meteo.et0_mm, 1), pluie_mm: arrondi(meteo.pluie_mm, 1), pluie_utile_mm: arrondi(meteo.pluie_utile_mm, 1) },
+    envois: reste.envois.map((x) => ({ ...x, besoins_mm: Object.fromEntries(Object.entries(x.besoins_mm).map(([s, v]) => [s, arrondi(v, 1)])) })),
+    observation: reste.observation.map((o) => ({ ...o, besoin_mm: arrondi(o.besoin_mm, 1) })),
+    vannes: vannes.length,
+  };
+  return { sujet: sujetPlanSemaine(env), charge: JSON.stringify(charge), retain: true };
+}
+
+/** Tant qu'aucun plan n'a été calculé : le capteur existe, son état est « inconnu » (jamais 0), rien à proposer. */
+export function etatSansPlan(env: Environnement): Message {
+  const charge = {
+    type: null, semaine: null, debut: null, fin: null, calcule_le: null, stations: null, meteo: null, envois: [], observation: [],
+    sans_proposition: [], alertes: [], resume: 'Aucun plan calculé pour le moment.', a_proposer: false, reference: null, erreur: null,
+  };
   return { sujet: sujetPlanSemaine(env), charge: JSON.stringify(charge), retain: true };
 }
 
