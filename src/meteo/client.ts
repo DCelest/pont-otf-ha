@@ -1,7 +1,8 @@
 // Météo d'Open-Meteo en LECTURE SEULE (docs/PROPOSITION-6.md § 9, lot 19 GA).
 // Garanties :
 // - une seule adresse permise (liste blanche), méthode GET codée en dur, aucune redirection suivie ;
-// - aucune clé, aucun compte ; un appel par calcul du plan (deux par semaine) ;
+// - aucune clé, aucun compte ; un appel par calcul du plan (deux par semaine), cinq au plus quand Open-Meteo est en
+//   panne (lot 22, IE : nouvelles tentatives de la boucle ; très loin du quota gratuit d'Open-Meteo) ;
 // - les coordonnées viennent de .env, arrondies à 0,01° ; ni elles ni l'adresse ne sont jamais affichées ;
 // - SOURCE_METEO=faux (défaut) lit exemples/meteo-faux/forecast.json, sans réseau.
 // Une valeur absente reste `null` (jamais 0).
@@ -24,14 +25,41 @@ export type CodeErreurMeteo = 'coordonnees' | 'adresse-interdite' | 'statut' | '
 
 export class ErreurMeteo extends Error {
   readonly code: CodeErreurMeteo;
-  constructor(code: CodeErreurMeteo, message: string) {
+  /** Code HTTP, pour `statut` seulement. */
+  readonly status: number | null;
+  /** Attente demandée par Open-Meteo (`Retry-After`), en secondes ; `null` si absente ou illisible. */
+  readonly attenteS: number | null;
+  constructor(code: CodeErreurMeteo, message: string, plus: { status?: number; attenteS?: number | null } = {}) {
     super(message);
     this.name = 'ErreurMeteo';
     this.code = code;
+    this.status = plus.status ?? null;
+    this.attenteS = plus.attenteS ?? null;
   }
 }
 
-export type ReponseMeteo = { ok: boolean; status: number; json(): Promise<unknown> };
+/**
+ * Lot 22, IE : vrai pour une panne passagère d'Open-Meteo (réseau, délai, réponse 5xx), qui mérite une nouvelle
+ * tentative. Jamais pour une réponse 4xx (requête refusée, quota dépassé : réessayer n'y changerait rien), ni pour
+ * des coordonnées absentes ou une réponse illisible.
+ */
+export function pannePassagere(e: unknown): e is ErreurMeteo {
+  if (!(e instanceof ErreurMeteo)) return false;
+  return e.code === 'reseau' || e.code === 'delai' || (e.code === 'statut' && e.status !== null && e.status >= 500 && e.status <= 599);
+}
+
+/** L'en-tête `Retry-After` en secondes : un nombre de secondes, ou une date HTTP. Absent, illisible ou passé : `null`. */
+export function lireRetryAfter(valeur: string | null | undefined, maintenant: Date): number | null {
+  const v = (valeur ?? '').trim();
+  if (!v) return null;
+  if (/^\d+$/.test(v)) return Number(v);
+  const date = Date.parse(v);
+  if (!Number.isFinite(date)) return null;
+  const s = Math.ceil((date - maintenant.getTime()) / 1000);
+  return s >= 0 ? s : null;
+}
+
+export type ReponseMeteo = { ok: boolean; status: number; json(): Promise<unknown>; headers?: { get(nom: string): string | null } };
 export type RequeteMeteo = (url: URL, init: { method: 'GET'; headers: Record<string, string>; signal: AbortSignal; redirect: 'error' }) => Promise<ReponseMeteo>;
 
 export function lireSourceMeteo(valeur: string | undefined): SourceMeteo {
@@ -136,7 +164,10 @@ export async function lireMeteo(d: DemandeMeteo): Promise<Meteo> {
   }
   let json: unknown;
   try {
-    if (!reponse.ok) throw new ErreurMeteo('statut', `Open-Meteo a répondu ${reponse.status}.`);
+    if (!reponse.ok) {
+      const attenteS = lireRetryAfter(reponse.headers?.get('retry-after'), d.maintenant ?? new Date());
+      throw new ErreurMeteo('statut', `Open-Meteo a répondu ${reponse.status}.`, { status: reponse.status, attenteS });
+    }
     try {
       json = await reponse.json();
     } catch {

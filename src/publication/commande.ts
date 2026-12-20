@@ -304,7 +304,8 @@ async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
     [{
       nom: 'Calcul du plan',
       prochain: prochainCalculPlan,
-      lancer: (instant) => tachePlan(appel, environnement, reglages, instant, optionsPlan),
+      // Lot 22, IE : Open-Meteo en panne → nouvelles tentatives (jusqu'à 19 h 45 le dimanche, 9 h le mercredi).
+      lancer: (instant) => tachePlan(appel, environnement, reglages, instant, { ...optionsPlan, reprises: true }),
     }],
     [{
       nom: 'Calcul du plan à la main',
@@ -313,6 +314,7 @@ async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
         appui = false;
         appel.ecrire('Bouton « Recalculer le plan » : calcul demandé depuis Home Assistant.');
         // Le mercredi : les jours restants ; un autre jour : la semaine suivante, comme `npm run plan`.
+        // Sans nouvelle tentative si Open-Meteo est en panne : HA attend le résultat 5 min au plus (lot 22, IF).
         return tachePlan(appel, environnement, reglages, new Date((options.horloge ?? horlogeSysteme).maintenant()), optionsPlan);
       },
     }, {

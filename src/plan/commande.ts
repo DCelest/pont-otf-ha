@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { calculerKc } from '../kc/calcul.ts';
 import { aujourdhui, cheminConfig } from '../kc/commande.ts';
 import { chargerConfigKc } from '../kc/config.ts';
-import { lireMeteo, lireSourceMeteo, type RequeteMeteo } from '../meteo/client.ts';
+import { lireMeteo, lireSourceMeteo, pannePassagere, type RequeteMeteo } from '../meteo/client.ts';
 import { chargerPlan } from '../otf/charger.ts';
 import { lireCache, type PlanOtf } from '../otf/lecture.ts';
 import { lireSource } from '../otf/source.ts';
@@ -130,6 +130,11 @@ export function messagesPlanPublie(racine: string, env: Environnement, maintenan
 
 /** Calcule le plan ; toute erreur donne un plan « en erreur » (aucun envoi, l'erreur dite), jamais une exception. */
 export async function preparerPlan(d: DemandePlan): Promise<PlanSemaine> {
+  return (await preparerPlanDetail(d)).plan;
+}
+
+/** Comme `preparerPlan`, avec la cause d'un plan en erreur (lot 22, IE : la boucle réessaie si Open-Meteo est en panne). */
+export async function preparerPlanDetail(d: DemandePlan): Promise<{ plan: PlanSemaine; cause: unknown }> {
   const maintenant = d.maintenant ?? new Date();
   const date = d.date ?? d.jourDuRendezVous ?? aujourdhui(maintenant);
   const contexte: Parameters<typeof planEnErreur>[4] = { environnement: (d.env.PONT_ENV ?? '').trim() || 'dev' };
@@ -180,12 +185,12 @@ export async function preparerPlan(d: DemandePlan): Promise<PlanSemaine> {
     const age = (maintenant.getTime() - Date.parse(plan.lueLe)) / 3_600_000;
     if (age > AGE_PLAN_OTF_ALERTE_H) resultat.alertes.unshift(`Plan OTF lu le ${plan.lueLe} (plus de ${AGE_PLAN_OTF_ALERTE_H} h) : les Kc peuvent être dépassés.`);
     resultat.alertes.push(...v.avertissements.map((a) => `${nomSolem} : ${a}`));
-    return resultat;
+    return { plan: resultat, cause: null };
   } catch (e) {
     // Sans chemin du PC ni secret : le message part aussi dans HA.
     const brut = e instanceof Error ? e.message : 'erreur inconnue';
     const message = masquer(brut.split(d.racine + path.sep).join('').split(d.racine).join(''), d.env);
-    return planEnErreur(d.type, date, maintenant, message, contexte);
+    return { plan: planEnErreur(d.type, date, maintenant, message, contexte), cause: e };
   }
 }
 
@@ -209,7 +214,34 @@ export function lignesPlan(plan: PlanSemaine, detail: boolean): string[] {
   return lignes;
 }
 
-export type OptionsPlan = { delaiMs?: number; fetchMeteo?: RequeteMeteo; horloge?: { maintenant(): number; dormir(ms: number): Promise<void> } };
+export type OptionsPlan = {
+  delaiMs?: number;
+  fetchMeteo?: RequeteMeteo;
+  horloge?: { maintenant(): number; dormir(ms: number): Promise<void> };
+  /** Lot 22, IE : nouvelles tentatives si Open-Meteo est en panne (rendez-vous de la boucle seulement, pas le bouton). */
+  reprises?: boolean;
+};
+
+/** Lot 22, IE : nouvelles tentatives du calcul quand Open-Meteo est en panne, en minutes après le rendez-vous. */
+export const REPRISES_METEO_MIN = [10, 20, 40, 60] as const;
+/**
+ * Dernière tentative permise, en minutes après le rendez-vous : dimanche 18 h + 105 = 19 h 45 (HA propose à 20 h),
+ * mercredi 7 h + 120 = 9 h. Le changement d'heure tombe la nuit : jamais entre ces heures.
+ */
+export const LIMITE_REPRISES_MIN: Record<TypePlan, number> = { dimanche: 105, mercredi: 120 };
+
+/**
+ * La prochaine tentative après un échec à `maintenant` : la première heure prévue encore à venir, repoussée si
+ * Open-Meteo demande d'attendre (`Retry-After`) ; `null` si elle tomberait après la limite (4 nouvelles tentatives au plus).
+ */
+export function prochaineTentative(rendezVous: Date, type: TypePlan, maintenant: number, attenteS: number | null): Date | null {
+  const prevue = REPRISES_METEO_MIN.map((m) => rendezVous.getTime() + m * 60_000).find((t) => t > maintenant);
+  if (prevue === undefined) return null;
+  const t = Math.max(prevue, attenteS === null ? 0 : maintenant + attenteS * 1000);
+  return t <= rendezVous.getTime() + LIMITE_REPRISES_MIN[type] * 60_000 ? new Date(t) : null;
+}
+
+const heureCourte = (d: Date) => d.toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' });
 
 /** Le jour (heure de Paris) d'un instant de la boucle : le mercredi, recalcul ; sinon le plan du dimanche. */
 export function typeDuCalcul(instant: Date): TypePlan {
@@ -217,12 +249,38 @@ export function typeDuCalcul(instant: Date): TypePlan {
   return jour === 'Wednesday' ? 'mercredi' : 'dimanche';
 }
 
-/** La tâche de la boucle : plan OTF gardé (aucun appel à OTF), météo, calcul, donnees/, envoi. */
+/**
+ * La tâche de la boucle : plan OTF gardé (aucun appel à OTF), météo, calcul, donnees/, envoi.
+ * Avec `reprises` (lot 22, IE) : Open-Meteo en panne (réseau, délai, 5xx ; jamais une 4xx) → le plan en erreur est
+ * publié tout de suite (le capteur reste en erreur tant qu'aucune tentative n'a réussi), puis le calcul est refait
+ * à +10, +20, +40 et +60 min, jamais après 19 h 45 le dimanche ni 9 h le mercredi.
+ */
 export async function tachePlan(appel: Appel, environnement: Environnement, reglages: ReglagesMqtt | null, rendezVous: Date, options: OptionsPlan = {}): Promise<void> {
   // Le type et les jours visés suivent le rendez-vous, pas l'heure où la tâche part vraiment.
   const type = typeDuCalcul(rendezVous);
   const horloge = options.horloge ?? { maintenant: () => Date.now(), dormir: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
-  const plan = await preparerPlan({ racine: appel.racine, env: appel.env, type, maintenant: new Date(horloge.maintenant()), jourDuRendezVous: aujourdhui(rendezVous), lecture: 'cache', ...(options.fetchMeteo ? { fetchMeteo: options.fetchMeteo } : {}) });
+  const calculer = () => preparerPlanDetail({ racine: appel.racine, env: appel.env, type, maintenant: new Date(horloge.maintenant()), jourDuRendezVous: aujourdhui(rendezVous), lecture: 'cache', ...(options.fetchMeteo ? { fetchMeteo: options.fetchMeteo } : {}) });
+  let { plan, cause } = await calculer();
+  for (let tentative = 1; options.reprises && pannePassagere(cause); tentative += 1) {
+    const suivante = prochaineTentative(rendezVous, type, horloge.maintenant(), cause.attenteS);
+    if (!suivante) {
+      if (tentative > 1) appel.ecrire(`Plan toujours non calculé après ${tentative} tentatives : le capteur reste en erreur.`);
+      else appel.ecrire(`${cause.message} Pas de nouvelle tentative : trop tard (limite ${heureCourte(new Date(rendezVous.getTime() + LIMITE_REPRISES_MIN[type] * 60_000))}).`);
+      break;
+    }
+    const attente = cause.attenteS !== null ? ` (Open-Meteo demande d'attendre ${cause.attenteS} s)` : '';
+    appel.ecrire(`${cause.message} Nouvelle tentative du calcul à ${heureCourte(suivante)} (heure de Paris)${attente}.`);
+    if (tentative === 1 && reglages) {
+      // Une seule fois, sans insister : HA voit l'erreur tout de suite. L'envoi final a ses propres essais.
+      enregistrer(appel.racine, plan, appel.ecrire);
+      retenirPlanPublie(appel.racine, environnement, plan, appel.ecrire);
+      await publier(reglages, environnement, messagesPlan(environnement, plan), options.delaiMs).catch((e: unknown) => appel.ecrire(`${e instanceof Error ? e.message : 'envoi impossible'} Plan en erreur non envoyé.`));
+    }
+    const reste = suivante.getTime() - horloge.maintenant();
+    if (reste > 0) await horloge.dormir(reste);
+    ({ plan, cause } = await calculer());
+    if (!plan.erreur) appel.ecrire(`Calcul réussi à la ${tentative + 1}ᵉ tentative.`);
+  }
   for (const l of lignesPlan(plan, false)) appel.ecrire(l);
   if (!reglages) {
     appel.ecrire("À blanc : le plan n'a pas été envoyé.");
