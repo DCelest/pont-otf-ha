@@ -1,5 +1,14 @@
 # Notes de version
 
+## 0.2.1 (décembre 2026) : plan de la semaine proposé dans Home Assistant, à blanc
+- **Besoin 0 → 0 min** : une vanne cultivée dont le besoin de la semaine est nul (pluie prévue suffisante) est proposée à 0 min, plus au plancher. Le plancher `minutes_min` ne sert que si le besoin est plus grand que 0. Les vannes cultivées mises à 0 sont dites en alerte. Kc inconnu : toujours pas de proposition.
+- **Nouveau bouton « Recalculer le plan »** (`button.pont_otf_recalculer_plan`) : relance le calcul dans la minute (dès qu'aucune autre tâche ne tourne). Le mercredi, il calcule les jours restants ; les autres jours, la semaine suivante. Il n'envoie rien à Solem et n'appelle pas OTF. Le pont garde pour cela une connexion MQTT ouverte et n'écoute que ce sujet.
+- Un recalcul à la main du lundi au mercredi n'efface plus le plan du dimanche, dont le contrôle du mercredi a besoin.
+- **Package Home Assistant** : `docs/ha/plan_semaine.exemple.yaml`, guide `docs/ha/PLAN-SEMAINE.md`. Notification Valider / Refuser le dimanche à 20 h et, si besoin, le mercredi. À blanc par défaut.
+- `scripts/publier-nas.ps1` pose aussi `config/solem.yaml` s'il manque sur le NAS.
+- Mise à jour depuis la 0.1.x : `MISE-EN-SERVICE.md`, § M (nouvelles lignes dans `.env`).
+- Retour à la 0.1.2 possible : les capteurs du plan deviennent indisponibles au bout de 5 jours et le bouton ne fait plus rien.
+
 ## 0.2.0 (décembre 2026) : plan de la semaine, sans envoi
 - **Nouveau : plan de la semaine** (version 1, sans bilan du sol). Le dimanche à 18 h, le pont calcule pour chaque vanne le besoin en eau du lundi au dimanche suivants (ET0 et pluie prévues d'Open-Meteo, Kc du jour) et une **durée par départ** pour chaque station Solem. Le mercredi à 7 h, il recalcule les jours restants et dit s'il faut proposer de nouvelles durées (écart de plus de 20 % et d'au moins 3 mm).
 - Nouveaux capteurs : `Plan de la semaine`, et par vanne `besoin de la semaine` (mm) et `durée proposée` (min). **Le pont n'envoie rien à Solem** et n'appelle aucun service de Home Assistant : l'envoi après « Valider » viendra avec l'automatisation de HA (session 6c), à blanc par défaut.

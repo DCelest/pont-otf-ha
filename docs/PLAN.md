@@ -43,7 +43,7 @@ Fini quand : `npm test` passe (un test vide), `vendor/` contient les trois dép�
 ## Étapes 6 et 7 redécoupées (20/12/2026, docs/PROPOSITION-6.md § 5, validée avec FA et FB)
 - **6a** (fait, lot 18) : proposition, sans code.
 - **6b** (fait, lot 19, relecture) : Open-Meteo, ETM, besoin version 1, `config/solem.yaml`, durée par départ, plan le dimanche 18 h et le mercredi 7 h, `npm run plan`, capteurs `besoin_semaine`, `duree_proposee`, `plan_semaine`.
-- **6c** : automatisation HA (dimanche 20 h, mercredi), modèle générique et version de la ferme, guide ; essai à blanc.
+- **6c** (fait, lot 20 ; essai à blanc à faire par le maraîcher) : package HA (dimanche 20 h, mercredi 7 h), modèle générique `docs/ha/` et version privée de la ferme, guide, bouton « Recalculer le plan », besoin 0 → 0 min.
 - **GE** (session à part, après 6c) : enchaînement des programmateurs (heures de départ).
 - **6d** (relecture) : reprise du moteur, historique HA, journal `donnees/bilan/`, `config/sol.yaml`, manque et remplissage.
 - **7** (relecture) : besoin version 2 (bilan), vérification.

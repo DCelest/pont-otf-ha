@@ -2,7 +2,7 @@
 
 Petit service Node/TypeScript pour une ferme maraîchère. Il lit le plan de culture d'[Ouvre ta ferme](https://ouvretaferme.org) (OTF), calcule chaque jour le coefficient cultural (Kc) puis le besoin en eau de chaque vanne d'irrigation, et publie ces chiffres dans Home Assistant par MQTT.
 
-**Il ne commande jamais une vanne.** Il publie des capteurs, rien d'autre. C'est une personne qui décide d'arroser.
+**Il ne commande jamais une vanne.** Il publie des capteurs et un bouton qui relance son calcul, rien d'autre. C'est une personne qui décide d'arroser.
 
 ## État d'avancement
 Étapes 0 à 5 faites : squelette, faux plan OTF, client de lecture OTF (lecture seule), correspondance planches → vannes, Kc du jour par vanne, publication MQTT dans Home Assistant (environnement de développement). Le besoin en eau vient ensuite. Détail : `docs/PLAN.md`, spécification : `docs/SPEC.md`.

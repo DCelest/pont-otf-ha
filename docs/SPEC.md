@@ -120,7 +120,8 @@ Commande : `npm run kc -- AAAA-MM-JJ` (sans date : aujourd'hui). Elle lit le pla
 - **Pas de proposition** (station non citée, Solem garde sa durée) : Kc, ET0 ou pluie inconnus un jour visé, intensité inconnue, vanne absente de `solem.yaml`, programme sans heure de départ, jours d'arrosage inconnus, aucun départ dans la période. Vergers : observation (besoin publié, aucune durée).
 - **Mercredi** (FB) : besoin des jours restants comparé à celui des mêmes jours dans le plan du dimanche (`donnees/plan-dimanche.json`, mêmes sources) ; `a_proposer` vrai si une vanne proposée a un écart > `ecart_pct` % **et** ≥ `ecart_mm` mm (20 % et 3 mm). Sans plan du dimanche de la même semaine : rien à proposer.
 - **Publié** (retenu, `expire_after` 5 jours) : `sensor.pont_otf_plan_semaine` (état : stations proposées ; attributs : `type`, `semaine`, `debut`, `fin`, `calcule_le`, `methode: brut`, `envois` [`interrupteur`, `programme`, `durations`, `start_times` vide], `observation`, `sans_proposition`, `alertes`, `resume`, `a_proposer`, `reference`, `erreur`) ; par vanne `…_besoin_semaine` (mm) et `…_duree_proposee` (min), sujet `…/plan/<v>`. Plan en erreur : `stations` inconnu, aucun envoi, `erreur` dit pourquoi. Le pont écrit aussi `donnees/plan-<type>.json`.
-- **Le pont ne fait rien d'autre** : aucun appel à HA, aucun service `solem_irrigation.*` ; HA décide et envoie après « Valider » (session 6c).
+- **Le pont ne fait rien d'autre** : aucun appel à HA, aucun service `solem_irrigation.*` ; HA décide et envoie après « Valider » (package `docs/ha/plan_semaine.exemple.yaml`, guide `docs/ha/PLAN-SEMAINE.md`, à blanc par défaut).
+- **Bouton** `button.pont_otf_recalculer_plan` (lot 20, HC) : seul sujet écouté par le pont, `<racine>/recalculer_plan`, charge `PRESS`, message retenu ignoré. Il relance le calcul et la publication du plan, rien d'autre : le mercredi les jours restants, un autre jour la semaine suivante ; plan OTF gardé, une requête Open-Meteo. Pris dans la minute, jamais pendant une autre tâche. Publié par la boucle seulement (`npm run surveiller`), pas à blanc. Du lundi au mercredi, un recalcul de type dimanche ne remplace pas `donnees/plan-dimanche.json` de la semaine en cours.
 
 ## 7. Ce que HA reçoit (MQTT discovery)
 Préfixe discovery `homeassistant/`, appareil « Pont OTF », un groupe d'entités par vanne `<v>` :
@@ -135,12 +136,13 @@ Préfixe discovery `homeassistant/`, appareil « Pont OTF », un groupe d'entit�
 | `sensor.pont_otf_<v>_besoin_semaine` | mm | 6b (version 1), 7 (bilan) |
 | `sensor.pont_otf_<v>_duree_proposee` | min | 6b |
 | `sensor.pont_otf_plan_semaine` (attributs : § 6 bis) | stations | 6b |
+| `button.pont_otf_recalculer_plan` (§ 6 bis) | — | 6c |
 | `sensor.pont_otf_etat` (dernière lecture, `ok`/`perime`/`erreur`) | texte | 5 |
 `expire_after` de 36 h sur tout (5 jours pour le plan de la semaine, recalculé deux fois par semaine) : un pont arrêté se voit dans HA.
 
 **Étape 5 (réalisée)**.
 - Environnement `PONT_ENV` : `dev` (défaut) publie sous `pont-otf-dev/`, appareil « Pont OTF (dev) », entités `sensor.pont_otf_dev_…` ; `prod` sous `pont-otf/`, « Pont OTF », `sensor.pont_otf_…`. `<v>` est le nom de la vanne sans `valve.`.
-- Sujets : discovery `homeassistant/sensor/<nœud>/<objet>/config` ; états `…/etat`, `…/alertes`, `…/planches_orphelines`, `…/vanne/<v>` (JSON). Aucun autre sujet ne passe (`sujetPermis`). `retain` : discovery et état du pont seulement.
+- Sujets : discovery `homeassistant/sensor/<nœud>/<objet>/config` ; états `…/etat`, `…/alertes`, `…/planches_orphelines`, `…/vanne/<v>` (JSON). Aucun autre sujet ne passe (`sujetPermis`), sauf ceux du plan et la discovery du bouton (§ 6 bis). `retain` : discovery et état du pont seulement.
 - `culture_kc_max` : la culture (espèce) au Kc le plus haut ce jour, celle qui compte pour l'arrosage. Kc paillage compris, surface de toute l'espèce sur la vanne ; égalité : la plus grande surface, puis l'ordre alphabétique. Verger : `verger`. Sans culture : `aucune` (Kc 0, 0 m²). Kc d'une culture présente inconnu : inconnu. `culture_principale` reste la plus grande surface.
 - Capteurs en plus : `pont_otf_alertes` (nombre de lignes **à traiter** ; attributs : `a_traiter`, `informations`, espèces sans Kc, analogies, paillages sans facteur, méthodes inconnues, jardins sans vanne, planches hors plan, saison à vérifier, compteurs d'emplacements) et `pont_otf_planches_orphelines`.
 - Attribut `situation` d'une vanne : `ok`, `aucune_culture` (rien à arroser : `kc` publié 0, part cultivée 0 %) ou `kc_inconnu`. Une valeur inconnue apparaît « inconnu » dans HA, jamais 0. `aucune_culture` n'est dit que si c'est certain (aucune série sans date ou inconnue chez la vanne, aucun emplacement au jardin introuvable, jour dans la saison lue).

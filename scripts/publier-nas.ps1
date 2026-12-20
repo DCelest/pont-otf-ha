@@ -104,12 +104,15 @@ Write-Verifie $texteVersion $fichierVersion
 # 5. La config de la ferme : posée seulement si absente, jamais écrasée.
 $aSignaler = @()
 if ($composeModifie) { $aSignaler += 'compose.yaml avait été retouché sur le NAS (même version) : ses retouches sont remplacées (copie : compose.retouche.yaml).' }
-foreach ($nom in @('zones.yaml', 'especes.yaml', 'methodes.yaml', 'methodes.exemple.yaml')) {
+foreach ($nom in @('zones.yaml', 'especes.yaml', 'solem.yaml', 'methodes.yaml', 'methodes.exemple.yaml')) {
   $source = Join-Path $racine "config\$nom"
   $cible = Join-Path $Destination "config\$nom"
   if (-not (Test-Path -LiteralPath $source)) {
     if ($nom -in @('zones.yaml', 'especes.yaml') -and -not (Test-Path -LiteralPath $cible)) {
       $aSignaler += "config\$nom manque sur le PC et sur le NAS : le pont ne calculera rien sans lui."
+    }
+    if ($nom -eq 'solem.yaml' -and -not (Test-Path -LiteralPath $cible)) {
+      $aSignaler += "config\$nom manque sur le PC et sur le NAS : pas de plan de la semaine (le Kc continue)."
     }
     continue
   }

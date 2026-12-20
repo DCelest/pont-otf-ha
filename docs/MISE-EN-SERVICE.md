@@ -25,7 +25,7 @@ Le paquet contient `image/`, `compose.yaml`, `.env.exemple`, ce guide, `VERSION.
    `if (-not (Test-Path D:\pont-otf-ha\.env)) { Copy-Item D:\pont-otf-ha\.env.exemple D:\pont-otf-ha\.env }`
    `notepad D:\pont-otf-ha\.env`
    La première ligne ne fait rien si `.env` existe déjà.
-2. Remplir `OTF_SAISON`, `OTF_API_TOKEN`, `MQTT_URL` (`mqtt://` puis l'adresse de Home Assistant puis `:1883`), `MQTT_UTILISATEUR`, `MQTT_MOT_DE_PASSE`. Enregistrer, fermer.
+2. Remplir `OTF_SAISON`, `OTF_API_TOKEN`, `MQTT_URL` (`mqtt://` puis l'adresse de Home Assistant puis `:1883`), `MQTT_UTILISATEUR`, `MQTT_MOT_DE_PASSE`, et pour le plan de la semaine `SOURCE_METEO=vrai`, `METEO_LATITUDE`, `METEO_LONGITUDE` (§ M). Enregistrer, fermer.
 3. Une valeur qui contient `$` ou `#` s'entoure d'apostrophes : `MQTT_MOT_DE_PASSE='abc$def'`.
 
 Ne jamais coller ce fichier ni un de ses secrets dans une conversation.
@@ -69,6 +69,8 @@ Chaque matin, trois jours de suite :
 | `Jeton OTF refusé (401)` | Recréer la clé OTF, la mettre dans `.env`, recréer le conteneur (§ I). Si le plan du cache a moins de 20 h, la nouvelle clé n'est essayée qu'à 02 h 30. |
 | `quota du jour atteint` ou `Trop d'appels à OTF` | Attendre le lendemain. Ne pas redémarrer en boucle. |
 | `config/zones.yaml manque` ou `a N erreur(s)` | Corriger le fichier dans `config/`, redémarrer le projet. |
+| `METEO_LATITUDE ou METEO_LONGITUDE est vide`, `config/solem.yaml manque` | Plan de la semaine seulement : § M. |
+| `Bouton « Recalculer le plan » : Broker MQTT…` | Le pont réessaie chaque minute ; le reste n'est pas touché. |
 | `donnees/ n'est pas modifiable` | Arrêter puis démarrer le projet (le service `droits` répare). |
 
 ## I. Changer un réglage
@@ -92,8 +94,24 @@ La version précédente est gardée dans `image/` et son `compose.yaml` s'appell
 
 Une version 0.1.0 n'écrit ni `dernier-passage.json` ni `journal.log` : après un retour, ces deux fichiers restent figés.
 
+Retour de la 0.2.x à la 0.1.x : les lignes `METEO_` de `.env` ne gênent pas. Le plan n'est plus calculé : Home Assistant refuse un plan de plus de 6 h, donc ne propose plus rien.
+
 ## L. Arrêter
 Container Manager → Projet `pont-otf-ha` → **Arrêter**. Home Assistant et les vannes continuent sans le pont ; ses capteurs deviennent « indisponibles » au bout de 36 h.
+
+## M. Passer de la 0.1.x à la 0.2.x (plan de la semaine)
+À faire **avant** de recréer le projet (§ J, point 3). Sans ces réglages, le Kc continue, mais le plan est « en erreur » et le dit.
+1. Écrire le paquet (§ B). Le script pose `config\solem.yaml` s'il manque sur le NAS et ne l'écrase jamais. S'il dit « différent sur le NAS », comparer, puis recopier à la main :
+   `Copy-Item config\solem.yaml D:\pont-otf-ha\config\solem.yaml`
+2. Ouvrir le `.env` du NAS : `notepad D:\pont-otf-ha\.env`. Ajouter à la fin, sans espace autour du `=` :
+   - `SOURCE_METEO=vrai` (`faux` est refusé sur le NAS) ;
+   - `METEO_LATITUDE=` et `METEO_LONGITUDE=` : position de la ferme en degrés, avec un point, 2 décimales.
+3. Importer l'image (§ D), puis **recréer** le projet (§ I : un redémarrage ne relit pas `.env`).
+4. Le journal doit dire `Prochain passage` ou `Prochain calcul du plan`. Dans Home Assistant, appareil « Pont OTF » : le bouton **Recalculer le plan** est là.
+5. Appuyer sur le bouton. Dans les 2 minutes : `Bouton « Recalculer le plan » : calcul demandé` puis `Plan envoyé` dans le journal, et le capteur **Plan de la semaine** a un nombre. Il est inconnu ? Lire son attribut `erreur`.
+6. Ensuite seulement : poser le package de Home Assistant (guide `docs/ha/PLAN-SEMAINE.md` du dépôt), à blanc.
+
+Le plan est calculé le dimanche à 18 h et le mercredi à 7 h. Au printemps et à l'automne, remettre à jour les heures et les jours de départ dans `config/solem.yaml`, puis redémarrer le projet.
 
 ## Sauvegarde
 Sauvegarder le dossier `pont-otf-ha` du partage Docker : `config/`, `donnees/` et `.env` (qui contient des secrets).
