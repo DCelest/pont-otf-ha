@@ -4,7 +4,7 @@ import { idRelation, type PlanOtf } from '../otf/lecture.ts';
 import { daysFromTo } from '../repris/dates.ts';
 import { stageKc } from '../repris/kc.ts';
 import { stageOfDay } from '../repris/stage.ts';
-import { placesDuPlan, seriesDatees, type CultureDatee, type Place } from './cultures.ts';
+import { placesDuPlan, seriesDatees, seriesSurfaceLibre, type CultureDatee, type Place } from './cultures.ts';
 import type { Especes } from './especes.ts';
 import { interventionsParSerie, paillageDuJour, systemeDuJour, type TableMethodes, type TypePaillage } from './methodes.ts';
 
@@ -167,14 +167,25 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
   const nomsJardins = new Map(plan.jardins.map((j) => [idRelation(j.id), typeof j.name === 'string' ? j.name : `Jardin ${String(j.id)}`]));
   const jardinDesPlanches = new Map(plan.planches.map((b) => [idRelation(b.id), nomsJardins.get(idRelation(b.plot ?? b.plotId))]));
   const seriesInconnues = new Map<string, number>(); // nom du jardin → emplacements
+  // Séries « surface libre » (E2 a) : leur surface n'est pas prise en compte. Ce jour-là, seules celles dont la
+  // période (prévue par OTF) n'est pas finie ni à venir comptent ; les autres sont dites en information.
+  const libres = seriesSurfaceLibre(plan);
+  const libresActives = new Map([...libres].filter(([, l]) => !(l.fin !== null && date > l.fin) && !(l.debut !== null && date < l.debut)));
+  for (const l of libresActives.values()) {
+    aTraiter.add(`Série « ${l.nom} » (${l.espece}) en surface libre : sa surface n'est pas prise en compte, culture non comptée.`);
+  }
+  const libreParJardin = new Map<string, number>(); // nom du jardin → emplacements en surface libre
   let nonRattaches = 0;
   for (const p of plan.emplacements) {
     if (p.series === null || p.series === undefined) continue;
-    const connue = series.has(idRelation(p.series) ?? '');
+    const idSerie = idRelation(p.series) ?? '';
+    const connue = series.has(idSerie);
     const jardin = (p.bed === null || p.bed === undefined ? undefined : jardinDesPlanches.get(idRelation(p.bed)))
       ?? (p.plot === null || p.plot === undefined ? undefined : nomsJardins.get(idRelation(p.plot)));
     if (jardin === undefined) nonRattaches += 1;
-    else if (!connue) seriesInconnues.set(jardin, (seriesInconnues.get(jardin) ?? 0) + 1);
+    else if (libres.has(idSerie)) {
+      if (libresActives.has(idSerie)) libreParJardin.set(jardin, (libreParJardin.get(jardin) ?? 0) + 1);
+    } else if (!connue) seriesInconnues.set(jardin, (seriesInconnues.get(jardin) ?? 0) + 1);
   }
   if (nonRattaches) aTraiter.add(`Emplacements au jardin introuvable : ${nonRattaches} (culture non comptée).`);
 
@@ -284,7 +295,9 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
     const serieSansDate = sesPlaces.some((p) => p.series.some((id) => series.get(id)?.cultures.some((c) => !c.ok && !terminee(c))));
     const inconnus = somme(v.jardins_otf.map((j) => seriesInconnues.get(j) ?? 0));
     if (inconnus) aTraiter.add(`${v.entite} : ${inconnus} emplacement(s) d'une série inconnue ou d'une autre saison (culture non comptée).`);
-    const videIncertain = cultivees.length === 0 && (serieSansDate || horsSaison || inconnus > 0 || nonRattaches > 0);
+    const enSurfaceLibre = somme(v.jardins_otf.map((j) => libreParJardin.get(j) ?? 0));
+    if (enSurfaceLibre) aTraiter.add(`${v.entite} : ${enSurfaceLibre} emplacement(s) en surface libre (culture non comptée).`);
+    const videIncertain = cultivees.length === 0 && (serieSansDate || horsSaison || inconnus > 0 || nonRattaches > 0 || enSurfaceLibre > 0);
     const aucuneCulture = cultivees.length === 0 && !videIncertain && v.type !== 'verger' && v.jardins_otf.length > 0;
     const surfaceCultivee = surfaces.some((s) => s === null) || videIncertain ? null : somme(surfaces as number[]);
     const toutes = planches.map((p) => p.surfaceM2);
@@ -326,6 +339,11 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
     };
   });
   const informations: string[] = [];
+  if (plan.saisonsAbsentes?.length) {
+    informations.push(`Saison(s) voisine(s) absente(s) d'OTF, non lue(s) : ${plan.saisonsAbsentes.join(', ')}.`);
+  }
+  const libresHors = libres.size - libresActives.size;
+  if (libresHors > 0) informations.push(`Séries en surface libre hors période ce jour : ${libresHors}.`);
   if (prevues.size) informations.push(`Dates prévues (pas de tâche de semis ni de plantation) : ${prevues.size} série(s) (${[...prevues].join(', ')}).`);
   if (terminees.size) informations.push(`Séries terminées sans date de début (fin prévue passée) : ${terminees.size} série(s) (${[...terminees].join(', ')}).`);
   const avecEngraisVert = vannes.filter((v) => v.engraisVertHorsCalcul.planches > 0);

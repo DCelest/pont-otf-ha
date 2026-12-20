@@ -4,7 +4,7 @@
 // lib/domain/series/occupation.ts (implantationOfSeries, resolveSeriesOccupation) et
 // lib/domain/crop-water/crop-calendar.ts (cultivationDates), licence PolyForm Shield 1.0.0. Code réécrit,
 // simplifié (le plan brut d'OTF au lieu du modèle du module) ; les fonctions de dates viennent de ../repris/dates.ts.
-import { idRelation, surfaceEmplacement, type PlanOtf } from '../otf/lecture.ts';
+import { idRelation, saisonsLues, surfaceEmplacement, type PlanOtf } from '../otf/lecture.ts';
 import {
   addDaysToDateKey,
   daysFromTo,
@@ -44,8 +44,43 @@ export function semainePrevue(saison: number, v: unknown): string | null {
   return isWeekKey(cle) ? cle : null;
 }
 
-/** Les séries de la saison, chaque culture avec ses dates (semaines OTF → jours). */
+/** Une série « sur surface libre » (usage « bloc » d'OTF) : sa surface n'est pas prise en compte (lot 17, E2 a). */
+export type SerieSurfaceLibre = {
+  id: string;
+  nom: string;
+  espece: string;
+  /** Premier et dernier jour prévus de présence ; `null` : inconnu. */
+  debut: string | null;
+  fin: string | null;
+};
+
+/** Les séries en surface libre des saisons lues. Elles n'entrent pas dans le calcul : le dire, jamais le taire. */
+export function seriesSurfaceLibre(plan: PlanOtf): Map<string, SerieSurfaceLibre> {
+  const lues = saisonsLues(plan);
+  const plantes = new Map(plan.plantes.map((p) => [idRelation(p.id), texte(p.name, `Espèce ${String(p.id)}`)]));
+  const resultat = new Map<string, SerieSurfaceLibre>();
+  for (const s of plan.series) {
+    if (s.use !== 'block' || !lues.includes(s.season as number)) continue;
+    const id = idRelation(s.id);
+    if (id === null) continue;
+    const cultures = Array.isArray(s.cultivations) ? (s.cultivations as Brut[]) : [];
+    const noms = [...new Set(cultures.map((c) => plantes.get(idRelation(c.plant)) ?? 'espèce inconnue'))];
+    const debut = semainePrevue(s.season as number, s.bedStartCalculated);
+    const fin = semainePrevue(s.season as number, s.bedStopCalculated);
+    resultat.set(id, {
+      id,
+      nom: texte(s.name, `Série ${id}`),
+      espece: noms.join(', ') || 'espèce inconnue',
+      debut: debut === null ? null : weekStartDateKeyFromWeekKey(debut),
+      fin: fin === null ? null : weekEndDateKeyFromWeekKey(fin),
+    });
+  }
+  return resultat;
+}
+
+/** Les séries des saisons lues (la demandée et ses voisines), chaque culture avec ses dates (semaines OTF → jours). */
 export function seriesDatees(plan: PlanOtf): Map<string, Serie> {
+  const lues = saisonsLues(plan);
   const plantes = new Map(plan.plantes.map((p) => [idRelation(p.id), texte(p.name, `Espèce ${String(p.id)}`)]));
   const genres = new Map<string | null, ImplantationKind>();
   for (const a of plan.actions) {
@@ -54,7 +89,10 @@ export function seriesDatees(plan: PlanOtf): Map<string, Serie> {
   }
   const series = new Map<string, Serie>();
   for (const s of plan.series) {
-    if (s.season !== plan.saison || s.use === 'block') continue; // une série en bloc n'a pas de planche
+    // Une série en bloc (surface libre) est comptée à part : seriesSurfaceLibre.
+    if (!lues.includes(s.season as number) || s.use === 'block') continue;
+    // Les deux bornes de la série (bedStartCalculated, bedStopCalculated) se lisent par rapport à SA saison.
+    const saisonSerie = s.season as number;
     const id = idRelation(s.id);
     if (id === null) continue;
     const nom = texte(s.name, `Série ${id}`);
@@ -78,7 +116,7 @@ export function seriesDatees(plan: PlanOtf): Map<string, Serie> {
       // retenue (pas de délai de levée, le Kc ne monte pas plus tard qu'il ne faut).
       const datesPrevues = implantation === null;
       if (datesPrevues) {
-        const semaine = semainePrevue(plan.saison, s.bedStartCalculated);
+        const semaine = semainePrevue(saisonSerie, s.bedStartCalculated);
         if (semaine !== null) implantation = { semaine, genre: 'planting' };
       }
       const jourZero = implantation === null ? null : weekStartDateKeyFromWeekKey(implantation.semaine);
@@ -87,21 +125,28 @@ export function seriesDatees(plan: PlanOtf): Map<string, Serie> {
       const premiere = (realisees.length > 0 ? [...realisees].sort() : toutes)[0];
       if (implantation === null || jourZero === null) {
         // Fin prévue de la planche, repoussée à la dernière semaine de récolte notée si elle est plus tardive.
-        const stop = semainePrevue(plan.saison, s.bedStopCalculated);
+        const stop = semainePrevue(saisonSerie, s.bedStopCalculated);
         const fin = stop === null ? null : weekEndDateKeyFromWeekKey([stop, ...toutes].sort().at(-1) as string);
         const raison = 'aucune tâche de semis direct ni de plantation, aucune date de début prévue';
         return { ok: false, serie: nom, espece, raison, ...(fin === null ? {} : { fin }) };
       }
       // Dates prévues et aucune récolte notée : la série finit avec l'occupation prévue de la planche.
-      const finPrevue = datesPrevues ? semainePrevue(plan.saison, s.bedStopCalculated) : null;
+      // (Une série d'une saison passée, sans récolte notée, finit aussi avec l'occupation prévue de la planche.)
+      const finPrevue = datesPrevues || saisonSerie < plan.saison ? semainePrevue(saisonSerie, s.bedStopCalculated) : null;
       const derniere = toutes.at(-1) ?? (finPrevue !== null && finPrevue >= implantation.semaine ? finPrevue : undefined);
       const debutRecolte = premiere === undefined ? null : weekStartDateKeyFromWeekKey(premiere);
-      const finRecolte = derniere === undefined ? null : weekEndDateKeyFromWeekKey(derniere);
+      let finRecolte = derniere === undefined ? null : weekEndDateKeyFromWeekKey(derniere);
+      // Série d'une saison passée sans aucune fin connue : on ne peut pas dire qu'elle est finie (0 seulement si
+      // certain). Exception, une vivace : OTF en recopie une série à chaque saison, la suivante prend le relais.
+      if (finRecolte === null && saisonSerie < plan.saison) {
+        if (s.cycle === 'perennial') finRecolte = `${saisonSerie}-12-31`;
+        else return { ok: false, serie: nom, espece, raison: `série de la saison ${saisonSerie} sans fin prévue ni récolte notée (on ne sait pas si elle est finie)` };
+      }
       const miRecolte = debutRecolte !== null && finRecolte !== null && debutRecolte <= finRecolte
         ? addDaysToDateKey(debutRecolte, Math.floor((daysFromTo(debutRecolte, finRecolte) + 1) / 2))
         : null;
       // Une pérenne en place avant la saison y est présente dès le 1er janvier.
-      const debutSaison = `${plan.saison}-01-01`;
+      const debutSaison = `${saisonSerie}-01-01`;
       const presence = s.cycle === 'perennial' && jourZero < debutSaison ? debutSaison : jourZero;
       return {
         ok: true,
