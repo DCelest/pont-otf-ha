@@ -26,10 +26,19 @@ Liste blanche (GET uniquement, rien d'autre) :
 | `/configuration` | saisons disponibles |
 | `/zoneList?season=S`, `/plotList?season=S`, `/bedList?season=S` | parcelles, jardins/abris, planches |
 | `/plantList` | noms des espèces |
-| `/seriesList?season=S&withCultivations=1` | séries et mises en culture (valeur `1`, confirmée le 9/12/2026, voir ci-dessous) |
-| `/placeList?season=S` | occupation des planches par les séries |
-| `/actionList`, `/taskList` | reconnaître semis et plantation (dates réelles) ; interventions « Irrigation » et « Protection » (méthodes, dates) |
+| `/seriesList?season=S&withCultivations=1` | séries et mises en culture (valeur `1`, confirmée le 9/12/2026, voir ci-dessous), pour S−1, S et S+1 |
+| `/placeList?season=S` | occupation des planches par les séries, pour S−1, S et S+1 |
+| `/actionList` | reconnaître semis et plantation |
+| `/taskList?season=S` | semis et plantation (dates réelles) ; interventions « Irrigation » et « Protection » (méthodes, dates), pour S−1, S et S+1 |
 | `/actionMethodList` | nom des méthodes de travail : système d'arrosage et paillage (ajoutée à l'étape 4, voir ci-dessous) |
+
+**Trois saisons** (lot 17, E1 ; `docs/PROPOSITION-API-OTF.md`). Une série appartient à une saison mais peut commencer l'année d'avant et finir l'année d'après (`docs/API-OTF-CONSTATS.md` § 7). Le pont lit donc, pour les séries, les emplacements et les interventions, la saison demandée (`OTF_SAISON`) **et** la précédente et la suivante, quand `/configuration` les connaît. Une saison voisine inconnue d'OTF n'est pas une erreur : elle n'est pas lue et le calcul le dit en information. Zones, jardins et planches ne sont lus que pour la saison demandée. Les bornes `bedStartCalculated` et `bedStopCalculated` d'une série se lisent par rapport à **sa** saison. Pour un jour donné, seules comptent les cultures présentes ce jour-là. Une série d'une saison passée sans aucune fin connue (ni récolte, ni fin d'occupation prévue) n'est pas dite finie : elle est « à traiter » et la vanne vide reste « inconnu » (une vivace fait exception : sa série de la saison suivante prend le relais). Une série d'une saison plus éloignée (S±2) n'est pas lue : ses emplacements restent « série inconnue » (« à traiter »).
+
+**Interventions** (lot 17, E4) : `/taskList` est lu avec `season`, une fois par saison lue ; OTF les rattache à la saison de leur série. Une intervention **hors série** n'a pas de saison : elle n'est **pas lue**. C'est voulu : le maraîcher n'en note pas (réponse du 20/12/2026) ; ses arrosages ponctuels de semis se font directement dans le programmateur et sont invisibles pour OTF.
+
+**Séries « surface libre »** (usage `block` d'OTF, lot 17, E2 a) : leur surface n'est pas encore prise en compte (lot 18). Elles ne sont plus silencieuses : une ligne « à traiter » par série en cours ce jour-là, une ligne par vanne touchée, et la vanne vide qui en porte une est « inconnu », jamais 0. Hors de leur période prévue, elles sont comptées en information.
+
+Une lecture complète fait 8 appels fixes (`/me`, `/configuration`, zones, jardins, planches, actions, méthodes, espèces) plus 3 par saison lue (séries, emplacements, interventions), une page par liste : 17 appels pour trois saisons, davantage si une liste dépasse 500 éléments. Le quota du jour reste très loin.
 
 Rythme : 250 ms entre deux départs (4 appels/s) **et 30 appels au plus sur toute fenêtre de 60 s** (limite d'OTF) ; le 31ᵉ appel attend qu'une place se libère. Une lecture complète de plus de 30 appels dure donc jusqu'à environ une minute par tranche de 30. `/me` doit désigner une seule ferme : plusieurs fermes (ou aucune) = lecture refusée, rien n'est rangé.
 
