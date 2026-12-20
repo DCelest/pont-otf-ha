@@ -1,0 +1,82 @@
+// Lot 20, HB : le package HA du plan de la semaine. Lecture du YAML seulement : aucun appel à Home Assistant.
+// La version privée de la ferme, si elle est là, doit être le modèle au nom du téléphone près ; rien d'elle n'est affiché.
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+
+const RACINE = path.join(import.meta.dirname, '..');
+type Objet = Record<string, unknown>;
+type Paquet = Record<'input_boolean' | 'input_datetime' | 'input_text' | 'script', Record<string, Objet>> & { automation: Objet[] };
+const lire = (...f: string[]) => parse(readFileSync(path.join(RACINE, ...f), 'utf8')) as Paquet;
+const modele = lire('docs', 'ha', 'plan_semaine.exemple.yaml');
+
+/** Tous les objets du YAML, à toute profondeur. */
+function objets(v: unknown): Objet[] {
+  if (Array.isArray(v)) return v.flatMap(objets);
+  if (v === null || typeof v !== 'object') return [];
+  return [v as Objet, ...Object.values(v).flatMap(objets)];
+}
+/** Les services appelés (ni les boutons de la notification, ni le filtre d'événement des deux réponses). */
+const REPONSES = ['{{ action_valider }}', '{{ action_refuser }}'];
+const actions = (v: unknown) => objets(v).filter((o) => typeof o.action === 'string' && !REPONSES.includes(o.action));
+const noms = (v: unknown) => [...new Set(actions(v).map((o) => o.action as string))].sort();
+
+describe('package HA du plan de la semaine', () => {
+  it('tous les identifiants créés commencent par ferme_ ; l\'alias donne le même nom d\'entité', () => {
+    expect(Object.keys(modele).sort()).toEqual(['automation', 'input_boolean', 'input_datetime', 'input_text', 'script']);
+    const cles = [modele.input_boolean, modele.input_datetime, modele.input_text, modele.script].flatMap((o) => Object.keys(o));
+    const automatisations = modele.automation.map((a) => a.id as string);
+    expect([...cles, ...automatisations].filter((c) => !c.startsWith('ferme_'))).toEqual([]);
+    expect(automatisations).toEqual(['ferme_plan_initialiser', 'ferme_plan_dimanche', 'ferme_plan_mercredi', 'ferme_plan_trop_tard', 'ferme_plan_rappel']);
+    for (const a of modele.automation) expect((a.alias as string).toLowerCase().replaceAll(' ', '_')).toBe(a.id);
+  });
+
+  it('seulement des services connus : rien n\'ouvre une vanne, ne réactive un programmateur ni ne pousse un programme', () => {
+    expect(noms(modele)).toEqual([
+      'input_boolean.turn_on', 'input_datetime.set_datetime', 'input_text.set_value', 'logbook.log', 'notify.mobile_app_exemple',
+      'persistent_notification.create', 'persistent_notification.dismiss', 'script.turn_on',
+      'solem_irrigation.create_backup', 'solem_irrigation.set_program_schedule',
+    ]);
+  });
+
+  it('les deux appels à Solem sont dans un seul script, derrière le verrou « à blanc » ; durations seulement', () => {
+    const { ferme_plan_appeler_solem: appel, ...autres } = modele.script;
+    expect(noms([autres, modele.automation]).filter((n) => n.startsWith('solem'))).toEqual([]);
+    const verrou = (appel!.sequence as Objet[])[0]!;
+    expect(verrou.condition).toBe('template');
+    expect(verrou.value_template).toContain("is_state('input_boolean.ferme_plan_a_blanc', 'off')");
+    const envoi = actions(appel).filter((o) => o.action === 'solem_irrigation.set_program_schedule');
+    expect(envoi).toHaveLength(1);
+    expect(Object.keys(envoi[0]!.data as Objet).sort()).toEqual(['durations', 'program']);
+    // Aucune erreur masquée : l'accusé n'est écrit qu'après un appel réussi.
+    expect(objets(modele).some((o) => 'continue_on_error' in o)).toBe(false);
+  });
+
+  it('le bilan lu à la fin du script est défini à son premier niveau (portée des variables de HA)', () => {
+    const premier = (modele.script.ferme_plan_envoyer!.sequence as Objet[]).flatMap((o) => Object.keys((o.variables ?? {}) as Objet));
+    for (const v of ['titre_fin', 'bilan', 'faits', 'echecs', 'sautes', 'a_envoyer', 'refus', 'reel']) expect(premier).toContain(v);
+  });
+
+  it('interrupteur à blanc sans « initial », allumé au premier démarrage', () => {
+    expect(objets(modele).some((o) => 'initial' in o)).toBe(false);
+    const init = modele.automation[0]!;
+    expect(actions(init).map((o) => (o.target as Objet).entity_id)).toEqual([
+      'input_boolean.ferme_plan_a_blanc', 'input_datetime.ferme_plan_derniere_validation', 'input_boolean.ferme_plan_initialise',
+    ]);
+  });
+
+  it('attentes toujours bornées ; toute entité ferme_ citée existe dans le package', () => {
+    for (const o of objets(modele)) if ('wait_template' in o || 'wait_for_trigger' in o) expect(o.timeout).toBeDefined();
+    const texte = JSON.stringify(modele);
+    for (const [, domaine, nom] of texte.matchAll(/\b(input_boolean|input_datetime|input_text|script)\.(ferme_[a-z_]+)/g)) {
+      expect(Object.keys(modele[domaine as 'script'])).toContain(nom);
+    }
+  });
+
+  const prive = path.join(RACINE, 'prive', 'ha', 'ferme_plan_semaine.yaml');
+  it.skipIf(!existsSync(prive))('version de la ferme : le modèle, au téléphone près', () => {
+    const ferme = JSON.stringify(lire('prive', 'ha', 'ferme_plan_semaine.yaml')).replace(/notify\.mobile_app_[a-z0-9_]+/, 'notify.mobile_app_exemple');
+    expect(ferme === JSON.stringify(modele)).toBe(true);
+  });
+});

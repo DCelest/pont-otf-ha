@@ -1,0 +1,585 @@
+# Package Home Assistant : plan d'arrosage de la semaine (session 6c de docs/PROPOSITION-6.md).
+# MODÈLE GÉNÉRIQUE : une seule ligne à adapter, marquée « À ADAPTER » (le téléphone). Pose et essai : PLAN-SEMAINE.md.
+#
+# Le pont calcule et publie sensor.pont_otf_plan_semaine ; ce package le propose, et n'envoie qu'après « Valider ».
+# Tant que input_boolean.ferme_plan_a_blanc est allumé : aucun appel à Solem, seulement « aurait envoyé : … ».
+# Home Assistant 2025.6 ou plus récent. Rien ici n'ouvre une vanne ni ne réactive un programmateur.
+
+input_boolean:
+  # Pas de « initial » : l'interrupteur garde son état après un redémarrage. Home Assistant le crée ÉTEINT :
+  # l'automatisation « Ferme plan initialiser » l'allume au premier démarrage. À vérifier à la pose.
+  ferme_plan_a_blanc:
+    name: "Plan d'arrosage : à blanc (aucun envoi à Solem)"
+    icon: mdi:test-tube
+  # Éteint = package jamais initialisé : le mode à blanc est alors imposé, quel que soit l'interrupteur du dessus.
+  ferme_plan_initialise:
+    name: "Plan d'arrosage : package initialisé (ne pas toucher)"
+    icon: mdi:check-decagram-outline
+
+input_datetime:
+  ferme_plan_derniere_validation:
+    name: "Plan d'arrosage : dernier « Valider »"
+    has_date: true
+    has_time: true
+
+input_text:
+  # « 2027-06-14_dimanche » : le dernier plan envoyé pour de vrai. Empêche un second envoi du même plan.
+  ferme_plan_dernier_envoi:
+    name: "Plan d'arrosage : dernier plan envoyé"
+    max: 100
+  # Écrit seulement quand un appel à Solem a réussi : sans lui, l'appel est déclaré en échec.
+  ferme_plan_accuse:
+    name: "Plan d'arrosage : accusé du dernier appel (technique)"
+    max: 100
+
+automation:
+  - id: ferme_plan_initialiser
+    alias: "Ferme plan initialiser"
+    description: "Au tout premier démarrage : allume le mode à blanc. Ne fait plus rien ensuite."
+    triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: automation_reloaded
+    conditions:
+      - condition: state
+        entity_id: input_boolean.ferme_plan_initialise
+        state: "off"
+    actions:
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.ferme_plan_a_blanc
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.ferme_plan_derniere_validation
+        data:
+          timestamp: "{{ now().timestamp() }}"
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.ferme_plan_initialise
+    mode: single
+
+  # Les contrôles du plan sont dans le script « proposer », pas dans les conditions : le bouton « Exécuter » de
+  # Home Assistant saute les conditions d'une automatisation, il ne saute pas celles du script.
+  - id: ferme_plan_dimanche
+    alias: "Ferme plan dimanche"
+    description: "Dimanche 20 h : propose le plan de la semaine. Réponse attendue jusqu'au lendemain 8 h."
+    triggers:
+      - trigger: time
+        at: "20:00:00"
+    conditions:
+      - condition: time
+        weekday:
+          - sun
+    actions:
+      - action: script.turn_on
+        target:
+          entity_id: script.ferme_plan_proposer
+        data:
+          variables:
+            type_plan: dimanche
+    mode: single
+
+  - id: ferme_plan_mercredi
+    alias: "Ferme plan mercredi"
+    description: "Mercredi 7 h : propose le plan corrigé si l'écart dépasse les seuils du pont. Réponse jusqu'à 20 h."
+    triggers:
+      - trigger: time
+        at: "07:00:00"
+    conditions:
+      - condition: time
+        weekday:
+          - wed
+    actions:
+      - action: script.turn_on
+        target:
+          entity_id: script.ferme_plan_proposer
+        data:
+          variables:
+            type_plan: mercredi
+    mode: single
+
+  # Home Assistant redémarré pendant l'attente, ou délai passé : le bouton du téléphone n'est plus écouté. Le dire.
+  - id: ferme_plan_trop_tard
+    alias: "Ferme plan trop tard"
+    description: "Bouton touché alors qu'aucun plan n'attend de réponse : dit que rien n'est envoyé."
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ (trigger.event.data.action | default('') | string).startswith('FERME_PLAN_')
+             and is_state('script.ferme_plan_proposer', 'off') }}
+    actions:
+      - action: script.turn_on
+        target:
+          entity_id: script.ferme_plan_prevenir
+        data:
+          variables:
+            titre: "Plan d'arrosage : réponse non prise en compte"
+            texte: "Ce plan n'attend plus de réponse (délai passé, ou Home Assistant a redémarré). Cet appui n'a rien envoyé."
+            etiquette: ferme_plan
+            boutons: []
+    mode: single
+
+  - id: ferme_plan_rappel
+    alias: "Ferme plan rappel"
+    description: "Lundi 9 h : rappel si aucun plan n'a été validé depuis 2 semaines."
+    triggers:
+      - trigger: time
+        at: "09:00:00"
+    conditions:
+      - condition: time
+        weekday:
+          - mon
+    actions:
+      - condition: template
+        value_template: >-
+          {{ now().timestamp() - (state_attr('input_datetime.ferme_plan_derniere_validation', 'timestamp') | float(0)) > 14 * 86400 }}
+      - variables:
+          rappel: >-
+            Aucun plan d'arrosage validé depuis plus de 2 semaines. Solem garde les durées du dernier plan envoyé
+            (une station à 0 min y reste). Vérifier le pont et les notifications du dimanche.
+      - action: persistent_notification.create
+        data:
+          notification_id: ferme_plan_rappel
+          title: "Plan d'arrosage : rappel"
+          message: "{{ rappel }}"
+      - action: script.turn_on
+        target:
+          entity_id: script.ferme_plan_prevenir
+        data:
+          variables:
+            titre: "Plan d'arrosage : rappel"
+            texte: "{{ rappel }}"
+            etiquette: ferme_plan_rappel
+            boutons: []
+    mode: single
+
+script:
+  # Le seul endroit qui nomme le téléphone. Toujours lancé par script.turn_on : un téléphone injoignable n'arrête
+  # pas le reste.
+  ferme_plan_prevenir:
+    alias: "Ferme plan prévenir"
+    mode: queued
+    max: 10
+    sequence:
+      - action: notify.mobile_app_exemple # À ADAPTER : le service de notification du téléphone
+        data:
+          title: "{{ titre }}"
+          message: "{{ texte }}"
+          data:
+            tag: "{{ etiquette }}"
+            sticky: "true"
+            actions: "{{ boutons }}"
+
+  ferme_plan_proposer:
+    alias: "Ferme plan proposer"
+    description: "Contrôle le plan, en garde une copie figée, demande Valider / Refuser, attend la réponse."
+    mode: restart
+    fields:
+      type_plan:
+        description: "dimanche ou mercredi"
+        example: dimanche
+        required: true
+        selector:
+          select:
+            options:
+              - dimanche
+              - mercredi
+    sequence:
+      # Le mercredi, le pont calcule aussi à 7 h (et réessaie jusqu'à 7 h 45 si le broker ne répond pas) : on attend
+      # son nouveau plan au lieu de lire celui du dimanche.
+      - if:
+          - condition: template
+            value_template: "{{ type_plan | default('') == 'mercredi' }}"
+        then:
+          - wait_template: >-
+              {{ is_state_attr('sensor.pont_otf_plan_semaine', 'type', 'mercredi')
+                 and as_timestamp(now()) - as_timestamp(state_attr('sensor.pont_otf_plan_semaine', 'calcule_le'), 0) < 6 * 3600 }}
+            timeout: "00:50:00"
+            continue_on_timeout: true
+      # Copie figée : c'est elle qui est montrée, puis envoyée, même si le capteur change entre-temps.
+      - variables:
+          plan: >-
+            {{ {
+              'type': state_attr('sensor.pont_otf_plan_semaine', 'type'),
+              'semaine': state_attr('sensor.pont_otf_plan_semaine', 'semaine'),
+              'debut': state_attr('sensor.pont_otf_plan_semaine', 'debut'),
+              'fin': state_attr('sensor.pont_otf_plan_semaine', 'fin'),
+              'calcule_le': state_attr('sensor.pont_otf_plan_semaine', 'calcule_le'),
+              'a_proposer': state_attr('sensor.pont_otf_plan_semaine', 'a_proposer'),
+              'reference': state_attr('sensor.pont_otf_plan_semaine', 'reference'),
+              'erreur': state_attr('sensor.pont_otf_plan_semaine', 'erreur'),
+              'envois': state_attr('sensor.pont_otf_plan_semaine', 'envois') or [],
+              'alertes': state_attr('sensor.pont_otf_plan_semaine', 'alertes') or [],
+              'sans_proposition': state_attr('sensor.pont_otf_plan_semaine', 'sans_proposition') or []
+            } }}
+      - variables:
+          a_blanc: >-
+            {{ not (is_state('input_boolean.ferme_plan_a_blanc', 'off') and is_state('input_boolean.ferme_plan_initialise', 'on')) }}
+          age_h: "{{ ((as_timestamp(now()) - as_timestamp(plan.calcule_le, 0)) / 3600) | round(2) }}"
+          cle: "{{ plan.semaine }}_{{ plan.type }}"
+          # Dimanche : le lendemain 8 h. Mercredi : le jour même 20 h.
+          secondes: >-
+            {% set limite = today_at('20:00') if type_plan | default('') == 'mercredi' else today_at('08:00') + timedelta(days=1) %}
+            {{ (as_timestamp(limite) - as_timestamp(now())) | int }}
+      - variables:
+          maintenu: "{{ plan.type == 'mercredi' and type_plan | default('') == 'mercredi' and not plan.erreur and plan.reference is not none and plan.a_proposer is false }}"
+          raison: >-
+            {% if not is_state('sensor.pont_otf_etat', 'ok') %}état du pont : {{ states('sensor.pont_otf_etat') }}
+            {% elif plan.calcule_le is none %}aucun plan reçu du pont
+            {% elif plan.erreur %}plan non calculé ({{ plan.erreur }})
+            {% elif plan.type != type_plan | default('') %}le plan du pont est celui du {{ plan.type }}, pas celui du {{ type_plan | default('?') }}
+            {% elif age_h < -0.1 or age_h >= 6 %}plan calculé il y a {{ age_h }} h (moins de 6 h demandé)
+            {% elif maintenu %}plan maintenu, aucun écart au-delà des seuils
+            {% elif plan.a_proposer is not true or plan.envois | length == 0 %}rien à proposer (aucune station, ou pas de plan du dimanche)
+            {% elif secondes < 60 %}trop tard pour répondre
+            {% else %}ok
+            {% endif %}
+      - if:
+          - condition: template
+            value_template: "{{ raison != 'ok' }}"
+        then:
+          - action: logbook.log
+            data:
+              name: "Plan d'arrosage"
+              message: "pas de proposition ({{ type_plan | default('?') }}) : {{ raison }}"
+          - if:
+              - condition: template
+                value_template: "{{ not raison.startswith('plan maintenu') }}"
+            then:
+              - action: persistent_notification.create
+                data:
+                  notification_id: ferme_plan_propose
+                  title: "Plan d'arrosage : pas de proposition"
+                  message: "{{ raison }}. Solem garde ses durées."
+              - action: script.turn_on
+                target:
+                  entity_id: script.ferme_plan_prevenir
+                data:
+                  variables:
+                    titre: "Plan d'arrosage : pas de proposition"
+                    texte: "{{ raison }}. Solem garde ses durées."
+                    etiquette: ferme_plan
+                    boutons: []
+          - stop: "Rien à proposer"
+      - variables:
+          action_valider: "FERME_PLAN_VALIDER_{{ cle }}_{{ as_timestamp(plan.calcule_le) | int }}"
+          action_refuser: "FERME_PLAN_REFUSER_{{ cle }}_{{ as_timestamp(plan.calcule_le) | int }}"
+          titre: >-
+            {{ 'À BLANC : ' if a_blanc else '' }}{{ 'plan corrigé (mercredi → dimanche)' if plan.type == 'mercredi' else "plan d'arrosage de la semaine" }}
+          detail: |-
+            Du {{ plan.debut }} au {{ plan.fin }}, minutes par départ.
+            {% for e in plan.envois %}
+            {{ e.interrupteur | replace('switch.', '') | replace('_arrosage_active', '') }} « {{ e.programme }} »{{ '' if is_state(e.interrupteur, 'on') else ' (programmateur pas actif : sera sauté)' }} : {% for s, m in e.durations.items() %}st. {{ s }} = {{ m }} min{{ '' if loop.last else ', ' }}{% endfor %}
+
+            {% endfor %}
+            {% if plan.alertes %}Alertes : {{ plan.alertes | join(' / ') }}{% endif %}
+
+            {% if plan.sans_proposition %}Sans proposition (Solem garde la durée) : {% for s in plan.sans_proposition %}{{ s.vanne | replace('valve.', '') }} ({{ s.raison }}){{ '' if loop.last else ', ' }}{% endfor %}{% endif %}
+      - action: logbook.log
+        data:
+          name: "Plan d'arrosage"
+          message: "proposé ({{ cle }}{{ ', à blanc' if a_blanc else '' }})"
+      - action: persistent_notification.create
+        data:
+          notification_id: ferme_plan_propose
+          title: "{{ titre }}"
+          message: "{{ detail }}\n\nRépondre sur le téléphone. Sans réponse, rien n'est envoyé."
+      # Un message de téléphone est limité à 4 Ko : le texte complet est dans la notification de Home Assistant.
+      - action: script.turn_on
+        target:
+          entity_id: script.ferme_plan_prevenir
+        data:
+          variables:
+            titre: "{{ titre }}"
+            texte: "{{ detail | truncate(1800, true, '… (suite dans Home Assistant)') }}"
+            etiquette: ferme_plan
+            boutons:
+              - action: "{{ action_valider }}"
+                title: "Valider"
+              - action: "{{ action_refuser }}"
+                title: "Refuser"
+      - wait_for_trigger:
+          - trigger: event
+            event_type: mobile_app_notification_action
+            event_data:
+              action: "{{ action_valider }}"
+          - trigger: event
+            event_type: mobile_app_notification_action
+            event_data:
+              action: "{{ action_refuser }}"
+        timeout:
+          seconds: "{{ [secondes, 60] | max }}"
+        continue_on_timeout: true
+      - variables:
+          reponse: >-
+            {% if wait.trigger is none %}sans réponse
+            {% elif wait.trigger.event.data.action == action_valider %}validé
+            {% else %}refusé
+            {% endif %}
+      - if:
+          - condition: template
+            value_template: "{{ reponse == 'validé' }}"
+        then:
+          - action: input_datetime.set_datetime
+            target:
+              entity_id: input_datetime.ferme_plan_derniere_validation
+            data:
+              timestamp: "{{ now().timestamp() }}"
+          - action: script.turn_on
+            target:
+              entity_id: script.ferme_plan_envoyer
+            data:
+              variables:
+                plan: "{{ plan }}"
+                cle: "{{ cle }}"
+                a_blanc: "{{ a_blanc }}"
+        else:
+          - action: logbook.log
+            data:
+              name: "Plan d'arrosage"
+              message: "plan non envoyé ({{ cle }}) : {{ reponse }}"
+          - action: persistent_notification.create
+            data:
+              notification_id: ferme_plan_propose
+              title: "Plan d'arrosage non envoyé"
+              message: "{{ cle }} : {{ reponse }}. Solem garde ses durées."
+          # Même étiquette : remplace la notification et ses boutons devenus inutiles.
+          - action: script.turn_on
+            target:
+              entity_id: script.ferme_plan_prevenir
+            data:
+              variables:
+                titre: "Plan d'arrosage non envoyé"
+                texte: "{{ reponse | capitalize }} : Solem garde ses durées."
+                etiquette: ferme_plan
+                boutons: []
+
+  ferme_plan_envoyer:
+    alias: "Ferme plan envoyer"
+    description: "Après Valider : contrôle chaque programme, puis envoie (ou dit ce qui aurait été envoyé, à blanc)."
+    mode: queued
+    max: 3
+    sequence:
+      - variables:
+          # Réel seulement si tout le dit, à la proposition ET maintenant. Au moindre doute : à blanc.
+          reel: >-
+            {{ a_blanc | default(true) is false and is_state('input_boolean.ferme_plan_a_blanc', 'off')
+               and is_state('input_boolean.ferme_plan_initialise', 'on') }}
+          course: "appel_{{ now().timestamp() | int }}"
+          # Chaque programme, avec le motif qui le fait sauter ('' = à envoyer).
+          programmes: >-
+            {% set ns = namespace(liste=[]) %}
+            {% for e in plan.envois %}
+              {% set minutes = e.durations.values() | list %}
+              {% set stations = e.durations.keys() | map('int', 0) | list %}
+              {% set nombres = minutes | select('integer') | list %}
+              {% if not (e.interrupteur | string).startswith('switch.') or not (e.programme | string | trim) %}{% set motif = 'programme mal décrit' %}
+              {% elif minutes | length == 0 or nombres | length != minutes | length or stations | min < 1 %}{% set motif = 'durées illisibles' %}
+              {% elif minutes | min < 0 or minutes | max > 240 %}{% set motif = 'durée hors de 0 à 240 min' %}
+              {% elif is_state(e.interrupteur, 'off') %}{% set motif = 'programmateur inactif' %}
+              {% elif not is_state(e.interrupteur, 'on') %}{% set motif = 'programmateur indisponible' %}
+              {% else %}{% set motif = '' %}
+              {% endif %}
+              {% set nom = (e.interrupteur | string | replace('switch.', '') | replace('_arrosage_active', '')) ~ ' « ' ~ e.programme ~ ' »' %}
+              {% set ns.liste = ns.liste + [{'interrupteur': e.interrupteur, 'programme': e.programme, 'durations': e.durations, 'nom': nom, 'motif': motif}] %}
+            {% endfor %}
+            {{ ns.liste }}
+      - variables:
+          a_envoyer: "{{ programmes | selectattr('motif', 'eq', '') | list }}"
+          sautes: >-
+            {% set ns = namespace(l=[]) %}{% for p in programmes if p.motif != '' %}{% set ns.l = ns.l + [p.nom ~ ' (' ~ p.motif ~ ')'] %}{% endfor %}{{ ns.l }}
+          prevus: >-
+            {% set ns = namespace(l=[]) %}{% for p in programmes if p.motif == '' %}{% set d = namespace(l=[]) %}{% for s, m in p.durations.items() %}{% set d.l = d.l + ['st. ' ~ s ~ ' = ' ~ m ~ ' min'] %}{% endfor %}{% set ns.l = ns.l + [p.nom ~ ' : ' ~ d.l | join(', ')] %}{% endfor %}{{ ns.l }}
+          # Définies ici, au niveau du script : les blocs plus bas les modifient, la fin les lit.
+          titre_fin: "ERREUR : plan d'arrosage, envoi interrompu"
+          bilan: "Vérifier les durées dans l'appli Solem."
+          faits: []
+          echecs: []
+          # Bloque en réel, seulement signalé à blanc. Un plan de la semaine suivante validé trop tôt changerait l'arrosage en cours.
+          refus: >-
+            {% set aujourdhui = now().strftime('%Y-%m-%d') %}
+            {% if is_state('input_text.ferme_plan_dernier_envoi', cle) %}ce plan a déjà été envoyé
+            {% elif aujourdhui < (strptime(plan.debut, '%Y-%m-%d') - timedelta(days=1)).strftime('%Y-%m-%d') or aujourdhui > plan.fin %}hors de la période du plan ({{ plan.debut }} → {{ plan.fin }})
+            {% else %}ok
+            {% endif %}
+      - choose:
+          # ---------- À BLANC : aucun appel à Solem ----------
+          - conditions:
+              - condition: template
+                value_template: "{{ not reel }}"
+            sequence:
+              - variables:
+                  titre_fin: "Plan d'arrosage : essai à blanc"
+                  bilan: |-
+                    À blanc, rien n'a été envoyé à Solem.
+                    Aurait envoyé : {{ prevus | join(' ; ') if prevus else 'rien' }}.
+                    {% if sautes %}Sauté : {{ sautes | join(' ; ') }}.{% endif %}
+
+                    {% if refus != 'ok' %}En réel, cet envoi aurait été refusé : {{ refus }}.{% endif %}
+          - conditions:
+              - condition: template
+                value_template: "{{ refus != 'ok' }}"
+            sequence:
+              - variables:
+                  titre_fin: "Plan d'arrosage non envoyé"
+                  bilan: "Rien n'a été envoyé : {{ refus }}."
+          - conditions:
+              - condition: template
+                value_template: "{{ a_envoyer | length == 0 }}"
+            sequence:
+              - variables:
+                  titre_fin: "Plan d'arrosage non envoyé"
+                  bilan: "Rien n'a été envoyé. Sauté : {{ sautes | join(' ; ') }}."
+        # ---------- RÉEL ----------
+        default:
+          - action: persistent_notification.create
+            data:
+              notification_id: ferme_plan_envoi
+              title: "Plan d'arrosage : envoi en cours"
+              message: >-
+                {{ cle }}. Si ce message est encore là dans 15 minutes, l'envoi s'est arrêté en route :
+                vérifier les durées dans l'appli Solem et la trace du script « Ferme plan envoyer ».
+          # Une sauvegarde des programmateurs concernés, une fois, avant le premier envoi.
+          - action: script.turn_on
+            target:
+              entity_id: script.ferme_plan_appeler_solem
+            data:
+              variables:
+                operation: sauvegarde
+                cibles: "{{ a_envoyer | map(attribute='interrupteur') | unique | list }}"
+                jeton: "{{ course }}_sauvegarde"
+                nom_sauvegarde: "Plan {{ cle }}"
+          - wait_template: "{{ is_state('input_text.ferme_plan_accuse', course ~ '_sauvegarde') }}"
+            timeout: "00:03:00"
+            continue_on_timeout: true
+          - if:
+              - condition: template
+                value_template: "{{ not wait.completed }}"
+            then:
+              - variables:
+                  titre_fin: "ERREUR : plan d'arrosage non envoyé"
+                  bilan: "La sauvegarde Solem n'a pas abouti : rien n'a été envoyé. Solem garde ses durées."
+            else:
+              # Noté avant le premier envoi : même interrompu, ce plan ne repartira pas une seconde fois.
+              - action: input_text.set_value
+                target:
+                  entity_id: input_text.ferme_plan_dernier_envoi
+                data:
+                  value: "{{ cle }}"
+              - repeat:
+                  for_each: "{{ a_envoyer }}"
+                  sequence:
+                    - variables:
+                        jeton: "{{ course }}_{{ repeat.index }}"
+                        durees: >-
+                          {% set d = namespace(l=[]) %}{% for s, m in repeat.item.durations.items() %}{% set d.l = d.l + ['st. ' ~ s ~ ' = ' ~ m ~ ' min'] %}{% endfor %}{{ d.l | join(', ') }}
+                        # Relu juste avant l'envoi : le programmateur a pu être coupé entre-temps.
+                        actif: "{{ is_state(repeat.item.interrupteur, 'on') }}"
+                    - if:
+                        - condition: template
+                          value_template: "{{ actif }}"
+                      then:
+                        - action: script.turn_on
+                          target:
+                            entity_id: script.ferme_plan_appeler_solem
+                          data:
+                            variables:
+                              operation: programme
+                              cibles: "{{ [repeat.item.interrupteur] }}"
+                              jeton: "{{ jeton }}"
+                              programme: "{{ repeat.item.programme }}"
+                              durations: "{{ repeat.item.durations }}"
+                        - wait_template: "{{ is_state('input_text.ferme_plan_accuse', jeton) }}"
+                          timeout: "00:02:00"
+                          continue_on_timeout: true
+                        - variables:
+                            reussi: "{{ wait.completed }}"
+                        - variables:
+                            faits: "{{ faits + [repeat.item.nom ~ ' : ' ~ durees] if reussi else faits }}"
+                            echecs: "{{ echecs if reussi else echecs + [repeat.item.nom] }}"
+                        - action: logbook.log
+                          data:
+                            name: "Plan d'arrosage"
+                            message: "{{ 'envoyé' if reussi else 'ÉCHEC (pas de confirmation)' }} : {{ repeat.item.nom }} : {{ durees }}"
+                      else:
+                        - variables:
+                            sautes: "{{ sautes + [repeat.item.nom ~ ' (programmateur plus actif)'] }}"
+              - variables:
+                  titre_fin: "{{ \"ERREUR d'envoi du plan d'arrosage\" if echecs else \"Plan d'arrosage envoyé\" }}"
+                  bilan: |-
+                    {% if echecs %}ÉCHEC, à vérifier dans l'appli Solem : {{ echecs | join(' ; ') }}.{% endif %}
+
+                    Envoyé : {{ faits | join(' ; ') if faits else 'rien' }}.
+                    {% if sautes %}Sauté : {{ sautes | join(' ; ') }}.{% endif %}
+      - action: logbook.log
+        data:
+          name: "Plan d'arrosage"
+          message: "{{ cle }} : {{ bilan }}"
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: ferme_plan_propose
+      - action: persistent_notification.create
+        data:
+          notification_id: ferme_plan_envoi
+          title: "{{ titre_fin }}"
+          message: "{{ bilan }}"
+      - action: script.turn_on
+        target:
+          entity_id: script.ferme_plan_prevenir
+        data:
+          variables:
+            titre: "{{ titre_fin }}"
+            texte: "{{ bilan | truncate(1800, true, '… (suite dans Home Assistant)') }}"
+            etiquette: ferme_plan
+            boutons: []
+
+  # Les deux seuls appels à Solem de ce package. Lancé à part (script.turn_on) : une erreur l'arrête avant l'accusé,
+  # et « envoyer » le voit. Ne pas lancer à la main. Les heures de départ (start_times) ne sont jamais envoyées (GE).
+  ferme_plan_appeler_solem:
+    alias: "Ferme plan appeler Solem (ne pas lancer à la main)"
+    mode: parallel
+    max: 10
+    sequence:
+      # Dernier verrou : à blanc, ou lancé sans ses variables, ce script ne fait rien.
+      - condition: template
+        value_template: >-
+          {{ is_state('input_boolean.ferme_plan_a_blanc', 'off') and is_state('input_boolean.ferme_plan_initialise', 'on')
+             and jeton is defined and cibles is defined and cibles | length > 0
+             and cibles | select('match', '^switch[.]') | list | length == cibles | length
+             and operation in ['sauvegarde', 'programme'] }}
+      # Les durées, une seconde fois : des minutes entières de 0 à 240, et un nom de programme.
+      - condition: template
+        value_template: >-
+          {{ operation == 'sauvegarde' or (programme is defined and programme | string | trim | length > 0
+             and durations is defined and durations | length > 0
+             and durations.values() | select('integer') | list | length == durations | length
+             and durations.values() | min >= 0 and durations.values() | max <= 240) }}
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ operation == 'sauvegarde' }}"
+            sequence:
+              - action: solem_irrigation.create_backup
+                target:
+                  entity_id: "{{ cibles }}"
+                data:
+                  name: "{{ nom_sauvegarde }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ operation == 'programme' }}"
+            sequence:
+              - action: solem_irrigation.set_program_schedule
+                target:
+                  entity_id: "{{ cibles }}"
+                data:
+                  program: "{{ programme }}"
+                  durations: "{{ durations }}"
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.ferme_plan_accuse
+        data:
+          value: "{{ jeton }}"

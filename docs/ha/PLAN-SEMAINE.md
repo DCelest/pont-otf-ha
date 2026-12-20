@@ -1,0 +1,68 @@
+# Plan de la semaine dans Home Assistant : pose et essai à blanc
+
+Fichier à poser : `plan_semaine.exemple.yaml` (modèle), ou la version privée de la ferme.
+**À la pose, rien ne part vers Solem** : le mode « à blanc » est allumé, et il reste imposé tant que le package n'est pas initialisé.
+
+## Ce que fait le package
+| Quand | Quoi |
+| --- | --- |
+| Dimanche 20 h | Contrôle le plan du pont (calculé à 18 h), le propose sur le téléphone : **Valider** / **Refuser**. Attente jusqu'au lundi 8 h. |
+| Mercredi 7 h | Attend le recalcul du pont (50 min au plus). Écart au-delà des seuils : propose « plan corrigé (mercredi → dimanche) », attente jusqu'à 20 h. Sinon : une ligne « plan maintenu » dans le journal de bord. |
+| Après Valider | À blanc : « aurait envoyé : … ». En réel : une sauvegarde Solem des programmateurs concernés, puis un envoi par programme. |
+| Refuser ou sans réponse | Rien n'est envoyé. Solem garde ses durées. |
+| Lundi 9 h | Rappel si aucun « Valider » depuis plus de 2 semaines (un « Valider » à blanc compte). |
+
+Contrôles avant de proposer : `sensor.pont_otf_etat` = `ok` ; plan calculé depuis moins de 6 h, du bon type, sans erreur ; au moins un envoi. Sinon : une notification (téléphone et Home Assistant) dit pourquoi.
+Contrôles avant d'envoyer : programmateur inactif ou indisponible = sauté ; chaque durée entre 0 et 240 min ; jamais deux fois le même plan ; jamais hors de sa période.
+Seules les durées des stations citées changent : ni jours, ni heures de départ, ni activation.
+
+## Avant la pose
+- Home Assistant 2025.6 ou plus récent, fuseau horaire Europe/Paris.
+- Pont en 0.2.1 (`MISE-EN-SERVICE.md`, § M) : `sensor.pont_otf_plan_semaine` et `button.pont_otf_recalculer_plan` existent.
+- L'application Home Assistant du téléphone, et l'intégration Solem (`solem_irrigation`).
+- Ligne marquée « À ADAPTER » : le nom du service de notification du téléphone (une seule ligne).
+
+## Pose
+1. Dans `configuration.yaml`, si ce n'est pas déjà fait :
+   ```yaml
+   homeassistant:
+     packages: !include_dir_named packages
+   ```
+2. Copier le fichier dans `config/packages/` sous le nom `ferme_plan_semaine.yaml`.
+3. Outils de développement → YAML → **Vérifier la configuration**. Une erreur : retirer le fichier, ne pas redémarrer. Ce contrôle ne voit pas toutes les fautes (les formules entre accolades ne sont lues qu'à l'exécution) : c'est l'essai à blanc qui les montre.
+4. **Redémarrer Home Assistant.**
+5. Vérifier dans Outils de développement → États :
+   - `input_boolean.ferme_plan_a_blanc` = **`on`**. S'il est `off`, l'allumer à la main tout de suite. (Home Assistant crée cet interrupteur éteint ; l'automatisation « Ferme plan initialiser » l'allume au premier démarrage.)
+   - `input_boolean.ferme_plan_initialise` = `on`. Ne plus y toucher.
+
+## Essai à blanc, à la main (n'importe quel jour sauf le mercredi)
+1. Vérifier encore que `input_boolean.ferme_plan_a_blanc` est `on`.
+2. Appareil « Pont OTF » → bouton **Recalculer le plan**. Attendre 1 à 2 minutes : l'attribut `calcule_le` de `sensor.pont_otf_plan_semaine` change (heure universelle : une ou deux heures de moins qu'à Paris) et `type` vaut `dimanche`.
+3. Paramètres → Automatisations → **Ferme plan dimanche** → ⋮ → **Exécuter**.
+4. Le téléphone reçoit « À BLANC : plan d'arrosage de la semaine ». Lire le résumé. Le texte complet est dans les notifications de Home Assistant.
+5. Toucher **Valider**. Une notification dit « À blanc, rien n'a été envoyé à Solem. Aurait envoyé : … ».
+   Un message vide ou absent : Paramètres → Automatisations → Scripts → « Ferme plan proposer » puis « Ferme plan envoyer » → Traces, et transmettre l'erreur. Ne pas passer en réel.
+   « En réel, cet envoi aurait été refusé : hors de la période du plan » : normal si l'essai n'a pas lieu un dimanche.
+6. Vérifier dans l'appli Solem que rien n'a changé.
+7. Refaire avec **Refuser** : « Plan d'arrosage non envoyé ».
+
+Le mercredi, le bouton calcule les jours restants : lancer alors **Ferme plan mercredi** (il ne propose rien si l'écart est faible : c'est normal).
+« pas de proposition » s'affiche ? Le message dit pourquoi.
+Comparer le message « Aurait envoyé » aux noms des programmes et aux stations de l'appli Solem : c'est le but de l'essai.
+
+## Passer en réel (session 8b seulement)
+Ne pas éteindre `input_boolean.ferme_plan_a_blanc` avant la session 8b (premier envoi sur une seule station). Éteint, « Valider » envoie **tous** les programmes proposés dont le programmateur est actif.
+Un plan proposé à blanc reste à blanc, même si l'interrupteur est éteint avant « Valider ».
+
+## À savoir
+- **0 min reste dans Solem** jusqu'au prochain plan validé. Le plan cite en alerte les vannes cultivées mises à 0.
+- Le mercredi compare au plan du dimanche **calculé**, validé ou non. Plan du dimanche refusé ou sans réponse : « plan maintenu » ne veut pas dire que Solem a ces durées.
+- **Home Assistant redémarré pendant l'attente** : le plan n'attend plus ; « Valider » répond « réponse non prise en compte ». Sans message de confirmation après « Valider », rien n'est parti : relancer (calcul, puis Exécuter).
+- « envoyé » veut dire accepté par Solem. Les programmateurs le reçoivent 2 à 3 minutes plus tard : vérifier dans l'appli.
+- « ÉCHEC » : pas de confirmation en 2 minutes. Vérifier les durées dans l'appli, corriger à la main. Le même plan ne repart pas ; pour le permettre, vider `input_text.ferme_plan_dernier_envoi`.
+- Chaque envoi réel ajoute une sauvegarde « Plan … » par programmateur dans MySOLEM. L'intégration ne les efface pas : supprimer les vieilles de temps en temps.
+- Le mercredi, un recalcul par le bouton juste avant 7 h est pris tel quel, sans attendre celui de 7 h (même prévision, sans gravité).
+- Les heures de départ (`start_times`) ne sont pas envoyées (enchaînement des programmateurs, session à part).
+
+## Retirer
+Enlever `ferme_plan_semaine.yaml` de `config/packages/` et redémarrer. Solem garde les dernières durées.
