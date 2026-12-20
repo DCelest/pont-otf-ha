@@ -322,7 +322,8 @@ export async function tachePlan(appel: Appel, environnement: Environnement, regl
   }
   enregistrer(appel.racine, plan, appel.ecrire);
   retenirPlanPublie(appel.racine, environnement, plan, appel.ecrire);
-  if (bilan && !retenirBilanPublie(appel.racine, environnement, bilan)) appel.ecrire("donnees/ non modifiable : le dernier bilan publié n'est pas retenu.");
+  // Un bilan en erreur ne remplace pas le dernier bon bilan (republié après un redémarrage de HA).
+  if (bilan && bilan.erreur === null && !retenirBilanPublie(appel.racine, environnement, bilan)) appel.ecrire("donnees/ non modifiable : le dernier bilan publié n'est pas retenu.");
   const duPlan = messagesPlan(environnement, plan);
   const duBilan = bilan ? messagesBilan(environnement, bilan) : { discovery: [], etats: [] };
   // Le capteur commun du plan reste le dernier état envoyé.

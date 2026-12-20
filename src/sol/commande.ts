@@ -149,6 +149,7 @@ export async function preparerBilanSol(d: DemandeBilan): Promise<BilanSol> {
     const bilan = calculerBilanSol({
       date: d.date, calculeLe: d.maintenant, debutSuivi: debut, sol, vannes: vannesConnues,
       journal: (jour) => enMemoire.get(jour) ?? lireJour(d.racine, sources, jour),
+      // La part de pluie prévue ne sert qu'à la projection (session 7) ; sans solem.yaml, la valeur de son modèle (Q-C).
       jeu: jeuDuSol(d.entrees.solem?.reglages.part_pluie_prevue ?? 0.5),
       relus: { debut: relus[0]!, fin: relus.at(-1)! },
       historique: { source: historique.source, statut: historique.statut, message: historique.message },
@@ -234,7 +235,7 @@ export async function commandeBilan(appel: Appel, options: OptionsBilan = {}): P
     ecrire("À blanc : rien n'a été envoyé ni écrit dans donnees/.");
     return bilan.erreur ? 1 : 0;
   }
-  if (!retenirBilanPublie(appel.racine, environnement, bilan)) ecrire("donnees/ non modifiable : le dernier bilan publié n'est pas retenu.");
+  if (bilan.erreur === null && !retenirBilanPublie(appel.racine, environnement, bilan)) ecrire("donnees/ non modifiable : le dernier bilan publié n'est pas retenu.");
   const messages = messagesBilan(environnement, bilan);
   await publier(reglages, environnement, messages, options.delaiMs);
   ecrire(`Bilan envoyé : ${messages.discovery.length} messages de discovery, ${messages.etats.length} états.`);

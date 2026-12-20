@@ -196,6 +196,12 @@ describe('arrosages lus (mm = durée × intensité)', () => {
       { etat: 'closed', instant: t('2027-06-06', '00:00') }, { etat: 'unavailable', instant: t('2027-06-07', '09:00') }, { etat: 'closed', instant: t('2027-06-07', '10:00') },
     ] });
     expect(sansDepart['2027-06-07']!.connus).toBe(true);
+    // Vanne absente de solem.yaml (départs inconnus) : une indisponibilité rend le jour inconnu.
+    const sansSolem = arrosagesDesJours({ ...base, departs: null, etats: [
+      { etat: 'closed', instant: t('2027-06-06', '00:00') }, { etat: 'unavailable', instant: t('2027-06-07', '03:00') }, { etat: 'closed', instant: t('2027-06-07', '03:20') },
+    ] });
+    expect(SEMAINE.map((d) => sansSolem[d]!.connus)).toEqual([true, false, true]);
+    expect(sansSolem['2027-06-07']!.raison).toContain('départs inconnus');
   });
 
   it('intensité inconnue, historique non lu, vanne absente : inconnu, jamais 0', () => {

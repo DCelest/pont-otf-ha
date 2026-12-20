@@ -118,5 +118,14 @@ export function arrosagesDesJours(e: EntreeArrosages): Record<string, ArrosagesJ
       }
     }
   }
+  // Sans départs déclarés (vanne absente de solem.yaml), on ne peut pas dire si une indisponibilité a caché un
+  // arrosage : le jour est inconnu (relecture du lot 23).
+  if (!e.departs) {
+    for (const d of e.jours) {
+      const { debut, fin } = bornesDuJour(d);
+      const masque = etats.some((x, k) => ETATS_INCONNUS.has(x.etat) && x.t < fin && (etats[k + 1]?.t ?? finFenetre) > debut);
+      if (masque && sortie[d]!.connus) sortie[d] = { ...sortie[d]!, connus: false, raison: 'indisponible ce jour-là (départs inconnus : vanne absente de solem.yaml)' };
+    }
+  }
   return sortie;
 }
