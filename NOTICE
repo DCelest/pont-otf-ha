@@ -1,6 +1,7 @@
 Required Notice: Copyright 2026 DCelest (https://github.com/DCelest)
 Required Notice: Copyright 2026 François (lechampdelaurore-boop) (https://github.com/lechampdelaurore-boop)
+Required Notice: Copyright 2026 Nicolas Mieral, Jardins Pentus (https://jardinspentus.fr)
 
-La première ligne couvre le code écrit pour ce projet. La seconde couvre le code repris ou inspiré des dépôts de lechampdelaurore-boop (mention d'origine en tête de chaque fichier concerné). Ces deux dépôts publics sont :
+La première ligne couvre le code écrit pour ce projet. La deuxième couvre le code repris ou inspiré des dépôts de lechampdelaurore-boop (mention d'origine en tête de chaque fichier concerné). La troisième est recopiée mot pour mot du fichier NOTICE du moteur hydrique commun, repris dans src/repris/moteur/ depuis la version 0.3.0 du pont. Ces deux dépôts publics sont :
 - module d'irrigation pour Ouvre ta ferme : https://github.com/lechampdelaurore-boop/module-irrigation-otf-public
 - moteur hydrique commun : https://github.com/lechampdelaurore-boop/moteur-hydrique-commun-public

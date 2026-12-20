@@ -1,0 +1,56 @@
+{
+ "depot": "lechampdelaurore-boop/moteur-hydrique-commun-public",
+ "commit": "fd716e9f320aaf2e418706da4ac5ad00a025e0ff",
+ "version": "0.3.0",
+ "licence": "PolyForm Shield 1.0.0",
+ "fichiers": {
+  "moteur-hydrique.mjs": {
+   "sha256_origine": "4e71ddaf5a6d30a529edb7b7230ed390684a5128668b111313b8fb19b39e4e43",
+   "sha256_copie": "4e71ddaf5a6d30a529edb7b7230ed390684a5128668b111313b8fb19b39e4e43",
+   "adaptation": null,
+   "lignes_adaptees": 0
+  },
+  "moteur-hydrique.d.mts": {
+   "sha256_origine": "0f505711abea7f960f59cec6fa19603e8ea028f68a3a1171a8375e9a213f3ef5",
+   "sha256_copie": "0f505711abea7f960f59cec6fa19603e8ea028f68a3a1171a8375e9a213f3ef5",
+   "adaptation": null,
+   "lignes_adaptees": 0
+  },
+  "types/bilan.d.ts": {
+   "sha256_origine": "1a47ee905088ed31930ff535afb43344690a15bab38ea74f9c3fcdac0d10475e",
+   "sha256_copie": "1a47ee905088ed31930ff535afb43344690a15bab38ea74f9c3fcdac0d10475e",
+   "adaptation": null,
+   "lignes_adaptees": 0
+  },
+  "types/moteur.d.ts": {
+   "sha256_origine": "f44b896e9a7836e9349c1ad1e12c5a9a9ec59c230b87a01a899a8e846abbbd88",
+   "sha256_copie": "f44b896e9a7836e9349c1ad1e12c5a9a9ec59c230b87a01a899a8e846abbbd88",
+   "adaptation": null,
+   "lignes_adaptees": 0
+  },
+  "types/observations.d.ts": {
+   "sha256_origine": "fbe759cb1ea7fa6b7feea0ccbcf1f8e4c48f27a2afc11cac09976e808c718006",
+   "sha256_copie": "fbe759cb1ea7fa6b7feea0ccbcf1f8e4c48f27a2afc11cac09976e808c718006",
+   "adaptation": null,
+   "lignes_adaptees": 0
+  },
+  "types/pas-horaire.d.ts": {
+   "sha256_origine": "2da04b79ccab80b16f9f808c3bd9d31a0ea5b863eeca967d9850118b9edf7132",
+   "sha256_copie": "448870e066935d467c526760400775316991d2ca4f71d37fc72fcd0bb71feb2c",
+   "adaptation": "prénom d’auteur remplacé par son pseudo (règle 6 de CLAUDE.md) sur 1 ligne(s), rien d’autre",
+   "lignes_adaptees": 1
+  },
+  "types/pluie.d.ts": {
+   "sha256_origine": "ed7c6df77ffa8454aba4ef2f7da2bb14012024c3197367af5bfe7eb22ce271da",
+   "sha256_copie": "ed7c6df77ffa8454aba4ef2f7da2bb14012024c3197367af5bfe7eb22ce271da",
+   "adaptation": null,
+   "lignes_adaptees": 0
+  },
+  "types/reglages.d.ts": {
+   "sha256_origine": "699b489ccd54b41ec097210b7c3ac4a74a4328a49231adb4e3686d66df9ba57c",
+   "sha256_copie": "9af7ece513fc985964e7c8a2587696cb16d26c284ae772e13c9c103a6f052461",
+   "adaptation": "prénom d’auteur remplacé par son pseudo (règle 6 de CLAUDE.md) sur 1 ligne(s), rien d’autre",
+   "lignes_adaptees": 1
+  }
+ }
+}

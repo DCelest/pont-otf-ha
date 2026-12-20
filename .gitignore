@@ -6,6 +6,7 @@ config/zones.brouillon*.yaml
 config/especes.yaml
 config/methodes.yaml
 config/solem.yaml
+config/sol.yaml
 vendor/
 journaux/
 *.log

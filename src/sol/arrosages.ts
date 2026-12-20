@@ -1,0 +1,122 @@
+// Arrosages lus dans l'historique de HA, jour par jour (lot 23 ; docs/PROPOSITION-6.md § 2.5).
+// Un intervalle « ouverte » de la vanne → un arrosage { début, fin, mm }, mm = durée (h) × intensité (mm/h) du système
+// de la vanne ce jour-là. Fonctions pures. L'eau reste INCONNUE (jamais 0) si :
+// - la vanne reste ouverte plus de `ouverture_max_min` (état figé probable : liaison perdue) ;
+// - elle devient indisponible (ou inconnue) pendant l'arrosage ;
+// - elle est indisponible à l'heure d'un départ déclaré dans config/solem.yaml (le jour entier est alors inconnu) ;
+// - l'intensité du système est inconnue (`null`) ;
+// - l'historique n'a pas été lu (jeton absent ou refusé, HA éteint) ou ne contient pas la vanne.
+import { bornesDuJour } from '../repris/moteur/moteur-hydrique.mjs';
+import { arroseLe, type Departs } from '../plan/departs.ts';
+import type { EtatHa } from './historique-ha.ts';
+
+/** États où l'eau coule (une vanne qui s'ouvre ou se ferme coule encore). */
+export const ETATS_OUVERTS = new Set(['open', 'opening', 'closing']);
+/** États qui ne disent rien de la vanne. */
+export const ETATS_INCONNUS = new Set(['unavailable', 'unknown']);
+
+/** Une part d'arrosage dans un jour (coupée à minuit, heure de Paris). `mm` `null` : eau inconnue, avec la raison. */
+export type Ouverture = { debut: string; fin: string; mm: number | null; raison: string | null };
+/** Les arrosages d'un jour : `connus` faux si on ne sait pas tout ce qui a coulé ce jour-là. */
+export type ArrosagesJour = { connus: boolean; raison: string | null; ouvertures: Ouverture[] };
+
+/** L'instant d'une heure locale de Paris (`HH:MM`) un jour donné ; une heure qui n'existe pas (changement d'heure) : une heure plus tard. */
+export function instantParis(date: string, heure: string): number {
+  const [h, m] = heure.split(':').map(Number) as [number, number];
+  const [a, mo, j] = date.split('-').map(Number) as [number, number, number];
+  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  for (const decalage of [2, 1]) {
+    const t = Date.UTC(a, mo - 1, j, h - decalage, m);
+    const p = Object.fromEntries(fmt.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+    if (`${p.year}-${p.month}-${p.day}` === date && Number(p.hour) === h && Number(p.minute) === m) return t;
+  }
+  return Date.UTC(a, mo - 1, j, h - 1, m);
+}
+
+const iso = (t: number) => new Date(t).toISOString();
+const minutes = (ms: number) => Math.round(ms / 60_000);
+
+export type EntreeArrosages = {
+  /** États de la vanne dans la fenêtre, triés ; `undefined` : la vanne n'est pas dans l'historique lu. */
+  etats: EtatHa[] | undefined;
+  /** Pourquoi l'historique n'est pas lu (`null` : il est lu). */
+  nonLu: string | null;
+  /** Jours de la fenêtre, consécutifs (`AAAA-MM-JJ`, heure de Paris). */
+  jours: string[];
+  ouvertureMaxMin: number;
+  /** Intensité du système de la vanne ce jour-là (mm/h) ; `null` : inconnue. */
+  intensite: (date: string) => number | null;
+  /** Départs déclarés du programme de la vanne ; `null` : vanne absente de solem.yaml. */
+  departs: Departs | null;
+};
+
+/** Les arrosages de chaque jour de la fenêtre. */
+export function arrosagesDesJours(e: EntreeArrosages): Record<string, ArrosagesJour> {
+  const sortie: Record<string, ArrosagesJour> = {};
+  const inconnu = (raison: string) => {
+    for (const d of e.jours) sortie[d] = { connus: false, raison, ouvertures: [] };
+    return sortie;
+  };
+  if (!e.jours.length) return sortie;
+  if (e.nonLu !== null) return inconnu(e.nonLu);
+  if (!e.etats || e.etats.length === 0) return inconnu("vanne absente de l'historique de Home Assistant");
+  const debutFenetre = bornesDuJour(e.jours[0]!).debut;
+  const finFenetre = bornesDuJour(e.jours.at(-1)!).fin;
+  const etats = e.etats.map((x) => ({ etat: x.etat, t: Math.max(debutFenetre, Date.parse(x.instant)) })).filter((x) => x.t < finFenetre);
+  if (!etats.length) return inconnu("vanne absente de l'historique de Home Assistant");
+  for (const d of e.jours) sortie[d] = { connus: true, raison: null, ouvertures: [] };
+
+  // Avant le premier état connu, on ne sait rien.
+  const premier = etats[0]!.t;
+  for (const d of e.jours) if (bornesDuJour(d).debut < premier) sortie[d] = { connus: false, raison: "historique de Home Assistant incomplet (début de période)", ouvertures: [] };
+
+  // Intervalles « ouverte » : états ouverts consécutifs ; la fin est l'état suivant (ou la fin de la fenêtre).
+  type Intervalle = { a: number; b: number; raison: string | null };
+  const intervalles: Intervalle[] = [];
+  for (let i = 0; i < etats.length; i += 1) {
+    if (!ETATS_OUVERTS.has(etats[i]!.etat)) continue;
+    const a = etats[i]!.t;
+    let j = i + 1;
+    while (j < etats.length && ETATS_OUVERTS.has(etats[j]!.etat)) j += 1;
+    const b = j < etats.length ? etats[j]!.t : finFenetre;
+    let raison: string | null = null;
+    if (b - a > e.ouvertureMaxMin * 60_000) raison = `ouverte ${minutes(b - a)} min (plus de ${e.ouvertureMaxMin} min : état figé probable)`;
+    else if (j < etats.length && ETATS_INCONNUS.has(etats[j]!.etat)) raison = "indisponible pendant l'arrosage";
+    intervalles.push({ a, b, raison });
+    i = j - 1;
+  }
+
+  // Coupe à minuit ; mm au prorata, avec l'intensité de chaque jour.
+  for (const d of e.jours) {
+    const { debut, fin } = bornesDuJour(d);
+    const jour = sortie[d]!;
+    for (const x of intervalles) {
+      const a = Math.max(x.a, debut);
+      const b = Math.min(x.b, fin);
+      if (b <= a) continue;
+      const intensite = e.intensite(d);
+      const raison = x.raison ?? (intensite === null ? 'intensité du système inconnue' : null);
+      const mm = raison === null && intensite !== null ? ((b - a) / 3_600_000) * intensite : null;
+      jour.ouvertures.push({ debut: iso(a), fin: iso(b), mm, raison });
+      if (mm === null && jour.connus) {
+        jour.connus = false;
+        jour.raison = raison;
+      }
+    }
+  }
+
+  // Vanne indisponible à l'heure d'un départ déclaré : ce jour-là, on ne sait pas si elle a arrosé.
+  if (e.departs) {
+    for (const d of e.jours) {
+      if (arroseLe(e.departs.jours, d) === false) continue;
+      for (const h of e.departs.heures) {
+        const t = instantParis(d, h);
+        const avant = etats.filter((x) => x.t <= t).at(-1);
+        if (avant && ETATS_INCONNUS.has(avant.etat) && sortie[d]!.connus) {
+          sortie[d] = { ...sortie[d]!, connus: false, raison: `indisponible au départ de ${h}` };
+        }
+      }
+    }
+  }
+  return sortie;
+}

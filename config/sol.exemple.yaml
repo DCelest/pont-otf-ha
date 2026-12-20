@@ -1,0 +1,22 @@
+# Modèle de config/sol.yaml (le vrai fichier n'est pas commité). Valeurs génériques, à confirmer par le maraîcher.
+# Sert au bilan du sol (docs/PROPOSITION-6.md § 2.6 et § 2.7, lot 23) : le pont suit, pour chaque vanne, le « manque »
+# d'eau du sol (mm, 0 = sol plein) avec le moteur hydrique commun. Il publie des capteurs ; il ne commande rien.
+#
+# Première version : une réserve utile (RU) fixe par type de vanne, sans profondeur de racines par culture.
+# - reserve_utile_mm : RU en mm. « jardin » pour les serres et le plein champ, « verger » pour les vergers.
+#   Défaut FAO-56 (QUESTIONS Q9) : 80 mm jardins, 160 mm vergers (RFU = 50 %), à confirmer.
+# - part_facile : p de FAO-56 ; RAW (eau facile) = p × RU. Au-delà de la RAW, la culture peut souffrir.
+# - cible_part_raw : manque visé par le plan (session 7) = cible_part_raw × RAW (0,5 : milieu de la zone facile).
+# - ouverture_max_min : une vanne ouverte plus longtemps a sans doute un état figé (liaison perdue) : l'eau de cet
+#   arrosage est inconnue. Sert aux vannes absentes de solem.yaml (les autres prennent celui de leur programme).
+# - debut_suivi : jour où le suivi commence, avec l'hypothèse « sol plein » ce jour-là (vrai en hiver).
+#   Vide : la date du premier calcul, retenue par le pont dans donnees/bilan/debut-suivi.json.
+#   Ici, une date inventée pour le faux plan de dev (semaine du 2027-06-06).
+
+reserve_utile_mm:
+  jardin: 80
+  verger: 160
+part_facile: 0.5
+cible_part_raw: 0.5
+ouverture_max_min: 240
+debut_suivi: 2027-06-06
