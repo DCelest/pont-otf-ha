@@ -160,10 +160,10 @@ describe('cas pièges : pas de proposition, jamais un 0 deviné', () => {
     expect(vanne(plan({ meteo: meteo((d) => (d === '2027-06-19' ? { et0_mm: 15.1 } : {})) }), 'valve.t_serre').raison).toBe('et0_hors_bornes');
   });
 
-  it('pluie prévue inconnue : plein champ sans proposition, serre inchangée', () => {
+  it('pluie prévue inconnue : plein champ sans proposition, serre inchangée, vanne sans culture toujours 0 min', () => {
     const p = plan({ meteo: meteo((d) => (d === '2027-06-15' ? { pluie_mm: null } : {})) });
     expect(vanne(p, 'valve.t_champ').raison).toBe('pluie_inconnue');
-    expect(vanne(p, 'valve.t_vide').raison).toBe('pluie_inconnue');
+    expect(vanne(p, 'valve.t_vide')).toMatchObject({ situation: 'proposee', besoin_mm: 0, duree_min: 0 });
     expect(vanne(p, 'valve.t_serre').duree_min).toBe(10);
   });
 
@@ -361,6 +361,21 @@ describe('boucle : calcul du plan le dimanche à 18 h et le mercredi à 7 h (heu
     expect(suivant('2027-06-20T16:00:00Z')).toBe('2027-06-23T05:00:00.000Z');
     expect(suivant('2027-01-10T12:00:00Z')).toBe('2027-01-10T17:00:00.000Z');
     expect(suivant('2027-01-12T12:00:00Z')).toBe('2027-01-13T06:00:00.000Z');
+  });
+
+  it('tâche « dimanche » partie en retard le lundi (PC en veille) : vise quand même la semaine du rendez-vous', async () => {
+    const d = racine();
+    const broker = await demarrerFauxBroker();
+    let t = Date.parse('2027-06-13T15:00:00Z');
+    let n = 0;
+    // Le passage de démarrage garde le plan OTF ; le rendez-vous de 18 h « s'exécute » le lundi 9 h.
+    await commandePont(
+      { racine: d, args: ['--surveiller'], ecrire: () => {}, env: { ...ENV_DEV, MQTT_URL: broker.url } },
+      { delaiMs: 0, horloge: { maintenant: () => t, dormir: async (ms) => { t += ms; if (t === DIMANCHE_18H.getTime()) t = Date.parse('2027-06-14T07:00:00Z'); } }, continuer: () => n++ < 2 },
+    );
+    const p = JSON.parse(readFileSync(fichierPlan(d, 'dimanche'), 'utf8')) as PlanSemaine;
+    expect([p.type, p.semaine, p.date_du_calcul]).toEqual(['dimanche', '2027-06-14', '2027-06-13']);
+    await broker.fermer();
   });
 
   it('le type suit le jour à Paris', () => {

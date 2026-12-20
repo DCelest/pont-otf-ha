@@ -10,7 +10,8 @@
 #     jours: { tous_les: 3, depuis: 2027-06-15 }   → un jour sur 3, à compter d'un jour où il arrose
 #     jours: [lundi, jeudi]                        → ces jours-là
 #   heures: [] (aucune) → pas de proposition (« programme sans départ »).
-# - minutes_min / minutes_max : plancher et plafond de la durée par départ (0 à 240) ;
+# - minutes_min / minutes_max : plancher et plafond de la durée par départ (1 à 240 ; 0 min n'est proposé
+#   que pour une vanne sans aucune culture) ;
 # - observation_seulement: true → besoin publié, aucune durée proposée (vergers au départ, Q-E) ;
 # - stations : une ligne par vanne, avec le numéro de station du programmateur.
 

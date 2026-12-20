@@ -130,17 +130,21 @@ export async function lireMeteo(d: DemandeMeteo): Promise<Meteo> {
   try {
     reponse = await requete(url, { method: 'GET', headers: { Accept: 'application/json' }, signal: controleur.signal, redirect: 'error' });
   } catch {
+    clearTimeout(minuteur);
     // Message sans l'adresse (elle contient les coordonnées).
     throw new ErreurMeteo(controleur.signal.aborted ? 'delai' : 'reseau', controleur.signal.aborted ? 'Open-Meteo : délai dépassé.' : 'Open-Meteo injoignable.');
-  } finally {
-    clearTimeout(minuteur);
   }
-  if (!reponse.ok) throw new ErreurMeteo('statut', `Open-Meteo a répondu ${reponse.status}.`);
   let json: unknown;
   try {
-    json = await reponse.json();
-  } catch {
-    throw new ErreurMeteo('forme', 'Réponse météo illisible (pas du JSON).');
+    if (!reponse.ok) throw new ErreurMeteo('statut', `Open-Meteo a répondu ${reponse.status}.`);
+    try {
+      json = await reponse.json();
+    } catch {
+      throw new ErreurMeteo(controleur.signal.aborted ? 'delai' : 'forme', controleur.signal.aborted ? 'Open-Meteo : délai dépassé.' : 'Réponse météo illisible (pas du JSON).');
+    }
+  } finally {
+    // Le délai couvre aussi la lecture de la réponse.
+    clearTimeout(minuteur);
   }
   return { source: d.source, lue_le, jours: lireReponseMeteo(json) };
 }

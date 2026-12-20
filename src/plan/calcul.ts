@@ -146,7 +146,8 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
       const kAbri = vj?.kAbri ?? 1;
       const { etm_mm, raison } = etmDuJour({ et0_mm: m?.et0_mm ?? null, k_abri: kAbri, kc, aucune_culture: aucune });
       const pluie = sousAbri ? null : (m?.pluie_mm ?? null);
-      const pluieUtile = pluieUtilePrevue(pluie, part, sousAbri);
+      // Sans culture certaine ce jour (ETM 0), la pluie ne change rien : une pluie inconnue ne bloque pas le 0.
+      const pluieUtile = aucune ? 0 : pluieUtilePrevue(pluie, part, sousAbri);
       raisonJour ??= raison ?? (pluieUtile === null ? 'pluie_inconnue' : null);
       if (etm_mm !== null && etm_mm > ETM_ALERTE_MM) alertes.push(`${v.entite} : ETM de ${etm_mm.toFixed(1)} mm le ${d} (au-delà de ${ETM_ALERTE_MM} mm/j).`);
       return { date: d, et0_mm: m?.et0_mm ?? null, kc, k_abri: kAbri, aucune_culture: aucune, etm_mm, pluie_mm: pluie, pluie_utile_mm: pluieUtile, systeme: vj?.systeme ?? v.systeme };

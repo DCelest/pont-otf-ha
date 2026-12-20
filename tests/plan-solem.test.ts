@@ -49,6 +49,8 @@ describe('erreurs de solem.yaml : pas de plan', () => {
   it('plancher plus haut que le plafond ; plafond au-delà de 240', () => {
     expect(erreursDe((m) => (m.programmes[0]!.minutes_min = 50))).toContain('plus grand que');
     expect(erreursDe((m) => (m.programmes[0]!.minutes_max = 300))).toContain('de 1 à 240');
+    // 0 min est réservé aux vannes sans culture : jamais un plancher.
+    expect(erreursDe((m) => (m.programmes[0]!.minutes_min = 0))).toContain('réservé aux vannes sans culture');
   });
   it('plancher ou plafond manquant hors observation', () => {
     expect(erreursDe((m) => delete m.programmes[0]!.minutes_min)).toContain('obligatoires');

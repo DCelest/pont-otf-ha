@@ -11,7 +11,7 @@ import type { Appel } from '../zones/commandes.ts';
 import { estObjet, lireYaml } from '../zones/commun.ts';
 import type { RequeteMeteo } from '../meteo/client.ts';
 import { discoveryPlanCommune, discoveryPlanVanne } from '../plan/messages.ts';
-import { tachePlan, typeDuCalcul } from '../plan/commande.ts';
+import { tachePlan } from '../plan/commande.ts';
 import { ECART_MIN_MS, finDeNuit, prochainCalculPlan, prochainPassage, surveiller, type HorlogeBoucle } from './boucle.ts';
 import { discoveryCommune, discoveryVanne, nomVanne } from './messages.ts';
 import { lireReglagesMqtt, publier, retirer } from './mqtt.ts';
@@ -271,7 +271,7 @@ async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
     [{
       nom: 'Calcul du plan',
       prochain: prochainCalculPlan,
-      lancer: (instant) => tachePlan(appel, environnement, reglages, typeDuCalcul(instant), {
+      lancer: (instant) => tachePlan(appel, environnement, reglages, instant, {
         ...(options.delaiMs === undefined ? {} : { delaiMs: options.delaiMs }),
         ...(options.horloge ? { horloge: options.horloge } : {}),
         ...(options.fetchMeteo ? { fetchMeteo: options.fetchMeteo } : {}),

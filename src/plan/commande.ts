@@ -36,6 +36,8 @@ export type DemandePlan = {
   maintenant?: Date;
   /** Dev seulement : jour du calcul (avec le faux fichier météo). */
   date?: string;
+  /** Boucle : jour (heure de Paris) du rendez-vous, même si la tâche part en retard (PC sorti de veille). */
+  jourDuRendezVous?: string;
   /** `cache` (boucle) : le plan OTF gardé par le passage de 02 h 30, aucun appel à OTF. `charger` (à la main) : comme `npm run kc`. */
   lecture: 'cache' | 'charger';
   /** Tests seulement. */
@@ -70,7 +72,7 @@ export function ecrirePlan(racine: string, plan: PlanSemaine): boolean {
 /** Calcule le plan ; toute erreur donne un plan « en erreur » (aucun envoi, l'erreur dite), jamais une exception. */
 export async function preparerPlan(d: DemandePlan): Promise<PlanSemaine> {
   const maintenant = d.maintenant ?? new Date();
-  const date = d.date ?? aujourdhui(maintenant);
+  const date = d.date ?? d.jourDuRendezVous ?? aujourdhui(maintenant);
   const contexte: Parameters<typeof planEnErreur>[4] = { environnement: (d.env.PONT_ENV ?? '').trim() || 'dev' };
   try {
     const environnement = lireEnvironnement(d.env.PONT_ENV);
@@ -157,9 +159,11 @@ export function typeDuCalcul(instant: Date): TypePlan {
 }
 
 /** La tâche de la boucle : plan OTF gardé (aucun appel à OTF), météo, calcul, donnees/, envoi. */
-export async function tachePlan(appel: Appel, environnement: Environnement, reglages: ReglagesMqtt | null, type: TypePlan, options: OptionsPlan = {}): Promise<void> {
+export async function tachePlan(appel: Appel, environnement: Environnement, reglages: ReglagesMqtt | null, rendezVous: Date, options: OptionsPlan = {}): Promise<void> {
+  // Le type et les jours visés suivent le rendez-vous, pas l'heure où la tâche part vraiment.
+  const type = typeDuCalcul(rendezVous);
   const horloge = options.horloge ?? { maintenant: () => Date.now(), dormir: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
-  const plan = await preparerPlan({ racine: appel.racine, env: appel.env, type, maintenant: new Date(horloge.maintenant()), lecture: 'cache', ...(options.fetchMeteo ? { fetchMeteo: options.fetchMeteo } : {}) });
+  const plan = await preparerPlan({ racine: appel.racine, env: appel.env, type, maintenant: new Date(horloge.maintenant()), jourDuRendezVous: aujourdhui(rendezVous), lecture: 'cache', ...(options.fetchMeteo ? { fetchMeteo: options.fetchMeteo } : {}) });
   for (const l of lignesPlan(plan, false)) appel.ecrire(l);
   if (!reglages) {
     appel.ecrire("À blanc : le plan n'a pas été envoyé.");
