@@ -260,7 +260,7 @@ describe('lecture du faux plan', () => {
 
   it('série d\'une autre saison : traitée comme inconnue (filtre season)', async () => {
     const plan = await lire();
-    plan.series[0]! = { ...plan.series[0]!, season: 2026 };
+    plan.series[0]! = { ...plan.series[0]!, season: 2024 }; // saison non lue (lues : 2026 et 2027)
     const idSerie = plan.series[0]!.id;
     const attendu = plan.emplacements.filter((e) => e.series === idSerie).length;
     expect(attendu).toBeGreaterThan(0);

@@ -13,7 +13,12 @@ type Liste = Record<string, unknown>[];
 
 export type PlanOtf = {
   lueLe: string;
+  /** La saison demandée (OTF_SAISON). */
   saison: number;
+  /** Saisons lues dans OTF : la demandée et ses voisines (S−1, S+1) quand OTF les connaît (E1, lot 17). */
+  saisons: number[];
+  /** Saisons voisines que /configuration ne connaît pas : non lues, signalées. */
+  saisonsAbsentes: number[];
   ferme: unknown;
   configuration: { seasonFirst: number; seasonLast: number };
   zones: Liste;
@@ -28,6 +33,21 @@ export type PlanOtf = {
   taches: Liste;
 };
 
+/** Les saisons lues d'un plan (la demandée seule pour un plan construit à la main, sans liste). */
+export function saisonsLues(plan: Pick<PlanOtf, 'saison' | 'saisons'>): number[] {
+  return Array.isArray(plan.saisons) && plan.saisons.length > 0 ? plan.saisons : [plan.saison];
+}
+
+/** Ajoute les éléments d'une lecture à la liste, sans doubler un identifiant déjà vu. */
+function fusionner(tout: Liste, vus: Set<string | null>, ajout: Liste): void {
+  for (const e of ajout) {
+    const id = idRelation(e.id);
+    if (vus.has(id)) continue;
+    vus.add(id);
+    tout.push(e);
+  }
+}
+
 export async function lirePlan(client: ClientOtf, saison: number, maintenant: () => Date = () => new Date()): Promise<PlanOtf> {
   const ferme = verifierUneSeuleFerme(await client.me());
   const configuration = lireConfiguration(await client.configuration());
@@ -40,13 +60,26 @@ export async function lirePlan(client: ClientOtf, saison: number, maintenant: ()
   const actions = await client.liste('/actionList');
   const methodes = await client.liste('/actionMethodList');
   const plantes = await client.liste('/plantList');
-  const series = await client.liste('/seriesList', { saison, avecCultures: true });
-  const emplacements = await client.liste('/placeList', { saison });
-  const taches = await client.liste('/taskList');
+  // Une série appartient à une saison mais peut commencer l'année d'avant et finir l'année d'après : on lit
+  // aussi les saisons voisines que OTF connaît (E1). Une saison voisine inconnue d'OTF n'est pas une erreur.
+  const saisons = [saison - 1, saison, saison + 1].filter((s) => s >= configuration.seasonFirst && s <= configuration.seasonLast);
+  const saisonsAbsentes = [saison - 1, saison + 1].filter((s) => !saisons.includes(s));
+  const series: Liste = [];
+  const emplacements: Liste = [];
+  const taches: Liste = [];
+  const vus = { series: new Set<string | null>(), emplacements: new Set<string | null>(), taches: new Set<string | null>() };
+  for (const s of saisons) {
+    fusionner(series, vus.series, await client.liste('/seriesList', { saison: s, avecCultures: true }));
+    fusionner(emplacements, vus.emplacements, await client.liste('/placeList', { saison: s }));
+    // Filtré par saison (E4) : une intervention hors série n'a pas de saison et n'est pas lue (SPEC § 3).
+    fusionner(taches, vus.taches, await client.liste('/taskList', { saison: s }));
+  }
 
   const plan: PlanOtf = {
     lueLe: maintenant().toISOString(),
     saison,
+    saisons,
+    saisonsAbsentes,
     ferme,
     configuration,
     zones,
@@ -153,7 +186,8 @@ export function surfaceEmplacement(p: Record<string, unknown>): number | null {
  * culture sur jardin entier rattachée à son jardin (`plot`), ou jardin inconnu. Rien n'est ignoré en silence.
  */
 export function diagnostiquerEmplacements(plan: PlanOtf): DiagnosticEmplacements {
-  const series = new Map(plan.series.filter((s) => s.season === plan.saison).map((s) => [idRelation(s.id), s]));
+  const lues = saisonsLues(plan);
+  const series = new Map(plan.series.filter((s) => lues.includes(s.season as number)).map((s) => [idRelation(s.id), s]));
   const planches = new Set(plan.planches.map((b) => idRelation(b.id)));
   const jardins = new Map(plan.jardins.map((j) => [idRelation(j.id), j]));
   const plantes = new Map(plan.plantes.map((p) => [idRelation(p.id), typeof p.name === 'string' ? p.name : `Espèce ${String(p.id)}`]));
@@ -222,7 +256,8 @@ export function lireCache(fichier: string): PlanOtf | null {
     const p = JSON.parse(readFileSync(fichier, 'utf8')) as Record<string, unknown>;
     // Un cache d'avant l'étape 4 (sans « methodes ») est refusé : le plan est relu.
     const listes = ['zones', 'jardins', 'planches', 'plantes', 'actions', 'methodes', 'series', 'emplacements', 'taches'];
-    if (typeof p.lueLe !== 'string' || !Number.isInteger(p.saison) || !listes.every((l) => Array.isArray(p[l]))) return null;
+    // Un cache de la 0.1.1 (sans « saisons », une seule saison lue) est refusé aussi : le plan est relu.
+    if (typeof p.lueLe !== 'string' || !Number.isInteger(p.saison) || !Array.isArray(p.saisons) || !Array.isArray(p.saisonsAbsentes) || !listes.every((l) => Array.isArray(p[l]))) return null;
     return p as unknown as PlanOtf;
   } catch {
     return null;
