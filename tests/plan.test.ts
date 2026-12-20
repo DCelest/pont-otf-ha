@@ -396,6 +396,15 @@ describe('besoin version 2 (lot 24, session 7 : avec le bilan du sol)', () => {
     expect([vanne(loin, 'valve.t_champ').depasse, loin.a_proposer]).toEqual([true, true]);
   });
 
+  it('relecture : jour projeté inconnu (ET0 du dimanche manquante) ou plus d\'un jour sans arrosage connu → manque inconnu', () => {
+    const inconnu = plan({ meteo: meteo((d) => (d === '2027-06-13' ? { et0_mm: null } : {})), bilan: bilanFaux('2027-06-13', {}) });
+    expect(vanne(inconnu, 'valve.t_champ')).toMatchObject({ situation: 'sans_proposition', raison: 'manque_inconnu', manque_depart_mm: null });
+    expect(vanne(inconnu, 'valve.t_champ').raison_manque).toMatch(/^manque inconnu le 2027-06-13/);
+    // Bouton un jeudi pour la semaine suivante : bilan de mercredi soir, 4 jours (jeudi → dimanche) sans arrosage.
+    const jeudi = plan({ date: '2027-06-10', calculeLe: new Date('2027-06-10T10:00:00Z'), bilan: bilanFaux('2027-06-10', {}) });
+    expect(vanne(jeudi, 'valve.t_champ')).toMatchObject({ situation: 'sans_proposition', raison: 'manque_inconnu', raison_manque: '4 jours sans arrosage connu avant la période (plan à calculer le dimanche ou le mercredi)' });
+  });
+
   it('messages : méthode, manque de départ, vérification dans les attributs de la vanne', () => {
     const p = plan({ bilan: bilanFaux('2027-06-13', { 'valve.t_champ': 15.5 }) });
     const m = messagesPlan(lireEnvironnement('dev'), p).etats.find((x) => x.sujet.includes('t_champ'))!;

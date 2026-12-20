@@ -13,6 +13,9 @@ import type { ProgrammeSolem, Solem } from './solem.ts';
 
 export type TypePlan = 'dimanche' | 'mercredi';
 
+/** Version 2 : jours projetés sans arrosage au plus entre le bilan et la période (le dimanche du calcul de 18 h). */
+export const ECART_MAX_JOURS = 1;
+
 export type RaisonSansProposition =
   | RaisonJour
   | 'absente_de_solem'
@@ -272,6 +275,9 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
     let depart: Depart | null = null;
     if (v2) {
       if (!bv || bv.manque_mm === null || !sol || !ecart) depart = { dr_mm: null, remplissage_pct: null, raison: raisonBilan(v.entite) };
+      // Relecture du lot 24 : plus d'un jour projeté sans arrosage (bouton « Recalculer » du lundi au samedi pour la
+      // semaine suivante) surestimerait beaucoup le manque : pas de proposition, plutôt qu'un besoin deviné.
+      else if (ecart.length > ECART_MAX_JOURS) depart = { dr_mm: null, remplissage_pct: null, raison: `${ecart.length} jours sans arrosage connu avant la période (plan à calculer le dimanche ou le mercredi)` };
       else {
         try {
           depart = manqueDeDepart(bv.manque_mm, sol, ecart, jeu!);

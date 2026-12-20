@@ -232,7 +232,7 @@ export function lignesPlan(plan: PlanSemaine, detail: boolean): string[] {
     for (const v of plan.vannes) {
       const ou = v.programme ? ` (« ${v.programme} », station ${v.station}, ${v.departs ?? '?'} départ(s), ${v.systeme} ${v.intensite_mm_h ?? '?'} mm/h)` : '';
       // Lot 24 : en version 2, le manque de départ, la cible et la version 1 (pour comparer), puis la vérification.
-      const sol = v.methode === 'bilan' && v.manque_depart_mm !== null ? ` [bilan : manque de départ ${mm(v.manque_depart_mm)}, sol ${Math.round(v.remplissage_depart_pct ?? 0)} %, cible ${mm(v.cible_mm)} ; version 1 : ${mm(v.besoin_brut_mm)}]` : '';
+      const sol = v.methode === 'bilan' && v.manque_depart_mm !== null ? ` [bilan : manque de départ ${mm(v.manque_depart_mm)}, sol ${v.remplissage_depart_pct === null ? '?' : Math.round(v.remplissage_depart_pct)} %, cible ${mm(v.cible_mm)} ; version 1 : ${mm(v.besoin_brut_mm)}]` : '';
       const ver = v.manque_max_prevu_mm !== null ? ` ; manque prévu au plus ${mm(v.manque_max_prevu_mm)} (RAW ${mm(v.raw_mm)})${v.plan_juste ? ', plan juste' : ''}` : '';
       if (v.situation === 'proposee') lignes.push(`  ${v.vanne} : besoin ${mm(v.besoin_mm)}${sol} → ${v.duree_min} min par départ${ou}${ver}${v.besoin_dimanche_mm !== null ? ` ; dimanche ${mm(v.besoin_dimanche_mm)}${v.depasse ? ', écart au-delà des seuils' : ''}` : ''}`);
       else if (v.situation === 'observation') lignes.push(`  ${v.vanne} : observation, besoin ${mm(v.besoin_mm)}${v.raison ? ` (${v.raison})` : ''}${ou}`);
