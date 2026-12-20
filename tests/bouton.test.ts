@@ -95,6 +95,9 @@ describe('appui dans HA → nouveau plan publié', () => {
     expect(lignes.filter((l) => l.startsWith('Bouton « Recalculer le plan » : calcul demandé'))).toHaveLength(1);
     const p = JSON.parse(broker.retenus.get('pont-otf-dev/plan_semaine')!) as PlanSemaine;
     expect([p.type, p.semaine, p.calcule_le]).toEqual(['dimanche', '2027-06-21', '2027-06-17T10:01:00.000Z']);
+    // Lot 23 : l'appui relit aussi les 7 jours d'avant (bilan du sol), publié avec le plan.
+    expect(lignes.some((l) => l.startsWith('Bilan du sol (relu du 2027-06-10 au 2027-06-16'))).toBe(true);
+    expect(JSON.parse(broker.retenus.get('pont-otf-dev/bilan/exemple_serre_1')!).date_du_calcul).toBe('2027-06-17');
     expect(broker.recus.every((m) => sujetPermis(dev, m.sujet))).toBe(true);
     await broker.fermer();
   });

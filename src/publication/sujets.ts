@@ -34,6 +34,8 @@ export const sujetVanne = (env: Environnement, v: string) => `${env.racine}/vann
 /** Plan de la semaine (lot 19) : un sujet commun et un par vanne. */
 export const sujetPlanSemaine = (env: Environnement) => `${env.racine}/plan_semaine`;
 export const sujetPlanVanne = (env: Environnement, v: string) => `${env.racine}/plan/${v}`;
+/** Bilan du sol (lot 23) : un sujet par vanne (manque et remplissage). */
+export const sujetBilanVanne = (env: Environnement, v: string) => `${env.racine}/bilan/${v}`;
 
 /** Bouton « Recalculer le plan » (lot 20, HC) : sa discovery, et le sujet des appuis, que le pont écoute (il n'y écrit jamais). */
 export const sujetDiscoveryBouton = (env: Environnement) => `${PREFIXE_DISCOVERY}/button/${env.noeud}/recalculer_plan/config`;
@@ -45,6 +47,6 @@ export const SUJET_STATUT_HA = `${PREFIXE_DISCOVERY}/status`;
 /** Vrai seulement pour les sujets du pont, dans son environnement. */
 export function sujetPermis(env: Environnement, sujet: string): boolean {
   const discovery = new RegExp(`^${PREFIXE_DISCOVERY}/sensor/${env.noeud}/[a-z0-9_]+/config$`);
-  const etat = new RegExp(`^${env.racine}/(etat|alertes|planches_orphelines|plan_semaine|vanne/[a-z0-9_]+|plan/[a-z0-9_]+)$`);
+  const etat = new RegExp(`^${env.racine}/(etat|alertes|planches_orphelines|plan_semaine|vanne/[a-z0-9_]+|plan/[a-z0-9_]+|bilan/[a-z0-9_]+)$`);
   return discovery.test(sujet) || etat.test(sujet) || sujet === sujetDiscoveryBouton(env);
 }

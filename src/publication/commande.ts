@@ -11,7 +11,9 @@ import type { Appel } from '../zones/commandes.ts';
 import { estObjet, lireYaml } from '../zones/commun.ts';
 import type { RequeteMeteo } from '../meteo/client.ts';
 import { discoveryPlanCommune, discoveryPlanVanne } from '../plan/messages.ts';
-import { messagesPlanPublie, tachePlan } from '../plan/commande.ts';
+import { messagesPlanPublie, tachePlan, typeDuCalcul } from '../plan/commande.ts';
+import type { RequeteHa } from '../sol/historique-ha.ts';
+import { discoveryBilanVanne, messagesBilanPublie } from '../sol/messages.ts';
 import { discoveryBoutonPlan, ecouter } from './bouton.ts';
 import { ECART_MIN_MS, finDeNuit, prochainCalculPlan, prochainPassage, surveiller, type HorlogeBoucle } from './boucle.ts';
 import { discoveryCommune, discoveryVanne, nomVanne } from './messages.ts';
@@ -19,7 +21,7 @@ import { lireReglagesMqtt, publier, retirer } from './mqtt.ts';
 import { ecrireVannesPubliees, fichierVannes, lireVannesPubliees } from './memoire-vannes.ts';
 import { preparerPassage, type Memoire, type Passage } from './passage.ts';
 import { ecrireBilan, ecrireJournal, masquer, type Bilan } from './suivi.ts';
-import { lireEnvironnement, sujetEtatPont, sujetPlanSemaine, sujetPlanVanne, type Environnement } from './sujets.ts';
+import { lireEnvironnement, sujetBilanVanne, sujetEtatPont, sujetPlanSemaine, sujetPlanVanne, type Environnement } from './sujets.ts';
 
 export type OptionsEnvoi = {
   delaiMs?: number;
@@ -30,6 +32,8 @@ export type OptionsEnvoi = {
   fetchImpl?: RequeteFetch;
   /** Pour les tests : remplace Open-Meteo (plan de la semaine). */
   fetchMeteo?: RequeteMeteo;
+  /** Pour les tests : remplace l'historique de Home Assistant (bilan du sol). */
+  fetchHa?: RequeteHa;
 };
 
 /** Essais de lecture OTF d'un passage de la boucle : le premier et deux nouveaux. */
@@ -227,7 +231,10 @@ async function passageDeBoucle(appel: Appel, memoire: Memoire, aBlanc: boolean, 
  */
 async function republier(appel: Appel, environnement: Environnement, reglages: NonNullable<Reglages>, memoire: Memoire, quoi: 'plan' | 'tout', options: OptionsEnvoi): Promise<void> {
   const maintenant = new Date((options.horloge ?? horlogeSysteme).maintenant());
-  const plan = messagesPlanPublie(appel.racine, environnement, maintenant, memoire.dernier?.vannes.actuelles);
+  const duPlan = messagesPlanPublie(appel.racine, environnement, maintenant, memoire.dernier?.vannes.actuelles);
+  // Lot 23 : le dernier bilan du sol (moins de 8 jours), avant les états du plan.
+  const duBilan = messagesBilanPublie(appel.racine, environnement, maintenant, memoire.dernier?.vannes.actuelles);
+  const plan = { discovery: [...duPlan.discovery, ...duBilan.discovery], etats: [...duBilan.etats, ...duPlan.etats] };
   const p = quoi === 'tout' ? memoire.dernier : undefined;
   if (!p || maintenant.getTime() - Date.parse(p.etat.calcule_le) >= AGE_REPUBLICATION_MS) {
     await publier(reglages, environnement, plan, options.delaiMs);
@@ -285,6 +292,7 @@ async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
     ...(options.delaiMs === undefined ? {} : { delaiMs: options.delaiMs }),
     ...(options.horloge ? { horloge: options.horloge } : {}),
     ...(options.fetchMeteo ? { fetchMeteo: options.fetchMeteo } : {}),
+    ...(options.fetchHa ? { fetchHa: options.fetchHa } : {}),
   };
   // Bouton de HA (lot 20, HC) : plusieurs appuis avant le prochain réveil = un seul calcul.
   let appui = false;
@@ -305,7 +313,8 @@ async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
       nom: 'Calcul du plan',
       prochain: prochainCalculPlan,
       // Lot 22, IE : Open-Meteo en panne → nouvelles tentatives (jusqu'à 19 h 45 le dimanche, 9 h le mercredi).
-      lancer: (instant) => tachePlan(appel, environnement, reglages, instant, { ...optionsPlan, reprises: true }),
+      // Lot 23 : le dimanche, le bilan du sol (7 jours relus) ; le mercredi, le plan seul.
+      lancer: (instant) => tachePlan(appel, environnement, reglages, instant, { ...optionsPlan, reprises: true, bilan: typeDuCalcul(instant) === 'dimanche' }),
     }],
     [{
       nom: 'Calcul du plan à la main',
@@ -315,7 +324,8 @@ async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
         appel.ecrire('Bouton « Recalculer le plan » : calcul demandé depuis Home Assistant.');
         // Le mercredi : les jours restants ; un autre jour : la semaine suivante, comme `npm run plan`.
         // Sans nouvelle tentative si Open-Meteo est en panne : HA attend le résultat 5 min au plus (lot 22, IF).
-        return tachePlan(appel, environnement, reglages, new Date((options.horloge ?? horlogeSysteme).maintenant()), optionsPlan);
+        // Lot 23 : chaque appui relit aussi les 7 jours d'avant pour le bilan du sol.
+        return tachePlan(appel, environnement, reglages, new Date((options.horloge ?? horlogeSysteme).maintenant()), { ...optionsPlan, bilan: true });
       },
     }, {
       nom: 'Envoi à Home Assistant',
@@ -361,11 +371,13 @@ export async function commandeRetirer(appel: Appel, attenteMs?: number): Promise
     ...discoveryCommune(environnement).map((m) => m.sujet),
     ...discoveryPlanCommune(environnement).map((m) => m.sujet),
     discoveryBoutonPlan(environnement).sujet,
-    ...[...entites].flatMap((e) => [...discoveryVanne(environnement, e), ...discoveryPlanVanne(environnement, e)]).map((m) => m.sujet),
+    ...[...entites].flatMap((e) => [...discoveryVanne(environnement, e), ...discoveryPlanVanne(environnement, e), ...discoveryBilanVanne(environnement, e)]).map((m) => m.sujet),
     sujetEtatPont(environnement),
     // États retenus du plan de la semaine.
     sujetPlanSemaine(environnement),
     ...[...entites].map((e) => sujetPlanVanne(environnement, nomVanne(e))),
+    // États retenus du bilan du sol (lot 23).
+    ...[...entites].map((e) => sujetBilanVanne(environnement, nomVanne(e))),
   ];
   const faits = await retirer(reglages, environnement, [...new Set(connus)], attenteMs);
   appel.ecrire(`${environnement.appareil} : ${faits.length} sujets vidés (capteurs retirés de Home Assistant).`);

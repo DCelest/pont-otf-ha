@@ -8,6 +8,7 @@ import { calculerKc } from '../kc/calcul.ts';
 import { aujourdhui, cheminConfig } from '../kc/commande.ts';
 import { chargerConfigKc } from '../kc/config.ts';
 import { lireMeteo, lireSourceMeteo, pannePassagere, type RequeteMeteo } from '../meteo/client.ts';
+import type { RequeteHa } from '../sol/historique-ha.ts';
 import { chargerPlan } from '../otf/charger.ts';
 import { lireCache, type PlanOtf } from '../otf/lecture.ts';
 import { lireSource } from '../otf/source.ts';
@@ -21,6 +22,8 @@ import { lireYaml } from '../zones/commun.ts';
 import { calculerPlan, lundiDe, planEnErreur, type PlanSemaine, type TypePlan } from './calcul.ts';
 import { discoveryPlanCommune, etatSansPlan, EXPIRE_PLAN_S, messagesPlan } from './messages.ts';
 import { validerSolem } from './solem.ts';
+import { lignesBilan, preparerBilanSol, retenirBilanPublie, type EntreesBilan } from '../sol/commande.ts';
+import { messagesBilan } from '../sol/messages.ts';
 
 /** Broker injoignable en prod : 3 nouveaux envois à 15 min (18 h 00 → 18 h 45), avant la notification de 20 h. */
 export const ESSAIS_ENVOI_PLAN = 4;
@@ -133,8 +136,12 @@ export async function preparerPlan(d: DemandePlan): Promise<PlanSemaine> {
   return (await preparerPlanDetail(d)).plan;
 }
 
-/** Comme `preparerPlan`, avec la cause d'un plan en erreur (lot 22, IE : la boucle réessaie si Open-Meteo est en panne). */
-export async function preparerPlanDetail(d: DemandePlan): Promise<{ plan: PlanSemaine; cause: unknown }> {
+/**
+ * Comme `preparerPlan`, avec la cause d'un plan en erreur (lot 22, IE : la boucle réessaie si Open-Meteo est en panne)
+ * et ce qui a été lu (lot 23 : le bilan du sol s'en sert, sans relire OTF ni Open-Meteo).
+ */
+export async function preparerPlanDetail(d: DemandePlan): Promise<{ plan: PlanSemaine; cause: unknown; lu: EntreesBilan }> {
+  const lu: EntreesBilan = {};
   const maintenant = d.maintenant ?? new Date();
   const date = d.date ?? d.jourDuRendezVous ?? aujourdhui(maintenant);
   const contexte: Parameters<typeof planEnErreur>[4] = { environnement: (d.env.PONT_ENV ?? '').trim() || 'dev' };
@@ -169,28 +176,36 @@ export async function preparerPlanDetail(d: DemandePlan): Promise<{ plan: PlanSe
 
     const config = chargerConfigKc(d.racine, source, plan);
     contexte.vannes = config.zones.vannes;
+    lu.zones = config.zones;
+    lu.kcDuJour = (jour) => calculerKc(plan, config.zones, config.especes, config.methodes, jour);
     const fichierSolem = cheminConfig(d.racine, undefined, 'solem', source);
     const nomSolem = path.relative(d.racine, fichierSolem).replaceAll('\\', '/');
     if (!existsSync(fichierSolem)) throw new Error(`${nomSolem} manque : pas de plan.`);
     const v = validerSolem(lireYaml(fichierSolem).toJS(), config.zones.vannes.map((x) => x.entite));
+    lu.solem = v.solem;
     if (!v.solem) throw new Error(`${nomSolem} a ${v.erreurs.length} erreur(s) : ${v.erreurs.join(' ; ')}`);
 
-    const meteo = await lireMeteo({ source: sourceMeteo, env: d.env, racine: d.racine, maintenant, ...(d.fetchMeteo ? { fetchImpl: d.fetchMeteo } : {}) });
+    const meteo = await lireMeteo({ source: sourceMeteo, env: d.env, racine: d.racine, maintenant, ...(d.fetchMeteo ? { fetchImpl: d.fetchMeteo } : {}) }).catch((e: unknown) => {
+      lu.meteo = null;
+      throw e;
+    });
+    lu.meteo = meteo;
     const reference = d.type === 'mercredi' ? lireReference(d.racine, { otf: source, meteo: sourceMeteo, environnement: environnement.nom }) : null;
     const resultat = calculerPlan({
       type: d.type, date, calculeLe: maintenant, zones: config.zones, solem: v.solem, meteo, reference,
-      kcDuJour: (jour) => calculerKc(plan, config.zones, config.especes, config.methodes, jour),
+      kcDuJour: lu.kcDuJour,
       sources: { otf: source, environnement: environnement.nom },
     });
     const age = (maintenant.getTime() - Date.parse(plan.lueLe)) / 3_600_000;
     if (age > AGE_PLAN_OTF_ALERTE_H) resultat.alertes.unshift(`Plan OTF lu le ${plan.lueLe} (plus de ${AGE_PLAN_OTF_ALERTE_H} h) : les Kc peuvent être dépassés.`);
     resultat.alertes.push(...v.avertissements.map((a) => `${nomSolem} : ${a}`));
-    return { plan: resultat, cause: null };
+    return { plan: resultat, cause: null, lu };
   } catch (e) {
     // Sans chemin du PC ni secret : le message part aussi dans HA.
     const brut = e instanceof Error ? e.message : 'erreur inconnue';
     const message = masquer(brut.split(d.racine + path.sep).join('').split(d.racine).join(''), d.env);
-    return { plan: planEnErreur(d.type, date, maintenant, message, contexte), cause: e };
+    if (!lu.zones) lu.erreur = message;
+    return { plan: planEnErreur(d.type, date, maintenant, message, contexte), cause: e, lu };
   }
 }
 
@@ -220,6 +235,10 @@ export type OptionsPlan = {
   horloge?: { maintenant(): number; dormir(ms: number): Promise<void> };
   /** Lot 22, IE : nouvelles tentatives si Open-Meteo est en panne (rendez-vous de la boucle seulement, pas le bouton). */
   reprises?: boolean;
+  /** Lot 23 : relire les 7 jours d'avant et publier le bilan du sol (dimanche 18 h et bouton ; jamais le mercredi 7 h). */
+  bilan?: boolean;
+  /** Tests seulement : remplace Home Assistant (historique des vannes). */
+  fetchHa?: RequeteHa;
 };
 
 /** Lot 22, IE : nouvelles tentatives du calcul quand Open-Meteo est en panne, en minutes après le rendez-vous. */
@@ -260,7 +279,7 @@ export async function tachePlan(appel: Appel, environnement: Environnement, regl
   const type = typeDuCalcul(rendezVous);
   const horloge = options.horloge ?? { maintenant: () => Date.now(), dormir: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
   const calculer = () => preparerPlanDetail({ racine: appel.racine, env: appel.env, type, maintenant: new Date(horloge.maintenant()), jourDuRendezVous: aujourdhui(rendezVous), lecture: 'cache', ...(options.fetchMeteo ? { fetchMeteo: options.fetchMeteo } : {}) });
-  let { plan, cause } = await calculer();
+  let { plan, cause, lu } = await calculer();
   for (let tentative = 1; options.reprises && pannePassagere(cause); tentative += 1) {
     const suivante = prochaineTentative(rendezVous, type, horloge.maintenant(), cause.attenteS);
     if (!suivante) {
@@ -284,21 +303,34 @@ export async function tachePlan(appel: Appel, environnement: Environnement, regl
       appel.ecrire(`Réveil après ${heureCourte(new Date(limite))} : pas de nouvelle tentative, le capteur reste en erreur.`);
       break;
     }
-    ({ plan, cause } = await calculer());
+    ({ plan, cause, lu } = await calculer());
     if (!plan.erreur) appel.ecrire(`Calcul réussi à la ${tentative + 1}ᵉ tentative.`);
   }
   for (const l of lignesPlan(plan, false)) appel.ecrire(l);
+  // Lot 23 : le bilan du sol, avec ce que le plan a déjà lu (aucune lecture d'OTF ; Open-Meteo relu seulement si le plan
+  // ne l'a pas lu). Un bilan en erreur ne change rien au plan.
+  const bilan = options.bilan
+    ? await preparerBilanSol({
+      racine: appel.racine, env: appel.env, date: aujourdhui(rendezVous), maintenant: new Date(horloge.maintenant()), entrees: lu, aBlanc: !reglages,
+      ...(options.fetchHa ? { fetchHa: options.fetchHa } : {}), ...(options.fetchMeteo ? { fetchMeteo: options.fetchMeteo } : {}),
+    })
+    : null;
+  if (bilan) for (const l of lignesBilan(bilan, false)) appel.ecrire(l);
   if (!reglages) {
     appel.ecrire("À blanc : le plan n'a pas été envoyé.");
     return;
   }
   enregistrer(appel.racine, plan, appel.ecrire);
   retenirPlanPublie(appel.racine, environnement, plan, appel.ecrire);
-  const messages = messagesPlan(environnement, plan);
+  if (bilan && !retenirBilanPublie(appel.racine, environnement, bilan)) appel.ecrire("donnees/ non modifiable : le dernier bilan publié n'est pas retenu.");
+  const duPlan = messagesPlan(environnement, plan);
+  const duBilan = bilan ? messagesBilan(environnement, bilan) : { discovery: [], etats: [] };
+  // Le capteur commun du plan reste le dernier état envoyé.
+  const messages = { discovery: [...duPlan.discovery, ...duBilan.discovery], etats: [...duBilan.etats, ...duPlan.etats] };
   for (let essai = 1; ; essai += 1) {
     try {
       await publier(reglages, environnement, messages, options.delaiMs);
-      appel.ecrire(`Plan envoyé : ${messages.discovery.length} messages de discovery, ${messages.etats.length} états.`);
+      appel.ecrire(`${bilan ? 'Plan et bilan du sol envoyés' : 'Plan envoyé'} : ${messages.discovery.length} messages de discovery, ${messages.etats.length} états.`);
       return;
     } catch (e) {
       const texte = e instanceof Error ? e.message : 'envoi impossible';

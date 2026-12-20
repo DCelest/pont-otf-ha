@@ -136,7 +136,9 @@ export async function lireHistorique(d: DemandeHistorique): Promise<Historique> 
   });
   if (d.source === 'faux' && !d.fetchImpl) {
     try {
-      return finir(lireReponseHistorique(JSON.parse(readFileSync(fichierHistoriqueFaux(d.racine), 'utf8')), entites));
+      // Le faux fichier : { _lisez_moi, reponse } ; `reponse` a la forme de la réponse de HA.
+      const json = JSON.parse(readFileSync(fichierHistoriqueFaux(d.racine), 'utf8')) as { reponse?: unknown };
+      return finir(lireReponseHistorique(json.reponse, entites));
     } catch {
       return sansLecture('faux', 'erreur', 'exemples/ha-historique-faux/history.json illisible : arrosages inconnus.');
     }

@@ -1,0 +1,193 @@
+{
+ "_lisez_moi": "Faux historique de Home Assistant (dev) : valeurs INVENTEES, forme de GET /api/history/period avec minimal_response (seul le premier etat porte entity_id). Semaine du 2027-06-06 au 2027-06-12, vannes du faux plan. Serre : 2 x 6 min par jour ; champ 1 : 20 min un jour sur deux ; champ 2 : indisponible pendant le depart de 9 h 30 le 2027-06-10 (jour inconnu) ; verger : 90 min le dimanche 2027-06-06.",
+ "reponse": [
+  [
+   {
+    "entity_id": "valve.exemple_serre_1",
+    "state": "closed",
+    "last_changed": "2027-06-01T08:00:00+00:00"
+   },
+   {
+    "state": "open",
+    "last_changed": "2027-06-06T07:00:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-06T07:06:00+00:00"
+   },
+   {
+    "state": "open",
+    "last_changed": "2027-06-06T11:00:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-06T11:06:00+00:00"
+   },
+   {
+    "state": "open",
+    "last_changed": "2027-06-07T07:00:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-07T07:06:00+00:00"
+   },
+   {
+    "state": "open",
+    "last_changed": "2027-06-07T11:00:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-07T11:06:00+00:00"
+   },
+   {
+    "state": "open",
+    "last_changed": "2027-06-08T07:00:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-08T07:06:00+00:00"
+   },
+   {
+    "state": "open",
+    "last_changed": "2027-06-08T11:00:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-08T11:06:00+00:00"
+   },
+   {
+    "state": "open",
+    "last_changed": "2027-06-09T07:00:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-09T07:06:00+00:00"
+   },
+   {
+    "state": "open",
+    "last_changed": "2027-06-09T11:00:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-09T11:06:00+00:00"
+   },
+   {
+    "state": "open",
+    "last_changed": "2027-06-10T07:00:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-10T07:06:00+00:00"
+   },
+   {
+    "state": "open",
+    "last_changed": "2027-06-10T11:00:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-10T11:06:00+00:00"
+   },
+   {
+    "state": "open",
+    "last_changed": "2027-06-11T07:00:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-11T07:06:00+00:00"
+   },
+   {
+    "state": "open",
+    "last_changed": "2027-06-11T11:00:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-11T11:06:00+00:00"
+   },
+   {
+    "state": "open",
+    "last_changed": "2027-06-12T07:00:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-12T07:06:00+00:00"
+   },
+   {
+    "state": "open",
+    "last_changed": "2027-06-12T11:00:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-12T11:06:00+00:00"
+   }
+  ],
+  [
+   {
+    "entity_id": "valve.exemple_champ_1",
+    "state": "closed",
+    "last_changed": "2027-06-01T08:00:00+00:00"
+   },
+   {
+    "state": "open",
+    "last_changed": "2027-06-06T07:30:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-06T07:50:00+00:00"
+   },
+   {
+    "state": "open",
+    "last_changed": "2027-06-08T07:30:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-08T07:50:00+00:00"
+   },
+   {
+    "state": "open",
+    "last_changed": "2027-06-10T07:30:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-10T07:50:00+00:00"
+   },
+   {
+    "state": "open",
+    "last_changed": "2027-06-12T07:30:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-12T07:50:00+00:00"
+   }
+  ],
+  [
+   {
+    "entity_id": "valve.exemple_champ_2",
+    "state": "closed",
+    "last_changed": "2027-06-01T08:00:00+00:00"
+   },
+   {
+    "state": "unavailable",
+    "last_changed": "2027-06-10T07:00:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-10T08:00:00+00:00"
+   }
+  ],
+  [
+   {
+    "entity_id": "valve.exemple_verger_1",
+    "state": "closed",
+    "last_changed": "2027-06-01T08:00:00+00:00"
+   },
+   {
+    "state": "open",
+    "last_changed": "2027-06-06T20:00:00+00:00"
+   },
+   {
+    "state": "closed",
+    "last_changed": "2027-06-06T21:30:00+00:00"
+   }
+  ]
+ ]
+}

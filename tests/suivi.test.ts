@@ -52,7 +52,7 @@ function boucle(d: string, fetchImpl: RequeteFetch, env: Record<string, string> 
 const otf = (d: string) => faussesReponses(path.join(d, 'exemples', 'otf-faux'));
 
 describe('BA : ha:retirer avec le faux plan', () => {
-  it('retire aussi les vraies vannes, même si le broker ne rend rien : 4 communs (plan compris) + 6 × 6 vannes + état + 7 états du plan = 48', async () => {
+  it('retire aussi les vraies vannes, même si le broker ne rend rien : 4 communs (plan compris) + 6 × 8 vannes + état + 7 états du plan + 6 du bilan = 66', async () => {
     const d = racine();
     // zones.yaml de la ferme : une vanne inconnue de l'exemple (inventée) ; une autre seulement dans donnees/.
     writeFileSync(path.join(d, 'config', 'zones.yaml'), 'vannes:\n  - entite: valve.invente_ferme\n');
@@ -71,8 +71,12 @@ describe('BA : ha:retirer avec le faux plan', () => {
     expect(vides).toContain('pont-otf-dev/plan_semaine');
     expect(vides).toContain('homeassistant/button/pont_otf_dev/recalculer_plan/config');
     expect(vides).toContain('pont-otf-dev/plan/invente_ancienne');
-    expect(vides).toHaveLength(4 + 6 * 6 + 1 + 1 + 6 + 1);
-    expect(lignes.join()).toContain('49 sujets vidés');
+    // Lot 23 : manque et remplissage par vanne, état retenu du bilan.
+    expect(vides).toContain('homeassistant/sensor/pont_otf_dev/invente_ferme_manque/config');
+    expect(vides).toContain('homeassistant/sensor/pont_otf_dev/exemple_serre_1_remplissage/config');
+    expect(vides).toContain('pont-otf-dev/bilan/invente_ancienne');
+    expect(vides).toHaveLength(4 + 6 * 8 + 1 + 1 + 6 + 1 + 6);
+    expect(lignes.join()).toContain('67 sujets vidés');
   });
 });
 

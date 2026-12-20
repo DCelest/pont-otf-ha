@@ -468,7 +468,27 @@ describe('boucle : calcul du plan le dimanche à 18 h et le mercredi à 7 h (heu
     const p = JSON.parse(readFileSync(fichierPlan(d, 'dimanche'), 'utf8')) as PlanSemaine;
     expect([p.type, p.semaine, p.calcule_le, p.erreur]).toEqual(['dimanche', '2027-06-14', '2027-06-13T16:00:00.000Z', null]);
     expect(JSON.parse(broker.retenus.get('pont-otf-dev/plan_semaine')!).stations).toBe(2);
+    // Lot 23 : le dimanche, le bilan du sol part avec le plan (faux historique, faux journal).
+    expect(lignes.some((l) => l.startsWith('Plan et bilan du sol envoyés : '))).toBe(true);
+    expect(JSON.parse(broker.retenus.get('pont-otf-dev/bilan/exemple_serre_1')!).manque_mm).not.toBeNull();
+    await broker.fermer();
+  });
+
+  it('lot 23 : le mercredi à 7 h, le plan seul, sans relire le bilan du sol', async () => {
+    const d = racine();
+    const broker = await demarrerFauxBroker();
+    let t = Date.parse('2027-06-16T04:00:00Z'); // mercredi 6 h à Paris
+    let n = 0;
+    const lignes: string[] = [];
+    await commandePont(
+      { racine: d, args: ['--surveiller'], ecrire: (l) => lignes.push(l), env: { ...ENV_DEV, MQTT_URL: broker.url } },
+      { delaiMs: 0, horloge: { maintenant: () => t, dormir: async (ms) => void (t += ms) }, continuer: () => n++ < 2 },
+    );
+    expect(lignes).toContain('Prochain calcul du plan : 16/06/2027 07:00:00 (heure de Paris).');
     expect(lignes.some((l) => l.startsWith('Plan envoyé : '))).toBe(true);
+    expect(lignes.some((l) => l.startsWith('Bilan du sol'))).toBe(false);
+    expect([...broker.retenus.keys()].some((s) => s.startsWith('pont-otf-dev/bilan/'))).toBe(false);
+    expect(existsSync(path.join(d, 'donnees', 'bilan'))).toBe(false);
     await broker.fermer();
   });
 });
