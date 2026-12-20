@@ -125,8 +125,9 @@ Solem applique la même durée à chaque départ d'un programme. HA ne lit ni le
 
 - Arrondie à la minute la plus proche.
 - **Plafond** `minutes_max` par programme : au-delà, durée plafonnée et alerte « besoin non couvert : X mm ».
-- **Plancher** `minutes_min` par programme (par exemple 2 min) quand le besoin est faible mais pas nul.
-- **0 min** seulement si la vanne est « aucune culture » (certain) ou si le besoin vaut 0 ; voir la question Q-F (0 dure jusqu'au prochain plan validé).
+- **Plancher** `minutes_min` par programme (par exemple 2 min) seulement si le besoin est **strictement positif** et la durée calculée sous le plancher.
+- **0 min** si le besoin vaut 0 (pluie prévue suffisante ou ETM nulle), **même avec des cultures**, ou si la vanne est « aucune culture » (certain). Décision du 20/12 (lot 20, HA), qui remplace la réponse par défaut de Q-F : pas d'arrosage inutile, pas de démarrage de pompe pour rien. 0 dure jusqu'au prochain plan validé : le plan le dit en alerte.
+- Kc, ET0 ou pluie inconnus, ou intensité inconnue : pas de proposition (inchangé), jamais 0.
 
 Suite de l'exemple : aspersion 8 mm/h, programme à 2 départs par jour tous les jours → 14 départs. Durée = 26,5 / (8 × 14) × 60 = 14,2 → **14 min** par départ (14 × 14 = 196 min = 26,1 mm apportés).
 
@@ -232,7 +233,7 @@ Premier envoi réel : HA en mode réel, mais le plan filtré à **une** station 
 | Débit réel différent de l'intensité théorique | intensités « à mesurer » dans `zones.yaml` ; `null` = pas de proposition |
 | Durées plus longues : chevauchement de deux programmateurs sur la même pompe | heures de départ déclarées ; le pont signale un chevauchement si la somme des durées d'un départ dépasse l'écart avec le départ voisin d'un autre programmateur de la même pompe (information) |
 | Programme renommé dans Solem | l'appel échoue : notification d'erreur ; le nom est dans `solem.yaml` |
-| 0 min envoyé : la station ne reçoit plus rien jusqu'au plan suivant | 0 seulement si « aucune culture » certain (Q-F) |
+| 0 min envoyé : la station ne reçoit plus rien jusqu'au plan suivant | 0 seulement si le besoin est 0 (certain) ou « aucune culture » certain (Q-F modifiée) ; alerte dans la notification ; recalcul du mercredi ; rappel après 2 semaines sans plan validé |
 | Prévision qui change entre 02 h 30 et 20 h | copie figée montrée et envoyée ; le plan suivant corrige |
 
 ## 7. Questions au maraîcher (réponse par défaut appliquée sans réponse)
@@ -243,7 +244,7 @@ Premier envoi réel : HA en mode réel, mais le plan filtré à **une** station 
 | Q-C | Pluie prévue comptée à 50 % ? | Oui (réglable) |
 | Q-D | Départ du suivi : « sol plein » à une date choisie, serres comprises ? | Oui, au 1ᵉʳ mars de la saison (réglable) |
 | Q-E | Vergers : besoin publié sans durée proposée au départ ? | Oui (observation seulement) |
-| Q-F | Durée 0 : seulement pour une vanne « aucune culture » certaine ? Sinon le plancher. | Oui |
+| Q-F | Durée 0 : seulement pour une vanne « aucune culture » certaine ? Sinon le plancher. | ~~Oui~~ **Remplacée le 20/12 (lot 20, HA)** : besoin 0 → 0 min, même avec des cultures ; plancher seulement si besoin > 0 |
 | Q-G | Valider / Refuser seulement (pas de modification dans la notification) au départ ? | Oui ; modifier une durée viendra plus tard, sur un tableau de bord |
 | Q-H | Heure de la notification et fin d'attente | dimanche 20 h 00 ; fin le lundi 8 h 00 |
 | Q-I | Premier envoi réel en hiver : programmateurs inactifs, donc bloqué par le garde-fou. Attendre la remise en route, ou une exception d'essai pour une seule station ? | Voir le fichier privé |

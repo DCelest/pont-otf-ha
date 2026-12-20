@@ -206,6 +206,9 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
   const resume = envois.length
     ? envois.map((x) => `${nomCourt(x.interrupteur)} « ${x.programme} » : ${Object.entries(x.durations).map(([s, m]) => `station ${s} ${m} min`).join(', ')}`).join(' ; ')
     : 'Aucune station proposée.';
+  // 0 min reste dans Solem jusqu'au prochain plan validé : le maraîcher doit le voir avant de valider.
+  const aZero = vannes.filter((v) => v.situation === 'proposee' && v.duree_min === 0 && !v.jours.every((j) => j.aucune_culture));
+  if (aZero.length) alertes.push(`Besoin 0 mm, 0 min proposé malgré des cultures (plus d'arrosage par ce programme jusqu'au prochain plan validé) : ${aZero.map((v) => v.vanne).join(', ')}.`);
   const depassent = vannes.filter((v) => v.depasse === true);
   const a_proposer = e.type === 'dimanche' ? envois.length > 0 : reference !== null && envois.length > 0 && depassent.length > 0;
   if (e.type === 'mercredi' && reference) {

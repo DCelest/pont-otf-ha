@@ -128,6 +128,27 @@ describe('plan du dimanche (version 1)', () => {
     expect(p.resume).toBe('t_serre « Serre » : station 1 10 min ; t_champ « Champ » : station 1 0 min, station 2 14 min');
   });
 
+  it('pluie suffisante (lot 20, HA) : champ cultivé à besoin 0 → 0 min cité dans l\'envoi, et dit en alerte ; serre inchangée', () => {
+    // Champ : ETM 31,5 mm ; pluie 10 mm/j × 7 × 0,5 = 35 mm → besoin 0.
+    const p = plan({ meteo: meteo(() => ({ pluie_mm: 10 })) });
+    expect(vanne(p, 'valve.t_champ')).toMatchObject({ situation: 'proposee', besoin_mm: 0, duree_min: 0 });
+    expect(p.envois.map((e) => e.durations)).toEqual([{ 1: 10 }, { 1: 0, 2: 0 }]);
+    // La vanne sans culture n'est pas dans l'alerte.
+    expect(p.alertes).toContain("Besoin 0 mm, 0 min proposé malgré des cultures (plus d'arrosage par ce programme jusqu'au prochain plan validé) : valve.t_champ.");
+    expect(plan().alertes.some((a) => a.startsWith('Besoin 0 mm'))).toBe(false);
+  });
+
+  it('besoin à peine positif : plancher (pluie 8,98 mm/j → 31,5 − 31,43 = 0,07 mm → 2 min)', () => {
+    const v = vanne(plan({ meteo: meteo(() => ({ pluie_mm: 8.98 })) }), 'valve.t_champ');
+    expect(v.besoin_mm).toBeCloseTo(0.07, 10);
+    expect(v.duree_min).toBe(2);
+  });
+
+  it('besoin 0 mais Kc inconnu un jour : toujours pas de proposition', () => {
+    const p = plan({ meteo: meteo(() => ({ pluie_mm: 10 })), kcDuJour: (d) => kcNormal(d, d === '2027-06-17' ? { 'valve.t_champ': { kc: null } } : {}) });
+    expect(vanne(p, 'valve.t_champ')).toMatchObject({ situation: 'sans_proposition', raison: 'kc_inconnu', duree_min: null });
+  });
+
   it('verger en observation : besoin publié (0,85 × 5 × 7 − 5 = 24,75 mm), aucune durée, absent des envois', () => {
     const p = plan();
     const v = vanne(p, 'valve.t_verger');

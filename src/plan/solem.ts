@@ -116,8 +116,8 @@ export function validerSolem(brut: unknown, vannesConnues: string[]): Validation
     const min = p.minutes_min ?? null;
     const max = p.minutes_max ?? null;
     if (!observation && (min === null || max === null)) erreurs.push(`${lieu} : « minutes_min » et « minutes_max » sont obligatoires (sauf observation_seulement).`);
-    // Au moins 1 : 0 min est réservé à une vanne sans culture certaine (Q-F), jamais un plancher.
-    if (min !== null && !entier(min, 1, MINUTES_MAX_PERMIS)) erreurs.push(`${lieu} : « minutes_min » doit être un entier de 1 à ${MINUTES_MAX_PERMIS} (0 min est réservé aux vannes sans culture).`);
+    // Au moins 1 : 0 min vient d'un besoin nul ou d'une vanne sans culture (Q-F, lot 20 HA), jamais d'un plancher.
+    if (min !== null && !entier(min, 1, MINUTES_MAX_PERMIS)) erreurs.push(`${lieu} : « minutes_min » doit être un entier de 1 à ${MINUTES_MAX_PERMIS} (0 min vient seulement d'un besoin nul ou d'une vanne sans culture).`);
     if (max !== null && !entier(max, 1, MINUTES_MAX_PERMIS)) erreurs.push(`${lieu} : « minutes_max » doit être un entier de 1 à ${MINUTES_MAX_PERMIS}.`);
     if (entier(min, 1) && entier(max, 1) && min > max) erreurs.push(`${lieu} : « minutes_min » plus grand que « minutes_max ».`);
     const ouverture = p.ouverture_max_min ?? null;

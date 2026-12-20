@@ -70,12 +70,21 @@ describe('durée par départ', () => {
     expect(d.non_couvert_mm).toBeCloseTo(80 - 74.6667, 3);
   });
 
-  it('plancher : besoin faible (1 min) ou nul → minutes_min (une culture est là)', () => {
+  it('plancher : besoin faible mais positif (1,5 mm → 0,8 min ; 0,1 mm → 0,05 min) → minutes_min', () => {
     expect(dureeParDepart({ ...base, besoin_mm: 1.5 }).minutes).toBe(2);
-    expect(dureeParDepart({ ...base, besoin_mm: 0 }).minutes).toBe(2);
+    expect(dureeParDepart({ ...base, besoin_mm: 0.1 })).toEqual({ minutes: 2, non_couvert_mm: null });
   });
 
-  it('0 seulement pour une vanne sans culture certaine', () => {
+  it('besoin 0 avec des cultures → 0 min, pas le plancher (lot 20, HA) ; un résidu de calcul aussi', () => {
+    expect(dureeParDepart({ ...base, besoin_mm: 0 })).toEqual({ minutes: 0, non_couvert_mm: null });
+    expect(dureeParDepart({ ...base, besoin_mm: 0.1 + 0.2 - 0.3 }).minutes).toBe(0);
+  });
+
+  it('besoin inconnu glissé dans la formule : refusé, jamais 0', () => {
+    expect(() => dureeParDepart({ ...base, besoin_mm: Number.NaN })).toThrow(RangeError);
+  });
+
+  it('vanne sans culture certaine : 0', () => {
     expect(dureeParDepart({ ...base, besoin_mm: 0, aucune_culture: true })).toEqual({ minutes: 0, non_couvert_mm: null });
   });
 

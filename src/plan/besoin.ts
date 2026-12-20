@@ -54,6 +54,9 @@ export function besoinBrut(jours: Array<{ etm_mm: number | null; pluie_utile_mm:
   return Math.max(0, etm - pluie);
 }
 
+/** En dessous, un besoin est un reste d'arrondi de la machine, pas de l'eau. */
+const BESOIN_NUL_MM = 1e-9;
+
 export type EntreeDuree = {
   besoin_mm: number;
   intensite_mm_h: number;
@@ -67,12 +70,16 @@ export type EntreeDuree = {
 
 /**
  * Durée par départ = besoin / (intensité × départs) × 60, arrondie à la minute (§ 3.3).
- * 0 seulement pour une vanne sans culture certaine (Q-F) ; sinon au moins `minutes_min` ; au plus `minutes_max`,
- * et alors le besoin non couvert (mm) est donné.
+ * 0 si le besoin est nul (pluie prévue suffisante, ETM nulle), même avec des cultures, ou si la vanne n'a aucune
+ * culture, de façon certaine (Q-F modifiée, lot 20 HA). Besoin strictement positif : au moins `minutes_min`, au
+ * plus `minutes_max`, et alors le besoin non couvert (mm) est donné.
  */
 export function dureeParDepart(e: EntreeDuree): { minutes: number; non_couvert_mm: number | null } {
   if (e.aucune_culture) return { minutes: 0, non_couvert_mm: null };
   if (!(e.intensite_mm_h > 0) || !(e.departs >= 1)) throw new RangeError('intensité et nombre de départs doivent être positifs');
+  if (!Number.isFinite(e.besoin_mm)) throw new RangeError('besoin inconnu : aucune durée à calculer');
+  // Un résidu de calcul (0,1 + 0,2 − 0,3) n'est pas un besoin.
+  if (e.besoin_mm <= BESOIN_NUL_MM) return { minutes: 0, non_couvert_mm: null };
   const brut = (e.besoin_mm / (e.intensite_mm_h * e.departs)) * 60;
   if (brut > e.minutes_max) {
     const apporte = (e.minutes_max * e.intensite_mm_h * e.departs) / 60;
