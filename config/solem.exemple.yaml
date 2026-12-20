@@ -1,0 +1,50 @@
+# Modèle de config/solem.yaml (le vrai fichier n'est pas commité). Vannes du faux plan, valeurs INVENTÉES.
+# Sert au plan de la semaine (docs/PROPOSITION-6.md § 4.2) : le pont calcule des durées et les publie ;
+# il n'envoie jamais rien à Solem. HA n'envoie qu'après « Valider » (session 6c).
+#
+# Pour chaque programme :
+# - interrupteur : l'entité switch.…_arrosage_active du programmateur (cible de set_program_schedule) ;
+# - programme : le nom EXACT dans l'appli Solem (majuscules et fautes comprises) ;
+# - departs : heures de départ et jours, déclarés par le maraîcher (HA ne les lit pas).
+#     jours: tous                                  → chaque jour
+#     jours: { tous_les: 3, depuis: 2027-06-15 }   → un jour sur 3, à compter d'un jour où il arrose
+#     jours: [lundi, jeudi]                        → ces jours-là
+#   heures: [] (aucune) → pas de proposition (« programme sans départ »).
+# - minutes_min / minutes_max : plancher et plafond de la durée par départ (0 à 240) ;
+# - observation_seulement: true → besoin publié, aucune durée proposée (vergers au départ, Q-E) ;
+# - stations : une ligne par vanne, avec le numéro de station du programmateur.
+
+reglages:
+  part_pluie_prevue: 0.5     # pluie prévue comptée à 50 % (Q-C ; jeu de Jardins Pentus)
+  mercredi:                  # recalcul du mercredi (FB) : nouvelle proposition si l'écart dépasse les deux seuils
+    ecart_pct: 20
+    ecart_mm: 3
+
+programmes:
+  - interrupteur: switch.programmateur_a_arrosage_active
+    programme: "Programme A"
+    departs: { heures: ["09:00", "13:00"], jours: tous }
+    minutes_min: 2
+    minutes_max: 40
+    ouverture_max_min: 60
+    stations:
+      - { vanne: valve.exemple_serre_1, station: 1 }
+
+  - interrupteur: switch.programmateur_b_arrosage_active
+    programme: "Programme A"
+    departs: { heures: ["09:30"], jours: { tous_les: 2, depuis: 2027-06-14 } }
+    minutes_min: 2
+    minutes_max: 40
+    ouverture_max_min: 60
+    stations:
+      - { vanne: valve.exemple_champ_1, station: 1 }
+      - { vanne: valve.exemple_champ_2, station: 2 }
+
+  - interrupteur: switch.programmateur_b_arrosage_active
+    programme: "Programme B"
+    departs: { heures: ["22:00"], jours: [dimanche] }
+    minutes_max: 240
+    ouverture_max_min: 300
+    observation_seulement: true
+    stations:
+      - { vanne: valve.exemple_verger_1, station: 5 }

@@ -42,9 +42,12 @@ describe('Open-Meteo : liste blanche et coordonnées', () => {
 
   it('adressePermise refuse toute autre adresse', () => {
     expect(adressePermise(adresseMeteo({ latitude: 1, longitude: 2 }))).toBe(true);
-    for (const autre of ['http://api.open-meteo.com/v1/forecast', 'https://api.open-meteo.com/v1/archive', 'https://exemple.invalide/v1/forecast', 'https://x:y@api.open-meteo.com/v1/forecast']) {
+    for (const autre of ['http://api.open-meteo.com/v1/forecast', 'https://api.open-meteo.com/v1/archive', 'https://exemple.invalide/v1/forecast']) {
       expect(adressePermise(new URL(autre))).toBe(false);
     }
+    const avecNom = new URL(ADRESSE_OPEN_METEO);
+    avecNom.username = 'x';
+    expect(adressePermise(avecNom)).toBe(false);
   });
 
   it('les messages d\'erreur ne contiennent jamais les coordonnées', async () => {
