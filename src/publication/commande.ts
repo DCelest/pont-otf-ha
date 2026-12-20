@@ -11,7 +11,7 @@ import type { Appel } from '../zones/commandes.ts';
 import { estObjet, lireYaml } from '../zones/commun.ts';
 import type { RequeteMeteo } from '../meteo/client.ts';
 import { discoveryPlanCommune, discoveryPlanVanne } from '../plan/messages.ts';
-import { messagesPlanPublie, tachePlan, typeDuCalcul } from '../plan/commande.ts';
+import { messagesPlanPublie, tachePlan } from '../plan/commande.ts';
 import type { RequeteHa } from '../sol/historique-ha.ts';
 import { discoveryBilanVanne, messagesBilanPublie } from '../sol/messages.ts';
 import { discoveryBoutonPlan, ecouter } from './bouton.ts';
@@ -313,8 +313,8 @@ async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
       nom: 'Calcul du plan',
       prochain: prochainCalculPlan,
       // Lot 22, IE : Open-Meteo en panne → nouvelles tentatives (jusqu'à 19 h 45 le dimanche, 9 h le mercredi).
-      // Lot 23 : le dimanche, le bilan du sol (7 jours relus) ; le mercredi, le plan seul.
-      lancer: (instant) => tachePlan(appel, environnement, reglages, instant, { ...optionsPlan, reprises: true, bilan: typeDuCalcul(instant) === 'dimanche' }),
+      // Lot 24 : le bilan du sol (7 jours relus) avant le plan, le dimanche ET le mercredi (besoin version 2).
+      lancer: (instant) => tachePlan(appel, environnement, reglages, instant, { ...optionsPlan, reprises: true, bilan: true }),
     }],
     [{
       nom: 'Calcul du plan à la main',

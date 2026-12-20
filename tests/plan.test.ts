@@ -533,6 +533,10 @@ describe('npm run plan', () => {
     expect(broker.connexions).toHaveLength(0);
     expect(existsSync(fichierPlan(d, 'dimanche'))).toBe(false);
     expect(lignes.join('\n')).toContain('valve.exemple_champ_2 : besoin 0 mm → 0 min par départ');
+    // Lot 24 : le bilan relu d'abord (faux historique), le plan en version 2 ; une vanne au manque inconnu sans proposition.
+    expect(lignes[0]).toMatch(/^Bilan du sol \(relu du 2027-06-06 au 2027-06-12/);
+    expect(lignes.join('\n')).toContain('météo faux, avec le bilan du sol)');
+    expect(lignes.join('\n')).toMatch(/valve\.exemple_serre_1 : besoin 3\.9 mm \[bilan : manque de départ [\d.]+ mm, sol \d+ %, cible 20 mm ; version 1 : [\d.]+ mm\] → 2 min/);
     expect(await commandePlan(appel(['--date=2027-06-13']), { delaiMs: 0 })).toBe(0);
     expect(JSON.parse(readFileSync(fichierPlan(d, 'dimanche'), 'utf8')).semaine).toBe('2027-06-14');
     expect(JSON.parse(broker.retenus.get('pont-otf-dev/plan_semaine')!).stations).toBe(2);
@@ -613,7 +617,7 @@ describe('boucle : calcul du plan le dimanche à 18 h et le mercredi à 7 h (heu
     await broker.fermer();
   });
 
-  it('lot 23 : le mercredi à 7 h, le plan seul, sans relire le bilan du sol', async () => {
+  it('lot 24 : le mercredi à 7 h aussi, le bilan du sol relu avant le plan (besoin version 2)', async () => {
     const d = racine();
     const broker = await demarrerFauxBroker();
     let t = Date.parse('2027-06-16T04:00:00Z'); // mercredi 6 h à Paris
@@ -624,10 +628,12 @@ describe('boucle : calcul du plan le dimanche à 18 h et le mercredi à 7 h (heu
       { delaiMs: 0, horloge: { maintenant: () => t, dormir: async (ms) => void (t += ms) }, continuer: () => n++ < 2 },
     );
     expect(lignes).toContain('Prochain calcul du plan : 16/06/2027 07:00:00 (heure de Paris).');
-    expect(lignes.some((l) => l.startsWith('Plan envoyé : '))).toBe(true);
-    expect(lignes.some((l) => l.startsWith('Bilan du sol'))).toBe(false);
-    expect([...broker.retenus.keys()].some((s) => s.startsWith('pont-otf-dev/bilan/'))).toBe(false);
-    expect(existsSync(path.join(d, 'donnees', 'bilan'))).toBe(false);
+    expect(lignes.some((l) => l.startsWith('Plan et bilan du sol envoyés : '))).toBe(true);
+    expect(lignes.some((l) => l.startsWith('Bilan du sol (relu du 2027-06-09 au 2027-06-15'))).toBe(true);
+    expect([...broker.retenus.keys()].some((s) => s.startsWith('pont-otf-dev/bilan/'))).toBe(true);
+    expect(existsSync(path.join(d, 'donnees', 'bilan'))).toBe(true);
+    const plan = JSON.parse(readFileSync(fichierPlan(d, 'mercredi'), 'utf8')) as PlanSemaine;
+    expect(plan.methode).toBe('bilan');
     await broker.fermer();
   });
 });
