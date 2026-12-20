@@ -3,6 +3,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { diagnostiquerEmplacements, lireEtRanger, resumer } from './lecture.ts';
+import { compter, lignesComptage } from '../kc/comptage.ts';
 import { creerClient, lireSource } from './source.ts';
 import { ErreurOtf } from './erreurs.ts';
 
@@ -31,6 +32,9 @@ try {
     console.log(`Culture sur jardin entier : ${c.jardin} / ${c.especes.join(', ') || 'espèce inconnue'} / ${c.surfaceM2 === null ? 'surface inconnue' : `${c.surfaceM2} m²`}`);
   }
   if (d.cultures.length > 10) console.log(`… et ${d.cultures.length - 10} autres.`);
+  console.log(`Appels OTF de cette lecture : ${client.appels}.`);
+  console.log('Mesure des écarts possibles (lot 17, comptes seulement, aucun appel de plus) :');
+  for (const ligne of lignesComptage(compter(plan))) console.log(ligne);
   console.log('Lecture terminée. Rien n\'a été publié.');
 } catch (e) {
   if (e instanceof ErreurOtf) console.error(`Échec (${e.code}) : ${e.message}`);

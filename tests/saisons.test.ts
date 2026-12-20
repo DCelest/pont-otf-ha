@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { calculerKc, type Zones } from '../src/kc/calcul.ts';
+import { compter, lignesComptage } from '../src/kc/comptage.ts';
 import { semainePrevue, seriesDatees } from '../src/kc/cultures.ts';
 import { lireEspeces, type Especes } from '../src/kc/especes.ts';
 import { lireMethodes, type TableMethodes } from '../src/kc/methodes.ts';
@@ -290,5 +291,61 @@ describe('E2 (a) : séries « surface libre » dites, plus rien de silencieux', 
     const p = copie(plan);
     ajouter(p, { id: 604, season: 2027, use: 'block', plantation: '2027-W20' });
     expect(seriesDatees(p).has('604')).toBe(false);
+  });
+});
+
+describe('DA : mesure des écarts possibles (comptes seulement)', () => {
+  it('faux plan : 31 planches de 40 m portent une série de 30 m ; aucun autre écart', () => {
+    const c = compter(plan);
+    expect(c.saisons).toEqual([2026, 2027, 2028]);
+    expect(c.voisines).toEqual([
+      { saison: 2026, series: 0, avecEmplacements: 0 },
+      { saison: 2028, series: 0, avecEmplacements: 0 },
+    ]);
+    expect(c.surfaceLibre.series).toBe(0);
+    expect(c.partielles).toEqual({ planches: 31, emplacements: 31, plusieursSeries: 0, sansLongueur: 0 });
+    expect(c.recoltes).toEqual({ parMois: 0, aucune: 2 }); // phacélie et salade sans tâche
+    expect(c.passeesSansFin).toBe(0);
+  });
+
+  it('séries d\'essai : saisons voisines, surface libre, récoltes par mois, fin inconnue, deux séries sur une planche', () => {
+    const p = copie(plan);
+    ajouter(p, { id: 701, season: 2028, plantation: '2027-W46', recolte: ['2028-W10'] });
+    ajouter(p, { id: 702, season: 2026, plantation: '2026-W30' }); // saison passée sans fin connue, aucune récolte
+    ajouter(p, { id: 703, season: 2027, use: 'block', plantation: null });
+    ajouter(p, { id: 704, season: 2027, plantation: '2027-W20' });
+    (p.series.find((s) => s.id === 704)!.cultivations as Record<string, unknown>[])[0]!.harvestMonthsExpected = [7, 8];
+    // Deux séries de 15 m chacune sur les mêmes 2 planches de 40 m de « Bruyère 4 ».
+    for (const e of p.emplacements.filter((x) => x.series === 701 || x.series === 704)) e.length = 15;
+    const c = compter(p);
+    expect(c.voisines).toEqual([
+      { saison: 2026, series: 1, avecEmplacements: 1 },
+      { saison: 2028, series: 1, avecEmplacements: 1 },
+    ]);
+    expect(c.passeesSansFin).toBe(1);
+    expect(c.surfaceLibre).toMatchObject({ series: 1, avecEmplacements: 1, noms: ['Essai 703 (Poireau)'] });
+    // Les planches de « Bruyère 4 » font 40 m : 701 et 704 (15 m) et 702 (30 m) y sont courtes ; la série en bloc n'est pas comptée ici.
+    expect(c.partielles).toEqual({ planches: 31 + 2, emplacements: 31 + 6, plusieursSeries: 2, sansLongueur: 0 });
+    expect(c.recoltes).toEqual({ parMois: 1, aucune: 4 });
+    expect(lignesComptage(c).join('\n')).toContain('Cultures dont les récoltes ne sont prévues que par mois : 1.');
+  });
+
+  it('deux séries courtes sur une même planche : une planche partielle « à plusieurs séries »', () => {
+    const p = copie(plan);
+    ajouter(p, { id: 711, season: 2027, plantation: '2027-W20' });
+    ajouter(p, { id: 712, season: 2027, plantation: '2027-W20' });
+    for (const e of p.emplacements.filter((x) => x.series === 711 || x.series === 712)) e.length = 10;
+    const avant = compter(plan).partielles;
+    const apres = compter(p).partielles;
+    expect(apres.planches - avant.planches).toBe(2);
+    expect(apres.emplacements - avant.emplacements).toBe(4);
+    expect(apres.plusieursSeries).toBe(2);
+  });
+
+  it('longueur absente : comptée à part, jamais prise pour une planche entière', () => {
+    const p = copie(plan);
+    ajouter(p, { id: 721, season: 2027, plantation: '2027-W20' });
+    for (const e of p.emplacements.filter((x) => x.series === 721)) delete e.length;
+    expect(compter(p).partielles.sansLongueur).toBe(2);
   });
 });
