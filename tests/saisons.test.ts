@@ -197,12 +197,21 @@ describe('E1 : trois saisons lues', () => {
     expect(r.aTraiter).toContain('Série « Essai 506 » (Poireau) : série de la saison 2026 sans fin prévue ni récolte notée (on ne sait pas si elle est finie), ignorée.');
   });
 
-  it('vivace S−1 sans fin connue : sa série de la saison suivante prend le relais, rien à signaler', () => {
+  it('vivace S−1 sans fin connue et sans série de la même espèce ensuite : pas dite finie, à traiter, vanne inconnue', () => {
+    const p = copie(plan);
+    p.plantes.push({ id: 99, name: 'Plante-seule (fictive)' }); // aucune série de 2027 ou 2028 ne la porte
+    ajouter(p, { id: 506, season: 2026, cycle: 'perennial', plante: 99, plantation: '2024-W12' });
+    const r = calcul(p, '2027-03-01');
+    expect(r.aTraiter.some((l) => l.includes('Essai 506') && l.includes('sans fin'))).toBe(true);
+    expect(r.vannes.find((x) => x.entite === VIDE)!.aucuneCulture).toBe(false);
+  });
+
+  it('vivace S−1 sans fin connue, relayée par une série de la même espèce en S : rien à signaler', () => {
     const p = copie(plan);
     ajouter(p, { id: 507, season: 2026, cycle: 'perennial', plantation: '2024-W12' });
+    ajouter(p, { id: 510, season: 2027, cycle: 'perennial', plantation: '2024-W12', recolte: ['2027-W20'] });
     const r = calcul(p, '2027-03-01');
     expect(r.aTraiter.filter((l) => l.includes('Essai 507'))).toEqual([]);
-    expect(r.vannes.find((x) => x.entite === VIDE)!.aucuneCulture).toBe(true);
   });
 
   it('une série de la saison demandée sans fin connue court toujours (inchangé)', () => {
@@ -347,5 +356,19 @@ describe('DA : mesure des écarts possibles (comptes seulement)', () => {
     ajouter(p, { id: 721, season: 2027, plantation: '2027-W20' });
     for (const e of p.emplacements.filter((x) => x.series === 721)) delete e.length;
     expect(compter(p).partielles.sansLongueur).toBe(2);
+  });
+});
+
+describe('lecture : éléments sans identifiant', () => {
+  it('un emplacement sans identifiant lisible n\'est pas pris pour un doublon', async () => {
+    const base = faussesReponses(FAUX);
+    const f: RequeteFetch = async (url, init) => {
+      const rep = await base(url, init);
+      if (!url.pathname.endsWith('/placeList')) return rep;
+      const j = (await rep.json()) as Record<string, unknown>;
+      return { ...rep, json: async () => ({ ...j, 'hydra:member': [...(j['hydra:member'] as unknown[]), { id: {}, series: null }, { id: {}, series: null }], count: (j.count as number) + 2 }) };
+    };
+    const client = new ClientOtf({ jeton: 'faux', baseUrl: 'https://faux.invalide/0.1beta/', fetchImpl: f, horloge: horlogeVirtuelle() });
+    await expect(lirePlan(client, 2027)).rejects.toMatchObject({ code: 'forme' });
   });
 });

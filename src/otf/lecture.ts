@@ -42,8 +42,11 @@ export function saisonsLues(plan: Pick<PlanOtf, 'saison' | 'saisons'>): number[]
 function fusionner(tout: Liste, vus: Set<string | null>, ajout: Liste): void {
   for (const e of ajout) {
     const id = idRelation(e.id);
-    if (vus.has(id)) continue;
-    vus.add(id);
+    // Un élément sans identifiant lisible est gardé (verifierElements du client le refuse déjà en amont).
+    if (id !== null) {
+      if (vus.has(id)) continue;
+      vus.add(id);
+    }
     tout.push(e);
   }
 }

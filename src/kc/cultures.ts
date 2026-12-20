@@ -87,6 +87,13 @@ export function seriesDatees(plan: PlanOtf): Map<string, Serie> {
     if (a.fqn === 'semis-direct') genres.set(idRelation(a.id), 'direct-sowing');
     else if (a.fqn === 'plantation') genres.set(idRelation(a.id), 'planting');
   }
+  // Espèces d'une série de la saison demandée ou d'une suivante : une vivace passée qui s'y retrouve a été recopiée.
+  const espècesSuivantes = new Set<string | null>();
+  for (const s of plan.series) {
+    if ((s.season as number) >= plan.saison && lues.includes(s.season as number) && s.use !== 'block') {
+      for (const c of Array.isArray(s.cultivations) ? (s.cultivations as Brut[]) : []) espècesSuivantes.add(idRelation(c.plant));
+    }
+  }
   const series = new Map<string, Serie>();
   for (const s of plan.series) {
     // Une série en bloc (surface libre) est comptée à part : seriesSurfaceLibre.
@@ -137,9 +144,10 @@ export function seriesDatees(plan: PlanOtf): Map<string, Serie> {
       const debutRecolte = premiere === undefined ? null : weekStartDateKeyFromWeekKey(premiere);
       let finRecolte = derniere === undefined ? null : weekEndDateKeyFromWeekKey(derniere);
       // Série d'une saison passée sans aucune fin connue : on ne peut pas dire qu'elle est finie (0 seulement si
-      // certain). Exception, une vivace : OTF en recopie une série à chaque saison, la suivante prend le relais.
+      // certain). Exception, une vivace : OTF en recopie une série à chaque saison ; elle n'est dite finie que si
+      // la même espèce se retrouve dans une série de la saison demandée ou d'une suivante (le relais est vu).
       if (finRecolte === null && saisonSerie < plan.saison) {
-        if (s.cycle === 'perennial') finRecolte = `${saisonSerie}-12-31`;
+        if (s.cycle === 'perennial' && espècesSuivantes.has(idRelation(c.plant))) finRecolte = `${saisonSerie}-12-31`;
         else return { ok: false, serie: nom, espece, raison: `série de la saison ${saisonSerie} sans fin prévue ni récolte notée (on ne sait pas si elle est finie)` };
       }
       const miRecolte = debutRecolte !== null && finRecolte !== null && debutRecolte <= finRecolte
