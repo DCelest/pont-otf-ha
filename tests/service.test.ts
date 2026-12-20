@@ -273,7 +273,7 @@ describe('AF : vanne retirée ou renommée', () => {
   };
   const champ2 = (b: FauxBroker) => [...b.retenus.keys()].filter((s) => s.includes('champ_2'));
 
-  it('les 4 discovery de la vanne disparue sont vidées une fois, avec une ligne et une information', async () => {
+  it('les 4 discovery de la vanne disparue (et les 2 de son plan, et l\'état retenu du plan) sont vidées une fois, avec une ligne et une information', async () => {
     const d = racine();
     const broker = await demarrerFauxBroker();
     broker.retenus.set('homeassistant/sensor/pont_otf_dev/exemple_champ_2_kc/config', '{}');
@@ -283,9 +283,10 @@ describe('AF : vanne retirée ou renommée', () => {
     broker.recus.length = 0;
     const lignes: string[] = [];
     await passer(d, broker, lignes);
-    expect(broker.recus.filter((m) => m.charge === '').map((m) => m.sujet)).toEqual(
-      ['kc', 'culture_principale', 'culture_kc_max', 'part_cultivee'].map((o) => `homeassistant/sensor/pont_otf/exemple_champ_2_${o}/config`),
-    );
+    expect(broker.recus.filter((m) => m.charge === '').map((m) => m.sujet)).toEqual([
+      ...['kc', 'culture_principale', 'culture_kc_max', 'part_cultivee', 'besoin_semaine', 'duree_proposee'].map((o) => `homeassistant/sensor/pont_otf/exemple_champ_2_${o}/config`),
+      'pont-otf/plan/exemple_champ_2',
+    ]);
     // La prod ne touche jamais au dev.
     expect(champ2(broker)).toEqual(['homeassistant/sensor/pont_otf_dev/exemple_champ_2_kc/config']);
     expect(broker.recus.every((m) => !m.sujet.includes('pont_otf_dev') && !m.sujet.startsWith('pont-otf-dev/'))).toBe(true);

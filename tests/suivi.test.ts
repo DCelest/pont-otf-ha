@@ -52,7 +52,7 @@ function boucle(d: string, fetchImpl: RequeteFetch, env: Record<string, string> 
 const otf = (d: string) => faussesReponses(path.join(d, 'exemples', 'otf-faux'));
 
 describe('BA : ha:retirer avec le faux plan', () => {
-  it('retire aussi les vraies vannes, même si le broker ne rend rien : 3 communs + 4 × 6 vannes + état = 28', async () => {
+  it('retire aussi les vraies vannes, même si le broker ne rend rien : 4 communs (plan compris) + 6 × 6 vannes + état + 7 états du plan = 48', async () => {
     const d = racine();
     // zones.yaml de la ferme : une vanne inconnue de l'exemple (inventée) ; une autre seulement dans donnees/.
     writeFileSync(path.join(d, 'config', 'zones.yaml'), 'vannes:\n  - entite: valve.invente_ferme\n');
@@ -66,8 +66,12 @@ describe('BA : ha:retirer avec le faux plan', () => {
     expect(vides).toContain('homeassistant/sensor/pont_otf_dev/exemple_serre_1_kc/config');
     expect(vides).toContain('pont-otf-dev/etat');
     expect(broker.recus.every((m) => m.charge === '' && m.retain)).toBe(true);
-    expect(vides).toHaveLength(3 + 4 * 6 + 1);
-    expect(lignes.join()).toContain('28 sujets vidés');
+    expect(vides).toContain('homeassistant/sensor/pont_otf_dev/plan_semaine/config');
+    expect(vides).toContain('homeassistant/sensor/pont_otf_dev/invente_ferme_duree_proposee/config');
+    expect(vides).toContain('pont-otf-dev/plan_semaine');
+    expect(vides).toContain('pont-otf-dev/plan/invente_ancienne');
+    expect(vides).toHaveLength(4 + 6 * 6 + 1 + 1 + 6);
+    expect(lignes.join()).toContain('48 sujets vidés');
   });
 });
 

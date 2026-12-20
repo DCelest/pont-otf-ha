@@ -28,7 +28,7 @@ export function nomVanne(entite: string): string {
 const arrondi = (v: number | null, chiffres: number) => (v === null ? null : Math.round(v * 10 ** chiffres) / 10 ** chiffres);
 const enPourcent = (v: number | null) => (v === null ? null : arrondi(v * 100, 1));
 
-type Capteur = {
+export type Capteur = {
   objet: string;
   nom: string;
   sujetEtat: string;
@@ -40,9 +40,11 @@ type Capteur = {
   /** Attributs choisis dans le message d'état (sinon `attributs` : tout le message). */
   modeleAttributs?: string;
   diagnostic?: boolean;
+  /** Secondes sans nouvelle valeur avant « indisponible » (défaut : EXPIRE_APRES_S). */
+  expire?: number;
 };
 
-function discovery(env: Environnement, c: Capteur): Message {
+export function discovery(env: Environnement, c: Capteur): Message {
   const id = `${env.noeud}_${c.objet}`;
   const config = {
     name: c.nom,
@@ -50,7 +52,7 @@ function discovery(env: Environnement, c: Capteur): Message {
     default_entity_id: `sensor.${id}`,
     state_topic: c.sujetEtat,
     value_template: `{{ value_json.${c.champ} }}`,
-    expire_after: EXPIRE_APRES_S,
+    expire_after: c.expire ?? EXPIRE_APRES_S,
     icon: c.icone,
     ...(c.unite === undefined ? {} : { unit_of_measurement: c.unite }),
     ...(c.mesure ? { state_class: 'measurement' } : {}),

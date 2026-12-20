@@ -31,10 +31,13 @@ export const sujetEtatPont = (env: Environnement) => `${env.racine}/etat`;
 export const sujetAlertes = (env: Environnement) => `${env.racine}/alertes`;
 export const sujetOrphelines = (env: Environnement) => `${env.racine}/planches_orphelines`;
 export const sujetVanne = (env: Environnement, v: string) => `${env.racine}/vanne/${v}`;
+/** Plan de la semaine (lot 19) : un sujet commun et un par vanne. */
+export const sujetPlanSemaine = (env: Environnement) => `${env.racine}/plan_semaine`;
+export const sujetPlanVanne = (env: Environnement, v: string) => `${env.racine}/plan/${v}`;
 
 /** Vrai seulement pour les sujets du pont, dans son environnement. */
 export function sujetPermis(env: Environnement, sujet: string): boolean {
   const discovery = new RegExp(`^${PREFIXE_DISCOVERY}/sensor/${env.noeud}/[a-z0-9_]+/config$`);
-  const etat = new RegExp(`^${env.racine}/(etat|alertes|planches_orphelines|vanne/[a-z0-9_]+)$`);
+  const etat = new RegExp(`^${env.racine}/(etat|alertes|planches_orphelines|plan_semaine|vanne/[a-z0-9_]+|plan/[a-z0-9_]+)$`);
   return discovery.test(sujet) || etat.test(sujet);
 }

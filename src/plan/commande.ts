@@ -1,0 +1,217 @@
+// Plan de la semaine (lot 19, GD) : `npm run plan` (à la main, `--a-blanc`, `--mercredi`, en dev `--date=`), et
+// la tâche de la boucle (dimanche 18 h, mercredi 7 h, heure de Paris). Lit le plan OTF gardé, la config et la
+// météo ; publie des capteurs. N'appelle aucun service de HA, n'envoie rien à Solem, ne commande aucune vanne.
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { calculerKc } from '../kc/calcul.ts';
+import { aujourdhui, cheminConfig } from '../kc/commande.ts';
+import { chargerConfigKc } from '../kc/config.ts';
+import { lireMeteo, lireSourceMeteo, type RequeteMeteo } from '../meteo/client.ts';
+import { chargerPlan } from '../otf/charger.ts';
+import { lireCache, type PlanOtf } from '../otf/lecture.ts';
+import { lireSource } from '../otf/source.ts';
+import { lireReglagesMqtt, publier, type ReglagesMqtt } from '../publication/mqtt.ts';
+import { ecrireJournal, masquer } from '../publication/suivi.ts';
+import { lireEnvironnement, type Environnement } from '../publication/sujets.ts';
+import { isValidDateKey } from '../repris/dates.ts';
+import type { Appel } from '../zones/commandes.ts';
+import { lireYaml } from '../zones/commun.ts';
+import { calculerPlan, planEnErreur, type PlanSemaine, type TypePlan } from './calcul.ts';
+import { messagesPlan } from './messages.ts';
+import { validerSolem } from './solem.ts';
+
+/** Broker injoignable en prod : 3 nouveaux envois à 15 min (18 h 00 → 18 h 45), avant la notification de 20 h. */
+export const ESSAIS_ENVOI_PLAN = 4;
+export const PAUSE_ENVOI_PLAN_MS = 15 * 60_000;
+/** Un plan OTF plus vieux que cela est signalé (le passage de 02 h 30 le relit chaque nuit). */
+export const AGE_PLAN_OTF_ALERTE_H = 48;
+
+export const fichierPlan = (racine: string, type: TypePlan) => path.join(racine, 'donnees', `plan-${type}.json`);
+
+export type DemandePlan = {
+  racine: string;
+  env: Record<string, string | undefined>;
+  type: TypePlan;
+  maintenant?: Date;
+  /** Dev seulement : jour du calcul (avec le faux fichier météo). */
+  date?: string;
+  /** `cache` (boucle) : le plan OTF gardé par le passage de 02 h 30, aucun appel à OTF. `charger` (à la main) : comme `npm run kc`. */
+  lecture: 'cache' | 'charger';
+  /** Tests seulement. */
+  fetchMeteo?: RequeteMeteo;
+};
+
+/** Le plan du dimanche gardé dans donnees/, s'il vient des mêmes sources (sinon il ne compte pas). */
+function lireReference(racine: string, sources: { otf: string; meteo: string; environnement: string }): PlanSemaine | null {
+  try {
+    const p = JSON.parse(readFileSync(fichierPlan(racine, 'dimanche'), 'utf8')) as PlanSemaine;
+    if (p.type !== 'dimanche' || !Array.isArray(p.vannes) || typeof p.semaine !== 'string') return null;
+    if (p.source_otf !== sources.otf || p.source_meteo !== sources.meteo || p.environnement !== sources.environnement) return null;
+    return p;
+  } catch {
+    return null;
+  }
+}
+
+/** Écriture atomique de donnees/plan-<type>.json (le mercredi relit celui du dimanche). Faux si impossible. */
+export function ecrirePlan(racine: string, plan: PlanSemaine): boolean {
+  const fichier = fichierPlan(racine, plan.type);
+  try {
+    mkdirSync(path.dirname(fichier), { recursive: true });
+    writeFileSync(`${fichier}.tmp`, `${JSON.stringify(plan, null, 2)}\n`, 'utf8');
+    renameSync(`${fichier}.tmp`, fichier);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Calcule le plan ; toute erreur donne un plan « en erreur » (aucun envoi, l'erreur dite), jamais une exception. */
+export async function preparerPlan(d: DemandePlan): Promise<PlanSemaine> {
+  const maintenant = d.maintenant ?? new Date();
+  const date = d.date ?? aujourdhui(maintenant);
+  const contexte: Parameters<typeof planEnErreur>[4] = { environnement: (d.env.PONT_ENV ?? '').trim() || 'dev' };
+  try {
+    const environnement = lireEnvironnement(d.env.PONT_ENV);
+    contexte.environnement = environnement.nom;
+    const source = lireSource(d.env.SOURCE_OTF);
+    contexte.source_otf = source;
+    const sourceMeteo = lireSourceMeteo(d.env.SOURCE_METEO);
+    contexte.source_meteo = sourceMeteo;
+    if (environnement.nom === 'prod' && (source === 'faux' || sourceMeteo === 'faux')) {
+      throw new Error('PONT_ENV=prod avec SOURCE_OTF ou SOURCE_METEO à « faux » : des données inventées partiraient en prod. Refusé.');
+    }
+    if (d.date !== undefined && (environnement.nom !== 'dev' || sourceMeteo !== 'faux')) {
+      throw new Error("--date ne sert qu'en dev avec SOURCE_METEO=faux (la prévision d'Open-Meteo part d'aujourd'hui).");
+    }
+    const prodReelle = environnement.nom === 'prod' && source === 'vrai';
+    if (prodReelle) {
+      if (!d.env.OTF_SAISON) throw new Error('OTF_SAISON est vide dans .env.');
+      for (const n of ['zones', 'especes', 'solem']) {
+        if (!existsSync(path.join(d.racine, 'config', `${n}.yaml`))) throw new Error(`config/${n}.yaml manque : pas de plan.`);
+      }
+    }
+
+    let plan: PlanOtf;
+    if (d.lecture === 'cache') {
+      const saison = Number(d.env.OTF_SAISON || '2027');
+      const cache = lireCache(path.join(d.racine, 'donnees', `plan-otf-${source}.json`));
+      if (!cache || cache.saison !== saison) throw new Error(`Aucun plan OTF gardé pour la saison ${saison} dans donnees/ : le plan n'appelle pas OTF, il attend le passage de 02 h 30.`);
+      plan = cache;
+    } else plan = (await chargerPlan(d.env, d.racine)).plan;
+
+    const config = chargerConfigKc(d.racine, source, plan);
+    contexte.vannes = config.zones.vannes;
+    const fichierSolem = cheminConfig(d.racine, undefined, 'solem', source);
+    const nomSolem = path.relative(d.racine, fichierSolem).replaceAll('\\', '/');
+    if (!existsSync(fichierSolem)) throw new Error(`${nomSolem} manque : pas de plan.`);
+    const v = validerSolem(lireYaml(fichierSolem).toJS(), config.zones.vannes.map((x) => x.entite));
+    if (!v.solem) throw new Error(`${nomSolem} a ${v.erreurs.length} erreur(s) : ${v.erreurs.join(' ; ')}`);
+
+    const meteo = await lireMeteo({ source: sourceMeteo, env: d.env, racine: d.racine, maintenant, ...(d.fetchMeteo ? { fetchImpl: d.fetchMeteo } : {}) });
+    const reference = d.type === 'mercredi' ? lireReference(d.racine, { otf: source, meteo: sourceMeteo, environnement: environnement.nom }) : null;
+    const resultat = calculerPlan({
+      type: d.type, date, calculeLe: maintenant, zones: config.zones, solem: v.solem, meteo, reference,
+      kcDuJour: (jour) => calculerKc(plan, config.zones, config.especes, config.methodes, jour),
+      sources: { otf: source, environnement: environnement.nom },
+    });
+    const age = (maintenant.getTime() - Date.parse(plan.lueLe)) / 3_600_000;
+    if (age > AGE_PLAN_OTF_ALERTE_H) resultat.alertes.unshift(`Plan OTF lu le ${plan.lueLe} (plus de ${AGE_PLAN_OTF_ALERTE_H} h) : les Kc peuvent être dépassés.`);
+    resultat.alertes.push(...v.avertissements.map((a) => `${nomSolem} : ${a}`));
+    return resultat;
+  } catch (e) {
+    // Sans chemin du PC ni secret : le message part aussi dans HA.
+    const brut = e instanceof Error ? e.message : 'erreur inconnue';
+    const message = masquer(brut.split(d.racine + path.sep).join('').split(d.racine).join(''), d.env);
+    return planEnErreur(d.type, date, maintenant, message, contexte);
+  }
+}
+
+const mm = (v: number | null) => (v === null ? 'inconnu' : `${Math.round(v * 10) / 10} mm`);
+
+/** Les lignes du journal : une synthèse, et le détail par vanne si demandé. */
+export function lignesPlan(plan: PlanSemaine, detail: boolean): string[] {
+  const lignes = [`Plan de la semaine (${plan.type}, ${plan.debut} → ${plan.fin}, météo ${plan.source_meteo ?? '?'}) : ${plan.erreur ? 'non calculé' : `${plan.stations} station(s) proposée(s), ${plan.sans_proposition.length} sans proposition, ${plan.observation.length} en observation`}.`];
+  if (plan.erreur) lignes.push(`Plan non calculé : ${plan.erreur}`);
+  else lignes.push(`Résumé : ${plan.resume}`);
+  if (plan.type === 'mercredi' && !plan.erreur) lignes.push(plan.a_proposer ? 'Mercredi : écart au-delà des seuils, nouvelle proposition.' : 'Mercredi : rien à proposer (plan maintenu ou pas de plan du dimanche).');
+  if (detail) {
+    for (const v of plan.vannes) {
+      const ou = v.programme ? ` (« ${v.programme} », station ${v.station}, ${v.departs ?? '?'} départ(s), ${v.systeme} ${v.intensite_mm_h ?? '?'} mm/h)` : '';
+      if (v.situation === 'proposee') lignes.push(`  ${v.vanne} : besoin ${mm(v.besoin_mm)} → ${v.duree_min} min par départ${ou}${v.besoin_dimanche_mm !== null ? ` ; dimanche ${mm(v.besoin_dimanche_mm)}${v.depasse ? ', écart au-delà des seuils' : ''}` : ''}`);
+      else if (v.situation === 'observation') lignes.push(`  ${v.vanne} : observation, besoin ${mm(v.besoin_mm)}${v.raison ? ` (${v.raison})` : ''}${ou}`);
+      else lignes.push(`  ${v.vanne} : sans proposition (${v.raison}), besoin ${mm(v.besoin_mm)}`);
+    }
+  }
+  for (const a of plan.alertes) lignes.push(`Alerte : ${a}`);
+  return lignes;
+}
+
+export type OptionsPlan = { delaiMs?: number; fetchMeteo?: RequeteMeteo; horloge?: { maintenant(): number; dormir(ms: number): Promise<void> } };
+
+/** Le jour (heure de Paris) d'un instant de la boucle : le mercredi, recalcul ; sinon le plan du dimanche. */
+export function typeDuCalcul(instant: Date): TypePlan {
+  const jour = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Paris', weekday: 'long' }).format(instant);
+  return jour === 'Wednesday' ? 'mercredi' : 'dimanche';
+}
+
+/** La tâche de la boucle : plan OTF gardé (aucun appel à OTF), météo, calcul, donnees/, envoi. */
+export async function tachePlan(appel: Appel, environnement: Environnement, reglages: ReglagesMqtt | null, type: TypePlan, options: OptionsPlan = {}): Promise<void> {
+  const horloge = options.horloge ?? { maintenant: () => Date.now(), dormir: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
+  const plan = await preparerPlan({ racine: appel.racine, env: appel.env, type, maintenant: new Date(horloge.maintenant()), lecture: 'cache', ...(options.fetchMeteo ? { fetchMeteo: options.fetchMeteo } : {}) });
+  for (const l of lignesPlan(plan, false)) appel.ecrire(l);
+  if (!reglages) {
+    appel.ecrire("À blanc : le plan n'a pas été envoyé.");
+    return;
+  }
+  if (!ecrirePlan(appel.racine, plan)) appel.ecrire(`donnees/ non modifiable : plan-${type}.json n'est pas écrit.`);
+  const messages = messagesPlan(environnement, plan);
+  for (let essai = 1; ; essai += 1) {
+    try {
+      await publier(reglages, environnement, messages, options.delaiMs);
+      appel.ecrire(`Plan envoyé : ${messages.discovery.length} messages de discovery, ${messages.etats.length} états.`);
+      return;
+    } catch (e) {
+      const texte = e instanceof Error ? e.message : 'envoi impossible';
+      if (environnement.nom !== 'prod' || essai >= ESSAIS_ENVOI_PLAN) {
+        appel.ecrire(`${texte} Envoi du plan abandonné.`);
+        throw e;
+      }
+      appel.ecrire(`${texte} Nouvel envoi du plan dans 15 minutes.`);
+      await horloge.dormir(PAUSE_ENVOI_PLAN_MS);
+    }
+  }
+}
+
+/** `npm run plan` : un calcul à la main, puis l'envoi (ou rien avec `--a-blanc`). Code 1 si le plan est en erreur. */
+export async function commandePlan(appel: Appel, options: OptionsPlan = {}): Promise<number> {
+  const { values } = parseArgs({ args: appel.args, options: { 'a-blanc': { type: 'boolean' }, mercredi: { type: 'boolean' }, date: { type: 'string' } } });
+  const aBlanc = values['a-blanc'] ?? false;
+  const ecrire = (ligne: string) => {
+    const propre = masquer(ligne, appel.env);
+    appel.ecrire(propre);
+    if (!aBlanc) ecrireJournal(appel.racine, propre);
+  };
+  const environnement = lireEnvironnement(appel.env.PONT_ENV);
+  if (values.date !== undefined && !isValidDateKey(values.date)) throw new Error('Date invalide : écrire --date=AAAA-MM-JJ, par exemple --date=2027-06-13.');
+  // Réglages lus avant le calcul : un .env incomplet se voit tout de suite.
+  const reglages = aBlanc ? null : lireReglagesMqtt(appel.env);
+  const type: TypePlan = values.mercredi ? 'mercredi' : 'dimanche';
+  const plan = await preparerPlan({
+    racine: appel.racine, env: appel.env, type, lecture: 'charger',
+    ...(options.horloge ? { maintenant: new Date(options.horloge.maintenant()) } : {}),
+    ...(values.date !== undefined ? { date: values.date } : {}),
+    ...(options.fetchMeteo ? { fetchMeteo: options.fetchMeteo } : {}),
+  });
+  for (const l of lignesPlan(plan, true)) ecrire(l);
+  if (!reglages) {
+    ecrire("À blanc : rien n'a été envoyé ni écrit dans donnees/.");
+    return plan.erreur ? 1 : 0;
+  }
+  if (!ecrirePlan(appel.racine, plan)) ecrire(`donnees/ non modifiable : plan-${type}.json n'est pas écrit.`);
+  const messages = messagesPlan(environnement, plan);
+  await publier(reglages, environnement, messages, options.delaiMs);
+  ecrire(`Plan envoyé : ${messages.discovery.length} messages de discovery, ${messages.etats.length} états.`);
+  return plan.erreur ? 1 : 0;
+}

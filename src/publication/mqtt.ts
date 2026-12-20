@@ -94,7 +94,7 @@ export async function publier(
 
 /**
  * Retire les entités de l'environnement : message vide retenu pour chaque sujet de discovery (ceux que
- * le broker a gardés et ceux passés en argument) et pour l'état retenu du pont.
+ * le broker a gardés et ceux passés en argument) et pour les états retenus (pont, plan de la semaine).
  */
 export async function retirer(reglages: ReglagesMqtt, env: Environnement, connus: string[], attenteMs = 2000): Promise<string[]> {
   return avecConnexion(reglages, env, async (c) => {
@@ -102,7 +102,7 @@ export async function retirer(reglages: ReglagesMqtt, env: Environnement, connus
     c.on('message', (sujet, charge) => {
       if (charge.length > 0 && sujetPermis(env, sujet)) sujets.add(sujet);
     });
-    await c.subscribeAsync([`${PREFIXE_DISCOVERY}/sensor/${env.noeud}/+/config`, `${env.racine}/etat`], { qos: 1 });
+    await c.subscribeAsync([`${PREFIXE_DISCOVERY}/sensor/${env.noeud}/+/config`, `${env.racine}/etat`, `${env.racine}/plan_semaine`, `${env.racine}/plan/+`], { qos: 1 });
     await new Promise((r) => setTimeout(r, attenteMs));
     const liste = [...sujets].sort();
     const vides = liste.map((sujet) => ({ sujet, charge: '', retain: true }));

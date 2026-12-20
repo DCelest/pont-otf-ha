@@ -18,7 +18,8 @@
     "zones:brouillon": "node src/zones/brouillon-cli.ts",
     "zones:valider": "node src/zones/valider-cli.ts",
     "cultures:generer": "node scripts/generer-cultures-reference.ts",
-    "kc": "node src/kc/kc-cli.ts"
+    "kc": "node src/kc/kc-cli.ts",
+    "plan": "node src/plan/plan-cli.ts"
   },
   "dependencies": {
     "mqtt": "^5.17.0",

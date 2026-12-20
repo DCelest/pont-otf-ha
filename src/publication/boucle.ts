@@ -1,7 +1,10 @@
 // Boucle quotidienne : un passage au démarrage, puis chaque nuit à 02 h 30, heure de Paris.
+// Lot 19 : en plus, le calcul du plan de la semaine le dimanche à 18 h et le mercredi à 7 h (rendez-vous).
 
 export const HEURE_PASSAGE = { heure: 2, minute: 30 };
 export const ECART_MIN_MS = 61_000;
+/** Plan de la semaine (FA, FB) : dimanche 18 h 00 (avant la notification de 20 h) et mercredi 7 h 00. */
+export const HEURES_PLAN = { dimanche: { heure: 18, minute: 0 }, mercredi: { heure: 7, minute: 0 } };
 
 const paris = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -44,26 +47,53 @@ export function prochainPassage(maintenant: Date): Date {
   }
 }
 
+/** Le prochain calcul du plan, strictement après `apres` : dimanche 18 h ou mercredi 7 h, heure de Paris. */
+export function prochainCalculPlan(apres: Date): Date {
+  for (let jour = heureParis(apres).jour; ; jour = lendemain(jour)) {
+    const semaine = new Date(`${jour}T12:00:00Z`).getUTCDay();
+    const h = semaine === 0 ? HEURES_PLAN.dimanche : semaine === 3 ? HEURES_PLAN.mercredi : null;
+    if (!h) continue;
+    const instant = instantDuJour(jour, h.heure, h.minute);
+    if (instant.getTime() > apres.getTime()) return instant;
+  }
+}
+
+/** Une autre tâche de la boucle, à heure fixe (le plan de la semaine). */
+export type RendezVous = { nom: string; prochain(apres: Date): Date; lancer(instant: Date): Promise<unknown> };
+
 export type HorlogeBoucle = { maintenant(): number; dormir(ms: number): Promise<void> };
 
-/** `continuer` sert aux tests. Un passage qui échoue n'arrête pas la boucle. */
+/**
+ * `continuer` sert aux tests. Une tâche qui échoue n'arrête pas la boucle. `autres` : tâches à heure fixe
+ * (plan de la semaine) ; elles ne lisent pas OTF et ne tombent jamais à 02 h 30.
+ */
 export async function surveiller(
   passage: () => Promise<unknown>,
   ecrire: (l: string) => void,
   horloge: HorlogeBoucle = { maintenant: () => Date.now(), dormir: (ms) => new Promise((r) => setTimeout(r, ms)) },
   continuer: () => boolean = () => true,
+  autres: RendezVous[] = [],
 ): Promise<void> {
+  let tache: { nom: string; lancer: () => Promise<unknown> } = { nom: 'Passage', lancer: passage };
   while (continuer()) {
     try {
-      await passage();
+      await tache.lancer();
     } catch (e) {
-      ecrire(`Passage échoué : ${e instanceof Error ? e.message : 'erreur inconnue'}`);
+      ecrire(`${tache.nom} échoué : ${e instanceof Error ? e.message : 'erreur inconnue'}`);
     }
     // Au moins une minute entre deux lectures OTF (30 appels par minute au plus) : un démarrage à
     // 02 h 29 ne relit pas à 02 h 30.
-    const cible = prochainPassage(new Date(horloge.maintenant() + ECART_MIN_MS));
-    ecrire(`Prochain passage : ${cible.toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })} (heure de Paris).`);
+    const maintenant = horloge.maintenant();
+    let suivante = { nom: 'Passage', instant: prochainPassage(new Date(maintenant + ECART_MIN_MS)), lancer: passage };
+    for (const r of autres) {
+      const instant = r.prochain(new Date(maintenant));
+      if (instant.getTime() < suivante.instant.getTime()) suivante = { nom: r.nom, instant, lancer: () => r.lancer(instant) };
+    }
+    const cible = suivante.instant;
+    const quoi = suivante.nom === 'Passage' ? 'passage' : suivante.nom.charAt(0).toLowerCase() + suivante.nom.slice(1);
+    ecrire(`Prochain ${quoi} : ${cible.toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })} (heure de Paris).`);
     // Petits sommeils : l'heure est relue, un PC sorti de veille ne prend pas de retard.
     while (horloge.maintenant() < cible.getTime()) await horloge.dormir(Math.min(60_000, cible.getTime() - horloge.maintenant()));
+    tache = suivante;
   }
 }

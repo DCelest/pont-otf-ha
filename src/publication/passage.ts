@@ -4,20 +4,19 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { calculerKc, type ResultatKc, type Zones } from '../kc/calcul.ts';
-import { aujourdhui, cheminConfig } from '../kc/commande.ts';
-import { lireEspeces, type Especes } from '../kc/especes.ts';
-import { lireMethodes } from '../kc/methodes.ts';
+import { aujourdhui } from '../kc/commande.ts';
+import { chargerConfigKc } from '../kc/config.ts';
+import type { Especes } from '../kc/especes.ts';
 import type { RequeteFetch } from '../otf/client.ts';
 import { ErreurOtf } from '../otf/erreurs.ts';
 import { lireCache, lireEtRanger, type PlanOtf } from '../otf/lecture.ts';
 import { cacheRecent, reserverLecture, type Reservation } from '../otf/reprise.ts';
 import { creerClient, lireSource, type Source } from '../otf/source.ts';
-import { estObjet, jardinsDuPlan, lireYaml } from '../zones/commun.ts';
-import { validerZones } from '../zones/valider.ts';
 import { construireAlertes, type Alertes } from './alertes.ts';
 import { discoveryCommune, discoveryVanne, etatAlertes, etatPont, etatVanne, nomVanne, type EtatPont, type Message } from './messages.ts';
 import { fichierVannes, lireVannesPubliees } from './memoire-vannes.ts';
-import type { Environnement } from './sujets.ts';
+import { discoveryPlanVanne } from '../plan/messages.ts';
+import { sujetPlanVanne, type Environnement } from './sujets.ts';
 
 /** Ce qui survit d'un passage à l'autre dans la boucle : après un 401, plus aucun essai. */
 export type Memoire = { jetonRefuse: boolean };
@@ -154,26 +153,11 @@ export async function preparerPassage(d: DemandePassage): Promise<Passage> {
       plan = lecture.plan;
       etat.derniere_lecture = plan.lueLe;
 
-      const fichier = (n: string) => cheminConfig(d.racine, undefined, n, source);
-      const nom = (f: string) => path.relative(d.racine, f).replaceAll('\\', '/');
-      const contenu = (n: string) => lireYaml(fichier(n)).toJS() as unknown;
-      const brut = contenu('zones');
-      const entites = estObjet(brut) && Array.isArray(brut.vannes)
-        ? brut.vannes.flatMap((v: unknown) => (estObjet(v) && typeof v.entite === 'string' ? [v.entite] : []))
-        : [];
-      const bilan = validerZones(brut, { plan: jardinsDuPlan(plan), entitesConnues: entites });
       // Un jardin sans vanne (futur jardin) n'empêche pas de publier : il part dans les alertes.
-      const bloquantes = bilan.erreurs.filter((e) => !bilan.orphelins.includes(e));
-      if (bloquantes.length) {
-        messages.push(...bloquantes.map((e) => `zones.yaml : ${e}`));
-        throw new Error(`${nom(fichier('zones'))} a ${bloquantes.length} erreur(s) (voir npm run zones:valider).`);
-      }
-      zones = brut as Zones;
-      const noms = zones.vannes.map((v) => nomVanne(v.entite));
-      if (new Set(noms).size !== noms.length) throw new Error('Deux vannes de zones.yaml donneraient le même capteur.');
-      especes = lireEspeces(contenu('especes'), nom(fichier('especes')));
-      const methodes = lireMethodes(contenu('methodes'), nom(fichier('methodes')), Object.keys(zones.systemes));
-      resultat = calculerKc(plan, zones, especes, methodes, date);
+      const config = chargerConfigKc(d.racine, source, plan, (m) => messages.push(m));
+      zones = config.zones;
+      especes = config.especes;
+      resultat = calculerKc(plan, zones, especes, config.methodes, date);
       // La boucle qui abandonne (plus d'essai) le dit : `erreur`, même si les Kc du dernier plan sont republiés.
       etat.etat = lecture.frais ? 'ok' : d.essai && !reessayer ? 'erreur' : 'perime';
     }
@@ -202,7 +186,11 @@ export async function preparerPassage(d: DemandePassage): Promise<Passage> {
     discovery.push(...discoveryVanne(env, v.entite));
     etats.push(etatVanne(env, v, date));
   }
-  for (const v of retirees) discovery.push(...discoveryVanne(env, v).map((m) => ({ ...m, charge: '' })));
+  for (const v of retirees) {
+    discovery.push(...[...discoveryVanne(env, v), ...discoveryPlanVanne(env, v)].map((m) => ({ ...m, charge: '' })));
+    // L'état retenu de son plan de la semaine aussi.
+    etats.push({ sujet: sujetPlanVanne(env, v), charge: '', retain: true });
+  }
   // En dernier : si la connexion coupe au milieu, HA ne reçoit pas un « ok » trompeur.
   etats.push(etatPont(env, etat));
   return { discovery, etats, etat, resultat, reessayer, depuisCache, alertes, appelsOtf, vannes: { actuelles, retirees } };

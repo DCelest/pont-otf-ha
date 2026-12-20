@@ -9,13 +9,16 @@ import { lireSource } from '../otf/source.ts';
 import { isValidDateKey } from '../repris/dates.ts';
 import type { Appel } from '../zones/commandes.ts';
 import { estObjet, lireYaml } from '../zones/commun.ts';
-import { ECART_MIN_MS, finDeNuit, prochainPassage, surveiller, type HorlogeBoucle } from './boucle.ts';
-import { discoveryCommune, discoveryVanne } from './messages.ts';
+import type { RequeteMeteo } from '../meteo/client.ts';
+import { discoveryPlanCommune, discoveryPlanVanne } from '../plan/messages.ts';
+import { tachePlan, typeDuCalcul } from '../plan/commande.ts';
+import { ECART_MIN_MS, finDeNuit, prochainCalculPlan, prochainPassage, surveiller, type HorlogeBoucle } from './boucle.ts';
+import { discoveryCommune, discoveryVanne, nomVanne } from './messages.ts';
 import { lireReglagesMqtt, publier, retirer } from './mqtt.ts';
 import { ecrireVannesPubliees, fichierVannes, lireVannesPubliees } from './memoire-vannes.ts';
 import { preparerPassage, type Memoire, type Passage } from './passage.ts';
 import { ecrireBilan, ecrireJournal, masquer, type Bilan } from './suivi.ts';
-import { lireEnvironnement, sujetEtatPont, type Environnement } from './sujets.ts';
+import { lireEnvironnement, sujetEtatPont, sujetPlanSemaine, sujetPlanVanne, type Environnement } from './sujets.ts';
 
 export type OptionsEnvoi = {
   delaiMs?: number;
@@ -24,6 +27,8 @@ export type OptionsEnvoi = {
   continuer?: () => boolean;
   /** Pour les tests : remplace la lecture OTF de la boucle. */
   fetchImpl?: RequeteFetch;
+  /** Pour les tests : remplace Open-Meteo (plan de la semaine). */
+  fetchMeteo?: RequeteMeteo;
 };
 
 /** Essais de lecture OTF d'un passage de la boucle : le premier et deux nouveaux. */
@@ -250,8 +255,8 @@ async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
   }
   if (!values.surveiller) return unPassage(appel, memoire, aBlanc, options, date);
   // Une faute dans .env s'affiche tout de suite, pas chaque nuit.
-  lireEnvironnement(appel.env.PONT_ENV);
-  if (!aBlanc) lireReglagesMqtt(appel.env);
+  const environnement = lireEnvironnement(appel.env.PONT_ENV);
+  const reglages = aBlanc ? null : lireReglagesMqtt(appel.env);
   let demarrage = true;
   await surveiller(
     () => {
@@ -262,6 +267,16 @@ async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
     appel.ecrire,
     options.horloge,
     options.continuer,
+    // Plan de la semaine (lot 19) : dimanche 18 h et mercredi 7 h ; plan OTF gardé, aucun appel à OTF.
+    [{
+      nom: 'Calcul du plan',
+      prochain: prochainCalculPlan,
+      lancer: (instant) => tachePlan(appel, environnement, reglages, typeDuCalcul(instant), {
+        ...(options.delaiMs === undefined ? {} : { delaiMs: options.delaiMs }),
+        ...(options.horloge ? { horloge: options.horloge } : {}),
+        ...(options.fetchMeteo ? { fetchMeteo: options.fetchMeteo } : {}),
+      }),
+    }],
   );
   return 0;
 }
@@ -290,8 +305,12 @@ export async function commandeRetirer(appel: Appel, attenteMs?: number): Promise
   }
   const connus = [
     ...discoveryCommune(environnement).map((m) => m.sujet),
-    ...[...entites].flatMap((e) => discoveryVanne(environnement, e)).map((m) => m.sujet),
+    ...discoveryPlanCommune(environnement).map((m) => m.sujet),
+    ...[...entites].flatMap((e) => [...discoveryVanne(environnement, e), ...discoveryPlanVanne(environnement, e)]).map((m) => m.sujet),
     sujetEtatPont(environnement),
+    // États retenus du plan de la semaine.
+    sujetPlanSemaine(environnement),
+    ...[...entites].map((e) => sujetPlanVanne(environnement, nomVanne(e))),
   ];
   const faits = await retirer(reglages, environnement, [...new Set(connus)], attenteMs);
   appel.ecrire(`${environnement.appareil} : ${faits.length} sujets vidés (capteurs retirés de Home Assistant).`);

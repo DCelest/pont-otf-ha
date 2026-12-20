@@ -1,0 +1,239 @@
+// Plan de la semaine, version 1 sans bilan du sol (docs/PROPOSITION-6.md § 3 et § 4.3 ; lot 19, GB et GD).
+// Calculé le dimanche vers 18 h pour le lundi → dimanche suivants, et le mercredi vers 7 h pour les jours
+// restants (mercredi → dimanche), comparé au plan du dimanche (FB). Fonction pure : rien n'est lu, envoyé ni commandé.
+import type { ResultatKc, VanneZones, Zones } from '../kc/calcul.ts';
+import type { Meteo } from '../meteo/client.ts';
+import { addDaysToDateKey } from '../repris/dates.ts';
+import { besoinBrut, dureeParDepart, ecartDepasse, ETM_ALERTE_MM, etmDuJour, pluieUtilePrevue, type RaisonJour } from './besoin.ts';
+import { departsDansLaPeriode } from './departs.ts';
+import type { ProgrammeSolem, Solem } from './solem.ts';
+
+export type TypePlan = 'dimanche' | 'mercredi';
+
+export type RaisonSansProposition =
+  | RaisonJour
+  | 'absente_de_solem'
+  | 'programme_sans_depart'
+  | 'jours_de_depart_inconnus'
+  | 'aucun_depart_dans_la_periode'
+  | 'intensite_inconnue'
+  | 'plan_en_erreur';
+
+export type JourPlan = {
+  date: string;
+  et0_mm: number | null;
+  kc: number | null;
+  k_abri: number;
+  aucune_culture: boolean;
+  etm_mm: number | null;
+  /** Pluie prévue brute (`null` sous serre : elle n'est pas lue). */
+  pluie_mm: number | null;
+  pluie_utile_mm: number | null;
+  systeme: string;
+};
+
+export type VannePlan = {
+  vanne: string;
+  type: VanneZones['type'];
+  situation: 'proposee' | 'observation' | 'sans_proposition';
+  /** Besoin des jours visés (mm sur la surface cultivée) ; `null` si un jour est inconnu. */
+  besoin_mm: number | null;
+  /** Durée proposée par départ (min) ; `null` sans proposition ou en observation. */
+  duree_min: number | null;
+  raison: RaisonSansProposition | null;
+  programme: string | null;
+  interrupteur: string | null;
+  station: number | null;
+  systeme: string | null;
+  intensite_mm_h: number | null;
+  departs: number | null;
+  non_couvert_mm: number | null;
+  /** Mercredi : besoin des mêmes jours d'après le plan du dimanche, et l'écart dépasse-t-il les seuils. */
+  besoin_dimanche_mm: number | null;
+  depasse: boolean | null;
+  jours: JourPlan[];
+};
+
+export type Envoi = {
+  interrupteur: string;
+  programme: string;
+  /** Forme attendue par `solem_irrigation.set_program_schedule` : numéro de station → minutes. */
+  durations: Record<string, number>;
+  /** Heures de départ (enchaînement des programmateurs, GE) : vide pour l'instant, rien n'est changé. */
+  start_times: string[];
+};
+
+export type PlanSemaine = {
+  type: TypePlan;
+  /** Lundi de la semaine visée. */
+  semaine: string;
+  debut: string;
+  fin: string;
+  calcule_le: string;
+  /** Jour du calcul (`AAAA-MM-JJ`, heure de Paris ; en dev, `--date`). */
+  date_du_calcul: string;
+  methode: 'brut';
+  source_meteo: string | null;
+  source_otf: string | null;
+  environnement: string;
+  /** Nombre de stations proposées (état du capteur) ; `null` si le plan est en erreur. */
+  stations: number | null;
+  envois: Envoi[];
+  observation: Array<{ vanne: string; besoin_mm: number | null }>;
+  sans_proposition: Array<{ vanne: string; raison: RaisonSansProposition }>;
+  alertes: string[];
+  resume: string;
+  /** Dimanche : au moins un envoi. Mercredi : au moins une vanne proposée dont l'écart dépasse les seuils. */
+  a_proposer: boolean;
+  /** Mercredi : le plan du dimanche comparé (`null` s'il manque). */
+  reference: { calcule_le: string } | null;
+  erreur: string | null;
+  vannes: VannePlan[];
+};
+
+/** Le lundi de la semaine d'une date (lundi → dimanche). */
+export function lundiDe(date: string): string {
+  const jour = new Date(`${date}T12:00:00Z`).getUTCDay();
+  return addDaysToDateKey(date, -((jour + 6) % 7));
+}
+
+/** Les jours visés : dimanche → toute la semaine suivante ; mercredi → du jour du calcul au dimanche. */
+export function joursVises(type: TypePlan, date: string): { semaine: string; jours: string[] } {
+  const lundi = lundiDe(date);
+  const semaine = type === 'dimanche' ? addDaysToDateKey(lundi, 7) : lundi;
+  const debut = type === 'dimanche' ? semaine : date;
+  const fin = addDaysToDateKey(semaine, 6);
+  const jours: string[] = [];
+  for (let d = debut; d <= fin; d = addDaysToDateKey(d, 1)) jours.push(d);
+  return { semaine, jours };
+}
+
+const nomCourt = (interrupteur: string) => interrupteur.replace(/^switch\./, '').replace(/_arrosage_active$/, '');
+
+export type EntreePlan = {
+  type: TypePlan;
+  date: string;
+  calculeLe: Date;
+  zones: Zones;
+  solem: Solem;
+  meteo: Meteo;
+  /** Le calcul du Kc d'un jour (étape 4), sur le plan OTF gardé. */
+  kcDuJour: (date: string) => ResultatKc;
+  /** Mercredi : le plan du dimanche de la même semaine, mêmes sources ; `null` s'il manque. */
+  reference?: PlanSemaine | null;
+  sources: { otf: string; environnement: string };
+};
+
+export function calculerPlan(e: EntreePlan): PlanSemaine {
+  const { semaine, jours } = joursVises(e.type, e.date);
+  const alertes: string[] = [];
+  const parVanne = new Map<string, { p: ProgrammeSolem; station: number }>();
+  for (const p of e.solem.programmes) for (const s of p.stations) parVanne.set(s.vanne, { p, station: s.station });
+  const resultats = new Map(jours.map((d) => [d, e.kcDuJour(d)]));
+  const part = e.solem.reglages.part_pluie_prevue;
+  const seuils = e.solem.reglages.mercredi;
+  const reference = e.type === 'mercredi' && e.reference && e.reference.semaine === semaine && e.reference.erreur === null ? e.reference : null;
+  if (e.type === 'mercredi' && !reference) alertes.push('Pas de plan du dimanche pour cette semaine : écart non calculé, rien à proposer.');
+
+  const vannes = e.zones.vannes.map((v): VannePlan => {
+    let raisonJour: RaisonJour | null = null;
+    const js = jours.map((d): JourPlan => {
+      const vj = resultats.get(d)?.vannes.find((x) => x.entite === v.entite);
+      const m = e.meteo.jours[d];
+      const sousAbri = v.type === 'serre';
+      const kc = vj?.kc ?? null;
+      const aucune = vj?.aucuneCulture ?? false;
+      const kAbri = vj?.kAbri ?? 1;
+      const { etm_mm, raison } = etmDuJour({ et0_mm: m?.et0_mm ?? null, k_abri: kAbri, kc, aucune_culture: aucune });
+      const pluie = sousAbri ? null : (m?.pluie_mm ?? null);
+      const pluieUtile = pluieUtilePrevue(pluie, part, sousAbri);
+      raisonJour ??= raison ?? (pluieUtile === null ? 'pluie_inconnue' : null);
+      if (etm_mm !== null && etm_mm > ETM_ALERTE_MM) alertes.push(`${v.entite} : ETM de ${etm_mm.toFixed(1)} mm le ${d} (au-delà de ${ETM_ALERTE_MM} mm/j).`);
+      return { date: d, et0_mm: m?.et0_mm ?? null, kc, k_abri: kAbri, aucune_culture: aucune, etm_mm, pluie_mm: pluie, pluie_utile_mm: pluieUtile, systeme: vj?.systeme ?? v.systeme };
+    });
+    const besoin = besoinBrut(js);
+    const systemes = [...new Set(js.map((j) => j.systeme))];
+    if (systemes.length > 1) alertes.push(`${v.entite} : système d'arrosage qui change dans la semaine (${systemes.join(', ')}) ; le premier est retenu.`);
+    const systeme = systemes[0] ?? v.systeme;
+    const intensite = e.zones.systemes[systeme] ?? null;
+    const lien = parVanne.get(v.entite);
+    const base: VannePlan = {
+      vanne: v.entite, type: v.type, situation: 'sans_proposition', besoin_mm: besoin, duree_min: null, raison: null,
+      programme: lien?.p.programme ?? null, interrupteur: lien?.p.interrupteur ?? null, station: lien?.station ?? null,
+      systeme, intensite_mm_h: intensite, departs: null, non_couvert_mm: null, besoin_dimanche_mm: null, depasse: null, jours: js,
+    };
+    const sans = (raison: RaisonSansProposition): VannePlan => ({ ...base, raison });
+    if (!lien) return sans('absente_de_solem');
+    const departs = departsDansLaPeriode(lien.p.departs, jours);
+    base.departs = departs;
+    if (lien.p.observation_seulement) return { ...base, situation: 'observation', raison: besoin === null ? raisonJour : null };
+    if (besoin === null) return sans(raisonJour ?? 'kc_inconnu');
+    if (lien.p.departs.heures.length === 0) return sans('programme_sans_depart');
+    if (departs === null) return sans('jours_de_depart_inconnus');
+    if (departs === 0) return sans('aucun_depart_dans_la_periode');
+    const aucuneCulture = js.every((j) => j.aucune_culture);
+    if (!aucuneCulture && intensite === null) return sans('intensite_inconnue');
+    const d = dureeParDepart({
+      besoin_mm: besoin, intensite_mm_h: intensite ?? 1, departs,
+      minutes_min: lien.p.minutes_min ?? 0, minutes_max: lien.p.minutes_max ?? 0, aucune_culture: aucuneCulture,
+    });
+    if (d.non_couvert_mm !== null) {
+      alertes.push(`${v.entite} : besoin non couvert, ${d.non_couvert_mm.toFixed(1)} mm (plafond de ${lien.p.minutes_max} min par départ).`);
+    }
+    const proposee: VannePlan = { ...base, situation: 'proposee', duree_min: d.minutes, non_couvert_mm: d.non_couvert_mm };
+    if (reference) {
+      const avant = reference.vannes.find((x) => x.vanne === v.entite);
+      const memesJours = avant?.jours.filter((j) => jours.includes(j.date)) ?? [];
+      const ancien = memesJours.length === jours.length ? besoinBrut(memesJours) : null;
+      proposee.besoin_dimanche_mm = ancien;
+      proposee.depasse = ancien === null ? null : ecartDepasse(ancien, besoin, seuils.ecart_pct, seuils.ecart_mm);
+    }
+    return proposee;
+  });
+
+  // Envois : un par programme, dans l'ordre de solem.yaml, avec ses seules stations proposées.
+  const envois: Envoi[] = [];
+  for (const p of e.solem.programmes) {
+    const durations: Record<string, number> = {};
+    for (const s of [...p.stations].sort((a, b) => a.station - b.station)) {
+      const v = vannes.find((x) => x.vanne === s.vanne);
+      if (v?.situation === 'proposee' && v.duree_min !== null) durations[String(s.station)] = v.duree_min;
+    }
+    if (Object.keys(durations).length) envois.push({ interrupteur: p.interrupteur, programme: p.programme, durations, start_times: [] });
+  }
+  const stations = envois.reduce((n, x) => n + Object.keys(x.durations).length, 0);
+  const resume = envois.length
+    ? envois.map((x) => `${nomCourt(x.interrupteur)} « ${x.programme} » : ${Object.entries(x.durations).map(([s, m]) => `station ${s} ${m} min`).join(', ')}`).join(' ; ')
+    : 'Aucune station proposée.';
+  const depassent = vannes.filter((v) => v.depasse === true);
+  const a_proposer = e.type === 'dimanche' ? envois.length > 0 : reference !== null && envois.length > 0 && depassent.length > 0;
+  if (e.type === 'mercredi' && reference) {
+    alertes.push(depassent.length ? `Écart au plan du dimanche au-delà de ${seuils.ecart_pct} % et ${seuils.ecart_mm} mm : ${depassent.map((v) => v.vanne).join(', ')}.` : 'Plan du dimanche maintenu (aucun écart au-delà des seuils).');
+  }
+  return {
+    type: e.type, semaine, debut: jours[0] ?? semaine, fin: jours.at(-1) ?? semaine, calcule_le: e.calculeLe.toISOString(), date_du_calcul: e.date,
+    methode: 'brut', source_meteo: e.meteo.source, source_otf: e.sources.otf, environnement: e.sources.environnement,
+    stations, envois,
+    observation: vannes.filter((v) => v.situation === 'observation').map((v) => ({ vanne: v.vanne, besoin_mm: v.besoin_mm })),
+    sans_proposition: vannes.filter((v) => v.situation === 'sans_proposition').map((v) => ({ vanne: v.vanne, raison: v.raison ?? 'kc_inconnu' })),
+    alertes, resume, a_proposer, reference: reference ? { calcule_le: reference.calcule_le } : null, erreur: null, vannes,
+  };
+}
+
+/** Un plan qui n'a pas pu être calculé : aucun envoi, l'erreur dite, les vannes connues sans proposition. */
+export function planEnErreur(type: TypePlan, date: string, calculeLe: Date, message: string, contexte: {
+  vannes?: Array<{ entite: string; type: VanneZones['type'] }>; source_meteo?: string | null; source_otf?: string | null; environnement: string;
+}): PlanSemaine {
+  const { semaine, jours } = joursVises(type, date);
+  const vannes = (contexte.vannes ?? []).map((v): VannePlan => ({
+    vanne: v.entite, type: v.type, situation: 'sans_proposition', besoin_mm: null, duree_min: null, raison: 'plan_en_erreur',
+    programme: null, interrupteur: null, station: null, systeme: null, intensite_mm_h: null, departs: null, non_couvert_mm: null,
+    besoin_dimanche_mm: null, depasse: null, jours: [],
+  }));
+  return {
+    type, semaine, debut: jours[0] ?? semaine, fin: jours.at(-1) ?? semaine, calcule_le: calculeLe.toISOString(), date_du_calcul: date, methode: 'brut',
+    source_meteo: contexte.source_meteo ?? null, source_otf: contexte.source_otf ?? null, environnement: contexte.environnement,
+    stations: null, envois: [], observation: [], sans_proposition: vannes.map((v) => ({ vanne: v.vanne, raison: 'plan_en_erreur' as const })),
+    alertes: [], resume: `Plan non calculé : ${message}`, a_proposer: false, reference: null, erreur: message, vannes,
+  };
+}

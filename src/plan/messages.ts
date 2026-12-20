@@ -1,0 +1,72 @@
+// Messages MQTT du plan de la semaine (lot 19, GD) : capteurs `plan_semaine`, et par vanne `besoin_semaine` et
+// `duree_proposee`. Fonctions pures : rien n'est envoyé ici. Le pont publie, HA décide (session 6c) ; jamais
+// de sujet de commande. Une valeur inconnue reste `null`.
+import { discovery, nomVanne, type Message } from '../publication/messages.ts';
+import { sujetPlanSemaine, sujetPlanVanne, type Environnement } from '../publication/sujets.ts';
+import type { PlanSemaine, VannePlan } from './calcul.ts';
+
+/**
+ * Le plan est recalculé le dimanche et le mercredi (61 h et 107 h d'écart) : 5 jours avant « indisponible ».
+ * HA refuse de toute façon un plan de plus de 6 h (`calcule_le`).
+ */
+export const EXPIRE_PLAN_S = 5 * 24 * 3600;
+
+const arrondi = (v: number | null, chiffres: number) => (v === null ? null : Math.round(v * 10 ** chiffres) / 10 ** chiffres);
+
+export function discoveryPlanCommune(env: Environnement): Message[] {
+  return [discovery(env, { objet: 'plan_semaine', nom: 'Plan de la semaine', sujetEtat: sujetPlanSemaine(env), champ: 'stations', icone: 'mdi:calendar-week', attributs: true, expire: EXPIRE_PLAN_S })];
+}
+
+export function discoveryPlanVanne(env: Environnement, entite: string): Message[] {
+  const v = nomVanne(entite);
+  const sujetEtat = sujetPlanVanne(env, v);
+  return [
+    discovery(env, { objet: `${v}_besoin_semaine`, nom: `${v} besoin de la semaine`, sujetEtat, champ: 'besoin_mm', icone: 'mdi:water-outline', unite: 'mm', mesure: true, attributs: true, expire: EXPIRE_PLAN_S }),
+    discovery(env, { objet: `${v}_duree_proposee`, nom: `${v} durée proposée`, sujetEtat, champ: 'duree_min', icone: 'mdi:timer-outline', unite: 'min', expire: EXPIRE_PLAN_S }),
+  ];
+}
+
+function etatVannePlan(env: Environnement, plan: PlanSemaine, v: VannePlan): Message {
+  const charge = {
+    besoin_mm: arrondi(v.besoin_mm, 1),
+    duree_min: v.duree_min,
+    situation: v.situation,
+    raison: v.raison,
+    type: plan.type,
+    semaine: plan.semaine,
+    debut: plan.debut,
+    fin: plan.fin,
+    calcule_le: plan.calcule_le,
+    methode: plan.methode,
+    programme: v.programme,
+    interrupteur: v.interrupteur,
+    station: v.station,
+    systeme: v.systeme,
+    intensite_mm_h: v.intensite_mm_h,
+    departs: v.departs,
+    non_couvert_mm: arrondi(v.non_couvert_mm, 1),
+    besoin_dimanche_mm: arrondi(v.besoin_dimanche_mm, 1),
+    depasse: v.depasse,
+    etm_mm: v.jours.map((j) => arrondi(j.etm_mm, 2)),
+    pluie_utile_mm: v.jours.map((j) => arrondi(j.pluie_utile_mm, 1)),
+    et0_mm: v.jours.map((j) => arrondi(j.et0_mm, 2)),
+    kc: v.jours.map((j) => arrondi(j.kc, 3)),
+  };
+  // Retenu : un redémarrage de HA entre 18 h et 20 h ne perd pas le plan (HA vérifie `calcule_le`).
+  return { sujet: sujetPlanVanne(env, nomVanne(v.vanne)), charge: JSON.stringify(charge), retain: true };
+}
+
+/** Le capteur commun : tout le plan sauf le détail par vanne (déjà dans les capteurs de vanne). */
+export function etatPlanSemaine(env: Environnement, plan: PlanSemaine): Message {
+  const { vannes, ...reste } = plan;
+  const charge = { ...reste, observation: reste.observation.map((o) => ({ ...o, besoin_mm: arrondi(o.besoin_mm, 1) })), vannes: vannes.length };
+  return { sujet: sujetPlanSemaine(env), charge: JSON.stringify(charge), retain: true };
+}
+
+/** Discovery (capteurs de toutes les vannes connues) puis états ; le capteur commun en dernier. */
+export function messagesPlan(env: Environnement, plan: PlanSemaine): { discovery: Message[]; etats: Message[] } {
+  return {
+    discovery: [...discoveryPlanCommune(env), ...plan.vannes.flatMap((v) => discoveryPlanVanne(env, v.vanne))],
+    etats: [...plan.vannes.map((v) => etatVannePlan(env, plan, v)), etatPlanSemaine(env, plan)],
+  };
+}
