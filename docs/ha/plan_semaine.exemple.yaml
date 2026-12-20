@@ -1,4 +1,4 @@
-# Package Home Assistant : plan d'arrosage de la semaine (session 6c de docs/PROPOSITION-6.md).
+# Package Home Assistant : plan d'arrosage de la semaine (session 6c de docs/PROPOSITION-6.md, lot 21).
 # MODÈLE GÉNÉRIQUE : une seule ligne à adapter, marquée « À ADAPTER » (le téléphone). Pose et essai : PLAN-SEMAINE.md.
 #
 # Le pont calcule et publie sensor.pont_otf_plan_semaine ; ce package le propose, et n'envoie qu'après « Valider ».
@@ -31,6 +31,12 @@ input_text:
   ferme_plan_accuse:
     name: "Plan d'arrosage : accusé du dernier appel (technique)"
     max: 100
+  # Vide = toutes les stations. Sinon « programme:station », séparés par des virgules (« Programme B:2, Programme B:3 ») : les
+  # autres ne sont pas envoyées. Jamais réglé (« unknown ») ne veut PAS dire « toutes » : en réel, rien ne part.
+  ferme_plan_stations_autorisees:
+    name: "Plan d'arrosage : stations autorisées (vide = toutes)"
+    icon: mdi:filter-outline
+    max: 255
 
 automation:
   - id: ferme_plan_initialiser
@@ -212,6 +218,7 @@ script:
               'a_proposer': state_attr('sensor.pont_otf_plan_semaine', 'a_proposer'),
               'reference': state_attr('sensor.pont_otf_plan_semaine', 'reference'),
               'erreur': state_attr('sensor.pont_otf_plan_semaine', 'erreur'),
+              'meteo': state_attr('sensor.pont_otf_plan_semaine', 'meteo'),
               'envois': state_attr('sensor.pont_otf_plan_semaine', 'envois') or [],
               'alertes': state_attr('sensor.pont_otf_plan_semaine', 'alertes') or [],
               'sans_proposition': state_attr('sensor.pont_otf_plan_semaine', 'sans_proposition') or []
@@ -221,6 +228,8 @@ script:
             {{ not (is_state('input_boolean.ferme_plan_a_blanc', 'off') and is_state('input_boolean.ferme_plan_initialise', 'on')) }}
           age_h: "{{ ((as_timestamp(now()) - as_timestamp(plan.calcule_le, 0)) / 3600) | round(2) }}"
           cle: "{{ plan.semaine }}_{{ plan.type }}"
+          # Figé ici : changé avant « Valider », l'envoi réel est refusé.
+          filtre: "{{ states('input_text.ferme_plan_stations_autorisees') }}"
           # Dimanche : le lendemain 8 h. Mercredi : le jour même 20 h.
           secondes: >-
             {% set limite = today_at('20:00') if type_plan | default('') == 'mercredi' else today_at('08:00') + timedelta(days=1) %}
@@ -270,15 +279,53 @@ script:
           action_refuser: "FERME_PLAN_REFUSER_{{ cle }}_{{ as_timestamp(plan.calcule_le) | int }}"
           titre: >-
             {{ 'À BLANC : ' if a_blanc else '' }}{{ 'plan corrigé (mercredi → dimanche)' if plan.type == 'mercredi' else "plan d'arrosage de la semaine" }}
-          detail: |-
-            Du {{ plan.debut }} au {{ plan.fin }}, minutes par départ.
+          # ET0 et pluie de la période : ce qui justifie les durées. Pont 0.2.1 : pas de météo, pas de ligne.
+          ligne_meteo: >-
+            {% macro n(v) %}{{ (v | string | replace('.', ',')) if v is number else '?' }}{% endmacro %}
+            {% if plan.meteo %}{{ 'Mercredi → dimanche' if plan.type == 'mercredi' else 'Semaine' }} : ET0 {{ n(plan.meteo.et0_mm) }} mm, pluie prévue {{ n(plan.meteo.pluie_mm) }} mm (utile {{ n(plan.meteo.pluie_utile_mm) }}){% endif %}
+          ligne_filtre: >-
+            {% if filtre in ['unknown', 'unavailable'] %}{{ '' if a_blanc else 'Filtre des stations pas réglé : rien ne partira' }}
+            {% elif filtre | string | trim %}Filtre, seulement : {{ filtre }}
+            {% endif %}
+          # Chaque programme en clair. « nom » : avec le programme seulement si le programmateur en a plusieurs.
+          lignes: >-
+            {% set ns = namespace(l=[]) %}
             {% for e in plan.envois %}
-            {{ e.interrupteur | replace('switch.', '') | replace('_arrosage_active', '') }} « {{ e.programme }} »{{ '' if is_state(e.interrupteur, 'on') else ' (programmateur pas actif : sera sauté)' }} : {% for s, m in e.durations.items() %}st. {{ s }} = {{ m }} min{{ '' if loop.last else ', ' }}{% endfor %}
-
+              {% set court = e.interrupteur | string | replace('switch.', '') | replace('_arrosage_active', '') | replace('_', ' ') | title %}
+              {% set complet = court ~ ' « ' ~ e.programme ~ ' »' %}
+              {% set plusieurs = plan.envois | selectattr('interrupteur', 'eq', e.interrupteur) | list | length > 1 %}
+              {% set besoins = e.besoins_mm | default({}, true) %}
+              {% set d = namespace(l=[]) %}
+              {% for s, m in e.durations.items() %}
+                {% set b = besoins.get(s) %}
+                {% set d.l = d.l + ['st. ' ~ s ~ ' = ' ~ m ~ ' min' ~ (' (' ~ (b | string | replace('.', ',')) ~ ' mm)' if b is number else '')] %}
+              {% endfor %}
+              {% set ns.l = ns.l + [{'nom': complet if plusieurs else court, 'complet': complet, 'stations': d.l | join(', '), 'zero': e.durations.values() | select('ne', 0) | list | length == 0, 'actif': is_state(e.interrupteur, 'on')}] %}
             {% endfor %}
-            {% if plan.alertes %}Alertes : {{ plan.alertes | join(' / ') }}{% endif %}
-
-            {% if plan.sans_proposition %}Sans proposition (Solem garde la durée) : {% for s in plan.sans_proposition %}{{ s.vanne | replace('valve.', '') }} ({{ s.raison }}){{ '' if loop.last else ', ' }}{% endfor %}{% endif %}
+            {{ ns.l }}
+      - variables:
+          # Téléphone : une ligne par programme, pas de ligne vide ; le plus utile d'abord, car la fin peut être coupée.
+          texte_court: >-
+            {% set ns = namespace(l=[ligne_meteo, ligne_filtre]) %}
+            {% for p in lignes if p.actif and not p.zero %}{% set ns.l = ns.l + [p.nom ~ ' : ' ~ p.stations] %}{% endfor %}
+            {% set zeros = lignes | selectattr('zero') | map(attribute='nom') | list %}
+            {% set inactifs = lignes | rejectattr('actif') | map(attribute='nom') | list %}
+            {% if zeros %}{% set ns.l = ns.l + ['À 0 min (besoin nul) : ' ~ zeros | join(', ')] %}{% endif %}
+            {% if inactifs %}{% set ns.l = ns.l + ['Programmateur pas actif (sera sauté) : ' ~ inactifs | join(', ')] %}{% endif %}
+            {% if plan.alertes %}{% set ns.l = ns.l + ['Alertes : ' ~ plan.alertes | join(' / ') | replace('valve.', '')] %}{% endif %}
+            {% if plan.sans_proposition %}{% set ns.l = ns.l + ['Sans proposition : ' ~ plan.sans_proposition | map(attribute='vanne') | join(', ') | replace('valve.', '')] %}{% endif %}
+            {{ ns.l | select('ne', '') | join('\n') }}
+          # Home Assistant : le texte complet, avec les noms exacts des programmes.
+          detail: >-
+            {% set ns = namespace(l=['Du ' ~ plan.debut ~ ' au ' ~ plan.fin ~ ', minutes par départ.', ligne_meteo, ligne_filtre], p=[]) %}
+            {% for p in lignes %}{% set ns.p = ns.p + ['- ' ~ p.complet ~ ('' if p.actif else ' (programmateur pas actif : sera sauté)') ~ ' : ' ~ p.stations] %}{% endfor %}
+            {% set ns.l = ns.l + [ns.p | join('\n')] %}
+            {% if plan.alertes %}{% set ns.l = ns.l + ['Alertes : ' ~ plan.alertes | join(' / ')] %}{% endif %}
+            {% if plan.sans_proposition %}
+              {% set sp = namespace(l=[]) %}{% for s in plan.sans_proposition %}{% set sp.l = sp.l + [s.vanne | replace('valve.', '') ~ ' (' ~ s.raison ~ ')'] %}{% endfor %}
+              {% set ns.l = ns.l + ['Sans proposition (Solem garde la durée) : ' ~ sp.l | join(', ')] %}
+            {% endif %}
+            {{ ns.l | select('ne', '') | join('\n\n') }}
       - action: logbook.log
         data:
           name: "Plan d'arrosage"
@@ -295,7 +342,7 @@ script:
         data:
           variables:
             titre: "{{ titre }}"
-            texte: "{{ detail | truncate(1800, true, '… (suite dans Home Assistant)') }}"
+            texte: "{{ texte_court | truncate(1800, true, '… (suite dans Home Assistant)') }}"
             etiquette: ferme_plan
             boutons:
               - action: "{{ action_valider }}"
@@ -337,6 +384,7 @@ script:
                 plan: "{{ plan }}"
                 cle: "{{ cle }}"
                 a_blanc: "{{ a_blanc }}"
+                filtre: "{{ filtre }}"
         else:
           - action: logbook.log
             data:
@@ -370,7 +418,13 @@ script:
             {{ a_blanc | default(true) is false and is_state('input_boolean.ferme_plan_a_blanc', 'off')
                and is_state('input_boolean.ferme_plan_initialise', 'on') }}
           course: "appel_{{ now().timestamp() | int }}"
-          # Chaque programme, avec le motif qui le fait sauter ('' = à envoyer).
+          # Le filtre des stations, tel que proposé. Absent ou jamais réglé : « unknown », refusé en réel.
+          filtre: "{{ filtre | default('unknown') }}"
+          entrees: >-
+            {{ [] if filtre in ['unknown', 'unavailable'] else (filtre | string).split(',') | map('trim') | select('ne', '') | list }}
+          # Chaque programme : stations à envoyer (« durations »), stations écartées par le filtre (« ecartees »), et le
+          # motif qui le fait sauter ('' = à envoyer). Une entrée « programme:station » ne suffit pas si deux
+          # programmateurs ont un programme du même nom : écrire « exemple_nord/Programme B:2 ».
           programmes: >-
             {% set ns = namespace(liste=[]) %}
             {% for e in plan.envois %}
@@ -384,16 +438,34 @@ script:
               {% elif not is_state(e.interrupteur, 'on') %}{% set motif = 'programmateur indisponible' %}
               {% else %}{% set motif = '' %}
               {% endif %}
-              {% set nom = (e.interrupteur | string | replace('switch.', '') | replace('_arrosage_active', '')) ~ ' « ' ~ e.programme ~ ' »' %}
-              {% set ns.liste = ns.liste + [{'interrupteur': e.interrupteur, 'programme': e.programme, 'durations': e.durations, 'nom': nom, 'motif': motif}] %}
+              {% set court = e.interrupteur | string | replace('switch.', '') | replace('_arrosage_active', '') %}
+              {% set nom = (court | replace('_', ' ') | title) ~ ' « ' ~ e.programme ~ ' »' %}
+              {% set seul = plan.envois | selectattr('programme', 'eq', e.programme) | list | length == 1 %}
+              {% set tri = namespace(oui=[], non=[]) %}
+              {% for st in e.durations.keys() %}
+                {% set entree = e.programme ~ ':' ~ st %}
+                {% if entrees | length == 0 or (court ~ '/' ~ entree) in entrees or (seul and entree in entrees) %}{% set tri.oui = tri.oui + [st] %}
+                {% else %}{% set tri.non = tri.non + [st] %}
+                {% endif %}
+              {% endfor %}
+              {% if motif == '' and tri.oui | length == 0 %}{% set motif = 'filtre' %}{% endif %}
+              {% set ns.liste = ns.liste + [{'interrupteur': e.interrupteur, 'programme': e.programme, 'durations': dict(e.durations.items() | selectattr(0, 'in', tri.oui) | list), 'ecartees': tri.non, 'court': court, 'seul': seul, 'nom': nom, 'motif': motif}] %}
             {% endfor %}
             {{ ns.liste }}
       - variables:
           a_envoyer: "{{ programmes | selectattr('motif', 'eq', '') | list }}"
           sautes: >-
-            {% set ns = namespace(l=[]) %}{% for p in programmes if p.motif != '' %}{% set ns.l = ns.l + [p.nom ~ ' (' ~ p.motif ~ ')'] %}{% endfor %}{{ ns.l }}
+            {% set ns = namespace(l=[]) %}{% for p in programmes if p.motif not in ['', 'filtre'] %}{% set ns.l = ns.l + [p.nom ~ ' (' ~ p.motif ~ ')'] %}{% endfor %}{{ ns.l }}
           prevus: >-
             {% set ns = namespace(l=[]) %}{% for p in programmes if p.motif == '' %}{% set d = namespace(l=[]) %}{% for s, m in p.durations.items() %}{% set d.l = d.l + ['st. ' ~ s ~ ' = ' ~ m ~ ' min'] %}{% endfor %}{% set ns.l = ns.l + [p.nom ~ ' : ' ~ d.l | join(', ')] %}{% endfor %}{{ ns.l }}
+          filtrees: >-
+            {% set ns = namespace(l=[]) %}{% for p in programmes if p.motif in ['', 'filtre'] and p.ecartees %}{% set ns.l = ns.l + [p.nom ~ ' st. ' ~ p.ecartees | join(', ')] %}{% endfor %}{{ ns.l }}
+          # Une faute de frappe dans le filtre n'envoie rien ; elle est dite.
+          entrees_inconnues: >-
+            {% set ns = namespace(l=[]) %}{% for p in programmes %}{% for st in p.durations.keys() | list + p.ecartees %}{% set entree = p.programme ~ ':' ~ st %}{% set ns.l = ns.l + [p.court ~ '/' ~ entree] + ([entree] if p.seul else []) %}{% endfor %}{% endfor %}{{ entrees | reject('in', ns.l) | list }}
+          fin_filtre: >-
+            {{ (['Non envoyées (filtre) : ' ~ filtrees | join(' ; ') ~ '.'] if filtrees else [])
+               + (['Filtre, sans correspondance dans ce plan (ou nom à préciser) : ' ~ entrees_inconnues | join(', ') ~ '.'] if entrees_inconnues else []) }}
           # Définies ici, au niveau du script : les blocs plus bas les modifient, la fin les lit.
           titre_fin: "ERREUR : plan d'arrosage, envoi interrompu"
           bilan: "Vérifier les durées dans l'appli Solem."
@@ -403,6 +475,9 @@ script:
           refus: >-
             {% set aujourdhui = now().strftime('%Y-%m-%d') %}
             {% if is_state('input_text.ferme_plan_dernier_envoi', cle) %}ce plan a déjà été envoyé
+            {% elif filtre in ['unknown', 'unavailable'] %}le filtre des stations n'a jamais été réglé (input_text.ferme_plan_stations_autorisees)
+            {% elif filtre | string | trim and not entrees %}le filtre des stations est illisible
+            {% elif states('input_text.ferme_plan_stations_autorisees') | string | trim != filtre | string | trim %}le filtre des stations a changé depuis la proposition
             {% elif aujourdhui < (strptime(plan.debut, '%Y-%m-%d') - timedelta(days=1)).strftime('%Y-%m-%d') or aujourdhui > plan.fin %}hors de la période du plan ({{ plan.debut }} → {{ plan.fin }})
             {% else %}ok
             {% endif %}
@@ -414,12 +489,10 @@ script:
             sequence:
               - variables:
                   titre_fin: "Plan d'arrosage : essai à blanc"
-                  bilan: |-
-                    À blanc, rien n'a été envoyé à Solem.
-                    Aurait envoyé : {{ prevus | join(' ; ') if prevus else 'rien' }}.
-                    {% if sautes %}Sauté : {{ sautes | join(' ; ') }}.{% endif %}
-
-                    {% if refus != 'ok' %}En réel, cet envoi aurait été refusé : {{ refus }}.{% endif %}
+                  bilan: >-
+                    {{ (["À blanc, rien n'a été envoyé à Solem.", 'Aurait envoyé : ' ~ (prevus | join(' ; ') if prevus else 'rien') ~ '.']
+                        + (['Sauté : ' ~ sautes | join(' ; ') ~ '.'] if sautes else []) + fin_filtre
+                        + (['En réel, cet envoi aurait été refusé : ' ~ refus ~ '.'] if refus != 'ok' else [])) | join('\n') }}
           - conditions:
               - condition: template
                 value_template: "{{ refus != 'ok' }}"
@@ -433,7 +506,8 @@ script:
             sequence:
               - variables:
                   titre_fin: "Plan d'arrosage non envoyé"
-                  bilan: "Rien n'a été envoyé. Sauté : {{ sautes | join(' ; ') }}."
+                  bilan: >-
+                    {{ (["Rien n'a été envoyé."] + (['Sauté : ' ~ sautes | join(' ; ') ~ '.'] if sautes else []) + fin_filtre) | join('\n') }}
         # ---------- RÉEL ----------
         default:
           - action: persistent_notification.create
@@ -510,11 +584,10 @@ script:
                             sautes: "{{ sautes + [repeat.item.nom ~ ' (programmateur plus actif)'] }}"
               - variables:
                   titre_fin: "{{ \"ERREUR d'envoi du plan d'arrosage\" if echecs else \"Plan d'arrosage envoyé\" }}"
-                  bilan: |-
-                    {% if echecs %}ÉCHEC, à vérifier dans l'appli Solem : {{ echecs | join(' ; ') }}.{% endif %}
-
-                    Envoyé : {{ faits | join(' ; ') if faits else 'rien' }}.
-                    {% if sautes %}Sauté : {{ sautes | join(' ; ') }}.{% endif %}
+                  bilan: >-
+                    {{ ((["ÉCHEC, à vérifier dans l'appli Solem : " ~ echecs | join(' ; ') ~ '.'] if echecs else [])
+                        + ['Envoyé : ' ~ (faits | join(' ; ') if faits else 'rien') ~ '.']
+                        + (['Sauté : ' ~ sautes | join(' ; ') ~ '.'] if sautes else []) + fin_filtre) | join('\n') }}
       - action: logbook.log
         data:
           name: "Plan d'arrosage"
@@ -548,6 +621,7 @@ script:
       - condition: template
         value_template: >-
           {{ is_state('input_boolean.ferme_plan_a_blanc', 'off') and is_state('input_boolean.ferme_plan_initialise', 'on')
+             and states('input_text.ferme_plan_stations_autorisees') not in ['unknown', 'unavailable']
              and jeton is defined and cibles is defined and cibles | length > 0
              and cibles | select('match', '^switch[.]') | list | length == cibles | length
              and operation in ['sauvegarde', 'programme'] }}

@@ -295,7 +295,7 @@ describe('météo de la période (lot 21, IA)', () => {
   });
 
   it('nom lisible du programmateur', () => {
-    expect([nomLisible('switch.exemple_nord_arrosage_active'), nomLisible('switch.drone_9_arrosage_active')]).toEqual(['Exemple Nord', 'Drone 9']);
+    expect([nomLisible('switch.exemple_nord_arrosage_active'), nomLisible('switch.exemple_9_arrosage_active')]).toEqual(['Exemple Nord', 'Exemple 9']);
   });
 });
 

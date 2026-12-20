@@ -179,13 +179,14 @@ Validation : chaque vanne une seule fois, une station par vanne, programme et in
   "semaine": "2027-06-14",
   "calcule_le": "2027-06-13T02:31:00+02:00",
   "methode": "brut",
+  "meteo": { "et0_mm": 31.5, "pluie_mm": 6, "pluie_utile_mm": 3 },
   "envois": [
     { "interrupteur": "switch.programmateur_a_arrosage_active", "programme": "Programme A",
-      "durations": { "1": 14, "2": 9 } }
+      "durations": { "1": 14, "2": 9 }, "besoins_mm": { "1": 2.8, "2": 1.8 } }
   ],
   "sans_proposition": [ { "vanne": "valve.exemple_champ_1", "raison": "kc_inconnu" } ],
   "alertes": [ "valve.exemple_serre_2 : besoin non couvert, 6 mm" ],
-  "resume": "Programme A : station 1 14 min, station 2 9 min"
+  "resume": "Programmateur A « Programme A » : st. 1 14 min (2,8 mm), st. 2 9 min (1,8 mm)"
 }
 ```
 `durations` a la forme attendue par `set_program_schedule`. Le pont ne garde que la dernière durée **proposée** ; la durée réellement dans Solem n'est pas lisible par HA (les entités `number.*_duree_*` ne reflètent pas les programmes).

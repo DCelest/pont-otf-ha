@@ -14,7 +14,7 @@ import { discoveryPlanCommune, discoveryPlanVanne } from '../plan/messages.ts';
 import { messagesPlanPublie, tachePlan } from '../plan/commande.ts';
 import { discoveryBoutonPlan, ecouter } from './bouton.ts';
 import { ECART_MIN_MS, finDeNuit, prochainCalculPlan, prochainPassage, surveiller, type HorlogeBoucle } from './boucle.ts';
-import { discoveryCommune, discoveryVanne, EXPIRE_APRES_S, nomVanne } from './messages.ts';
+import { discoveryCommune, discoveryVanne, nomVanne } from './messages.ts';
 import { lireReglagesMqtt, publier, retirer } from './mqtt.ts';
 import { ecrireVannesPubliees, fichierVannes, lireVannesPubliees } from './memoire-vannes.ts';
 import { preparerPassage, type Memoire, type Passage } from './passage.ts';
@@ -38,6 +38,8 @@ export const PAUSE_LECTURE_MS = 30 * 60_000;
 /** Broker injoignable en prod : nouvel envoi toutes les 15 min, pendant 90 min (02 h 30 → 04 h 00) au moins, et jusqu'à 04 h 00. */
 export const PAUSE_ENVOI_MS = 15 * 60_000;
 export const DUREE_ENVOI_MS = 90 * 60_000;
+/** Republication après un redémarrage de HA : le dernier passage, s'il date de moins d'un jour (25 h : nuit du changement d'heure). */
+export const AGE_REPUBLICATION_MS = 25 * 3_600_000;
 
 const horlogeSysteme: HorlogeBoucle = { maintenant: () => Date.now(), dormir: (ms) => new Promise((r) => setTimeout(r, ms)) };
 
@@ -221,13 +223,13 @@ async function passageDeBoucle(appel: Appel, memoire: Memoire, aBlanc: boolean, 
 /**
  * HA a redémarré, ou le broker est revenu (lot 21, IB) : les états des vannes ne sont pas retenus, HA les montrerait
  * « indisponibles » jusqu'à 02 h 30. Republie le dernier passage et le dernier plan, sans rien lire ni calculer. Un
- * passage de plus de 36 h n'est pas republié : il doit rester « indisponible » (`expire_after`).
+ * passage de plus de 25 h n'est pas republié : republier relance les 36 h d'`expire_after`, un vieux Kc paraîtrait neuf.
  */
 async function republier(appel: Appel, environnement: Environnement, reglages: NonNullable<Reglages>, memoire: Memoire, quoi: 'plan' | 'tout', options: OptionsEnvoi): Promise<void> {
   const maintenant = new Date((options.horloge ?? horlogeSysteme).maintenant());
   const plan = messagesPlanPublie(appel.racine, environnement, maintenant, memoire.dernier?.vannes.actuelles);
   const p = quoi === 'tout' ? memoire.dernier : undefined;
-  if (!p || maintenant.getTime() - Date.parse(p.etat.calcule_le) >= EXPIRE_APRES_S * 1000) {
+  if (!p || maintenant.getTime() - Date.parse(p.etat.calcule_le) >= AGE_REPUBLICATION_MS) {
     await publier(reglages, environnement, plan, options.delaiMs);
     appel.ecrire(`Plan de la semaine annoncé à Home Assistant : ${plan.discovery.length} messages de discovery, ${plan.etats.length} états.`);
     return;

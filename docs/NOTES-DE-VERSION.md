@@ -1,5 +1,13 @@
 # Notes de version
 
+## 0.2.2 (décembre 2026) : durées justifiées, capteurs de retour après un redémarrage de Home Assistant
+- **Besoin visible** : le plan de la semaine donne l'ET0 cumulée, la pluie prévue et la pluie utile, et le besoin en mm de chaque station. La notification commence par « Semaine : ET0 … mm, pluie prévue … mm (utile …) », puis « Exemple Nord : st. 1 = 13 min (2,7 mm) ».
+- **Notification plus courte** sur le téléphone : une ligne par programme, programmes à 0 min et programmateurs pas actifs regroupés. Le texte complet reste dans Home Assistant.
+- **Redémarrage de Home Assistant** : le pont republie ses capteurs dans la minute, au lieu de les laisser « indisponibles » jusqu'à la nuit. Pareil si le broker redémarre.
+- `Plan de la semaine` existe dès le démarrage, « inconnu » tant que rien n'est calculé.
+- **Package : filtre « stations autorisées »** (`input_text.ferme_plan_stations_autorisees`) pour essayer l'envoi réel sur une seule station. Jamais réglé, il bloque l'envoi réel.
+- Mise à jour : publier et importer l'image (`MISE-EN-SERVICE.md`, § J), puis remplacer le package (`docs/ha/PLAN-SEMAINE.md`, « Mettre à jour le package »). Rien à changer dans `.env` ni `config/`.
+
 ## 0.2.1 (décembre 2026) : plan de la semaine proposé dans Home Assistant, à blanc
 - **Besoin 0 → 0 min** : une vanne cultivée dont le besoin de la semaine est nul (pluie prévue suffisante) est proposée à 0 min, plus au plancher. Le plancher `minutes_min` ne sert que si le besoin est plus grand que 0. Les vannes cultivées mises à 0 sont dites en alerte. Kc inconnu : toujours pas de proposition.
 - **Nouveau bouton « Recalculer le plan »** (`button.pont_otf_recalculer_plan`) : relance le calcul dans la minute (dès qu'aucune autre tâche ne tourne). Le mercredi, il calcule les jours restants ; les autres jours, la semaine suivante. Il n'envoie rien à Solem et n'appelle pas OTF. Le pont garde pour cela une connexion MQTT ouverte et n'écoute que ce sujet.

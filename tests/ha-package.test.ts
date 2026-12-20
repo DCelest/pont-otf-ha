@@ -55,7 +55,29 @@ describe('package HA du plan de la semaine', () => {
 
   it('le bilan lu à la fin du script est défini à son premier niveau (portée des variables de HA)', () => {
     const premier = (modele.script.ferme_plan_envoyer!.sequence as Objet[]).flatMap((o) => Object.keys((o.variables ?? {}) as Objet));
-    for (const v of ['titre_fin', 'bilan', 'faits', 'echecs', 'sautes', 'a_envoyer', 'refus', 'reel']) expect(premier).toContain(v);
+    for (const v of ['titre_fin', 'bilan', 'faits', 'echecs', 'sautes', 'a_envoyer', 'refus', 'reel', 'filtre', 'entrees', 'fin_filtre']) expect(premier).toContain(v);
+  });
+
+  it('texte du téléphone (lot 21) : le court part au téléphone, le complet dans Home Assistant, sans ligne vide', () => {
+    const proposer = modele.script.ferme_plan_proposer;
+    const v = Object.assign({}, ...objets(proposer).map((o) => o.variables ?? {})) as Record<string, string>;
+    expect(JSON.stringify(proposer)).toContain('"texte":"{{ texte_court | truncate(1800');
+    expect(v.texte_court).toContain("select('ne', '') | join('\\n')");
+    expect(v.texte_court).toContain('ligne_meteo');
+    expect(actions(proposer).some((o) => o.action === 'persistent_notification.create' && String((o.data as Objet).message).includes('{{ detail }}'))).toBe(true);
+  });
+
+  it('filtre des stations (lot 21, ID) : figé à la proposition, transmis à l\'envoi ; jamais réglé ou changé = refusé ; seules les stations gardées partent', () => {
+    expect(modele.input_text.ferme_plan_stations_autorisees).toMatchObject({ max: 255 });
+    const proposer = JSON.stringify(modele.script.ferme_plan_proposer);
+    expect(proposer).toContain('"filtre":"{{ states(\'input_text.ferme_plan_stations_autorisees\') }}"');
+    expect(proposer).toContain('"filtre":"{{ filtre }}"');
+    const v = Object.assign({}, ...(modele.script.ferme_plan_envoyer!.sequence as Objet[]).map((o) => o.variables ?? {})) as Record<string, string>;
+    expect(v.filtre).toBe("{{ filtre | default('unknown') }}");
+    for (const t of ["filtre in ['unknown', 'unavailable']", 'jamais été réglé', 'a changé depuis la proposition', 'illisible']) expect(v.refus).toContain(t);
+    expect(v.programmes).toContain("selectattr(0, 'in', tri.oui)");
+    const verrou = (modele.script.ferme_plan_appeler_solem!.sequence as Objet[])[0]!;
+    expect(verrou.value_template).toContain("states('input_text.ferme_plan_stations_autorisees') not in ['unknown', 'unavailable']");
   });
 
   it('interrupteur à blanc sans « initial », allumé au premier démarrage', () => {
