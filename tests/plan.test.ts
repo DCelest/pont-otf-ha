@@ -10,6 +10,9 @@ import { calculerPlan, joursVises, lundiDe, nomLisible, planEnErreur, type PlanS
 import { commandePlan, ecrirePlan, fichierPlan, preparerPlan, typeDuCalcul } from '../src/plan/commande.ts';
 import { EXPIRE_PLAN_S, messagesPlan } from '../src/plan/messages.ts';
 import { validerSolem, type Solem } from '../src/plan/solem.ts';
+import { arrosagesProposes, besoinBilan } from '../src/plan/bilan-v2.ts';
+import { addDaysToDateKey } from '../src/repris/dates.ts';
+import type { BilanSol } from '../src/sol/calcul.ts';
 import { prochainCalculPlan, surveiller } from '../src/publication/boucle.ts';
 import { commandePont } from '../src/publication/commande.ts';
 import { lireEnvironnement, sujetPermis } from '../src/publication/sujets.ts';
@@ -120,8 +123,8 @@ describe('plan du dimanche (version 1)', () => {
     const p = plan();
     expect(vanne(p, 'valve.t_vide')).toMatchObject({ situation: 'proposee', besoin_mm: 0, duree_min: 0 });
     expect(p.envois).toEqual([
-      { interrupteur: 'switch.t_serre_arrosage_active', programme: 'Serre', durations: { 1: 10 }, besoins_mm: { 1: expect.closeTo(28, 10) }, start_times: [] },
-      { interrupteur: 'switch.t_champ_arrosage_active', programme: 'Champ', durations: { 1: 0, 2: 14 }, besoins_mm: { 1: 0, 2: expect.closeTo(26.5, 10) }, start_times: [] },
+      { interrupteur: 'switch.t_serre_arrosage_active', programme: 'Serre', durations: { 1: 10 }, besoins_mm: { 1: expect.closeTo(28, 10) }, remplissages_pct: {}, manques_mm: {}, start_times: [] },
+      { interrupteur: 'switch.t_champ_arrosage_active', programme: 'Champ', durations: { 1: 0, 2: 14 }, besoins_mm: { 1: 0, 2: expect.closeTo(26.5, 10) }, remplissages_pct: {}, manques_mm: {}, start_times: [] },
     ]);
     expect(p.stations).toBe(3);
     expect(p.a_proposer).toBe(true);
@@ -262,6 +265,142 @@ describe('recalcul du mercredi (FB : 20 % et 3 mm)', () => {
       expect(vanne(p, 'valve.t_serre').besoin_dimanche_mm).toBeNull();
       expect(p.alertes).toContain('Pas de plan du dimanche pour cette semaine : écart non calculé, rien à proposer.');
     }
+  });
+});
+
+// ---------- lot 24 (session 7) : besoin version 2, avec le bilan du sol ----------
+
+/** Un bilan du sol inventé (RU 80, RAW 40, cible 20 mm : jardin ; verger 160/80/40). */
+function bilanFaux(date: string, manques: Record<string, number | null>, plus: Partial<BilanSol> = {}, soir = addDaysToDateKey(date, -1)): BilanSol {
+  return {
+    date_du_calcul: date, calcule_le: `${date}T16:00:00.000Z`, debut_suivi: '2027-06-01', relus: null, historique: null, source_meteo: 'faux',
+    methode: 'moteur-hydrique-commun 0.3.0, jeu OTF', alertes: [], erreur: null,
+    vannes: zones.vannes.map((v) => {
+      const ru = v.type === 'verger' ? 160 : 80;
+      const m = v.entite in manques ? manques[v.entite]! : 20;
+      return {
+        vanne: v.entite, type: v.type, manque_mm: m, remplissage_pct: m === null ? null : 100 * (1 - m / ru), soir_du: m === null ? null : soir,
+        ru_mm: ru, raw_mm: ru / 2, cible_mm: ru / 4, source_pluie: null, jours_inconnus: m === null ? 1 : 0,
+        raison_inconnu: m === null ? { code: 'apport_inconnu' as const, texte: 'arrosage inconnu', date: '2027-06-10', detail: 'HA_JETON est vide' } : null,
+        hypothese_depart: '', drainage_7j_mm: null, eau_perdue_7j_mm: null, arrosage_7j_mm: null, pluie_7j_mm: null, etm_7j_mm: null, jours: [], erreur: null,
+      };
+    }),
+    ...plus,
+  };
+}
+
+describe('besoin version 2 (lot 24, session 7 : avec le bilan du sol)', () => {
+  it('formules : besoin = max(0 ; Dr + Σ ETM − Σ pluie utile − cible) ; arrosages proposés à chaque départ', () => {
+    // Exemple de PROPOSITION-6 § 3.2 : 20 + 31,5 − 5 − 20 = 26,5 mm.
+    expect(besoinBilan(20, 20, SEMAINE.map(() => ({ etm_mm: 4.5, pluie_utile_mm: 5 / 7 })))).toBeCloseTo(26.5, 10);
+    expect(besoinBilan(5, 20, [{ etm_mm: 2, pluie_utile_mm: 0 }])).toBe(0);
+    expect(besoinBilan(5, 20, [{ etm_mm: null, pluie_utile_mm: 0 }])).toBeNull();
+    const a = arrosagesProposes({ heures: ['09:00', '12:00'], jours: ['lundi'] }, SEMAINE, 15, 8);
+    expect(a).toEqual([
+      { debut: '2027-06-14T07:00:00.000Z', fin: '2027-06-14T07:15:00.000Z', mm: 2, nature: 'proposed' },
+      { debut: '2027-06-14T10:00:00.000Z', fin: '2027-06-14T10:15:00.000Z', mm: 2, nature: 'proposed' },
+    ]);
+    expect(arrosagesProposes({ heures: ['09:00'], jours: 'tous' }, SEMAINE, 0, 8)).toEqual([]);
+  });
+
+  it('exemple § 3.2 : manque 15,5 mm samedi soir + dimanche (ETM 4,5) = 20 mm au départ → 26,5 mm, 14 min ; vérification', () => {
+    const p = plan({ bilan: bilanFaux('2027-06-13', { 'valve.t_champ': 15.5 }) });
+    expect(p.methode).toBe('bilan');
+    const v = vanne(p, 'valve.t_champ');
+    expect(v.methode).toBe('bilan');
+    expect(v.manque_depart_mm).toBeCloseTo(20, 10);
+    expect(v.remplissage_depart_pct).toBeCloseTo(75, 10);
+    expect(v.besoin_mm).toBeCloseTo(26.5, 10);
+    expect(v.besoin_brut_mm).toBeCloseTo(26.5, 10);
+    expect([v.situation, v.duree_min, v.cible_mm, v.raw_mm]).toEqual(['proposee', 14, 20, 40]);
+    // 14 départs × 14 min × 8 mm/h = 26,13 mm : manque prévu 20,77 ; 21,53 ; 19,3 ; 20,07 ; 18,83 ; 19,6 ; 20,37 mm.
+    const prevus = [20.767, 21.533, 19.3, 20.067, 18.833, 19.6, 20.367];
+    v.manque_prevu_mm!.forEach((m, i) => expect(m).toBeCloseTo(prevus[i]!, 2));
+    expect(v.manque_max_prevu_mm).toBeCloseTo(21.533, 2);
+    expect([v.jours_au_dela_raw, v.drainage_prevu_mm, v.plan_juste]).toEqual([[], 0, false]);
+    const envoi = p.envois.find((x) => x.programme === 'Champ')!;
+    expect(envoi.remplissages_pct).toEqual({ 1: 75, 2: 75 });
+    expect(envoi.manques_mm).toEqual({ 1: 20, 2: 20 });
+  });
+
+  it('serre en décembre : sol au-dessus de la cible → besoin 0, 0 min, dit en alerte ; version 1 donnée à côté', () => {
+    // ET0 0,5 mm/j × 0,8 × Kc 1 = 0,4 mm/j ; manque 5 → 5,4 au départ ; 5,4 + 2,8 − 20 < 0.
+    const p = plan({ meteo: meteo(() => ({ et0_mm: 0.5 })), bilan: bilanFaux('2027-06-13', { 'valve.t_serre': 5 }) });
+    const v = vanne(p, 'valve.t_serre');
+    expect(v.manque_depart_mm).toBeCloseTo(5.4, 10);
+    expect([v.situation, v.besoin_mm, v.duree_min]).toEqual(['proposee', 0, 0]);
+    expect(v.besoin_brut_mm).toBeCloseTo(2.8, 10);
+    expect(p.alertes.some((a) => a.includes('0 min proposé malgré des cultures') && a.includes('valve.t_serre'))).toBe(true);
+  });
+
+  it('manque de départ inconnu : pas de proposition (manque_inconnu), la version 1 pour information ; « aucune culture » reste à 0', () => {
+    const p = plan({ bilan: bilanFaux('2027-06-13', { 'valve.t_champ': null }) });
+    const v = vanne(p, 'valve.t_champ');
+    expect([v.situation, v.raison, v.besoin_mm, v.duree_min]).toEqual(['sans_proposition', 'manque_inconnu', null, null]);
+    expect(v.besoin_brut_mm).toBeCloseTo(26.5, 10);
+    expect(v.raison_manque).toBe('manque inconnu : arrosage inconnu le 2027-06-10 (HA_JETON est vide)');
+    expect(p.envois.find((x) => x.programme === 'Champ')!.durations).toEqual({ 1: 0 });
+    expect(p.sans_proposition).toContainEqual({ vanne: 'valve.t_champ', raison: 'manque_inconnu' });
+  });
+
+  it('bilan en erreur, d\'un autre jour ou absent (null) : aucune vanne cultivée proposée, la raison dite', () => {
+    const enErreur = plan({ bilan: { ...bilanFaux('2027-06-13', {}), erreur: 'config/sol.yaml manque' } });
+    expect(vanne(enErreur, 'valve.t_serre')).toMatchObject({ situation: 'sans_proposition', raison: 'manque_inconnu', raison_manque: 'bilan du sol en erreur : config/sol.yaml manque' });
+    expect(vanne(enErreur, 'valve.t_verger')).toMatchObject({ situation: 'observation', besoin_mm: null, raison: 'manque_inconnu' });
+    expect(vanne(enErreur, 'valve.t_vide')).toMatchObject({ situation: 'proposee', duree_min: 0 });
+    expect(vanne(plan({ bilan: bilanFaux('2027-06-06', {}) }), 'valve.t_champ').raison_manque).toBe("bilan du sol d'un autre jour (2027-06-06)");
+    const sansBilan = plan({ bilan: null });
+    expect([sansBilan.methode, vanne(sansBilan, 'valve.t_champ').raison_manque]).toEqual(['bilan', 'bilan du sol non calculé']);
+    // Sans bilan donné du tout : version 1, comme avant.
+    expect([plan().methode, vanne(plan(), 'valve.t_champ').methode]).toEqual(['brut', 'brut']);
+  });
+
+  it('Kc inconnu un jour de la semaine : la raison du jour l\'emporte sur le manque', () => {
+    const p = plan({ bilan: bilanFaux('2027-06-13', {}), kcDuJour: (d) => kcNormal(d, d === '2027-06-17' ? { 'valve.t_champ': { kc: null } } : {}) });
+    expect(vanne(p, 'valve.t_champ')).toMatchObject({ situation: 'sans_proposition', raison: 'kc_inconnu', besoin_mm: null });
+  });
+
+  it('plan juste : plafond de 10 min, manque prévu au-delà de la RAW → alerte, le plan ne change pas tout seul', () => {
+    const p = plan({
+      bilan: bilanFaux('2027-06-13', { 'valve.t_champ': 35.5 }),
+      solem: solem((s) => { ((s.programmes as Array<Record<string, unknown>>)[1]!).minutes_max = 10; }),
+    });
+    const v = vanne(p, 'valve.t_champ');
+    // 40 + 31,5 − 5 − 20 = 46,5 mm → 25 min, plafonné à 10 (18,7 mm apportés).
+    expect(v.besoin_mm).toBeCloseTo(46.5, 10);
+    expect([v.duree_min, v.plan_juste]).toEqual([10, true]);
+    expect(v.jours_au_dela_raw!.length).toBeGreaterThan(0);
+    expect(v.jours_au_dela_raw![0]).toBe('2027-06-14');
+    expect(p.alertes.some((a) => a.startsWith('valve.t_champ : plan juste, manque prévu au-delà de la RAW (40 mm) le 2027-06-14'))).toBe(true);
+  });
+
+  it('suivi qui commence aujourd\'hui : sol plein ce matin, le dimanche projeté (4,5 mm) → besoin 11 mm', () => {
+    const p = plan({ bilan: bilanFaux('2027-06-13', { 'valve.t_champ': 0 }, {}, '2027-06-13') });
+    const v = vanne(p, 'valve.t_champ');
+    expect(v.manque_depart_mm).toBeCloseTo(4.5, 10);
+    expect(v.besoin_mm).toBeCloseTo(11, 10);
+  });
+
+  it('mercredi : manque de mardi soir, aucun jour projeté ; comparé à ce que les durées du dimanche apportent', () => {
+    const dimanche = plan({ bilan: bilanFaux('2027-06-13', { 'valve.t_champ': 15.5 }) });
+    const mercredi = (manque: number) => plan({ type: 'mercredi', date: '2027-06-16', calculeLe: new Date('2027-06-16T05:00:00Z'), reference: dimanche, bilan: bilanFaux('2027-06-16', { 'valve.t_champ': manque }) });
+    // Dimanche : 14 min × 8 mm/h × 10 départs (mercredi → dimanche) / 60 = 18,67 mm.
+    // Mercredi : X + 22,5 − 5 − 20 = X − 2,5.
+    const proche = vanne(mercredi(21.17), 'valve.t_champ');
+    expect(proche.manque_depart_mm).toBe(21.17);
+    expect(proche.besoin_mm).toBeCloseTo(18.67, 10);
+    expect(proche.besoin_dimanche_mm).toBeCloseTo(18.667, 2);
+    expect([proche.depasse, mercredi(21.17).a_proposer]).toEqual([false, false]);
+    const loin = mercredi(30);
+    expect(vanne(loin, 'valve.t_champ').besoin_mm).toBeCloseTo(27.5, 10);
+    expect([vanne(loin, 'valve.t_champ').depasse, loin.a_proposer]).toEqual([true, true]);
+  });
+
+  it('messages : méthode, manque de départ, vérification dans les attributs de la vanne', () => {
+    const p = plan({ bilan: bilanFaux('2027-06-13', { 'valve.t_champ': 15.5 }) });
+    const m = messagesPlan(lireEnvironnement('dev'), p).etats.find((x) => x.sujet.includes('t_champ'))!;
+    const c = JSON.parse(m.charge) as Record<string, unknown>;
+    expect(c).toMatchObject({ methode: 'bilan', besoin_mm: 26.5, besoin_brut_mm: 26.5, manque_depart_mm: 20, remplissage_depart_pct: 75, cible_mm: 20, raw_mm: 40, manque_max_prevu_mm: 21.5, jours_au_dela_raw: [], plan_juste: false, drainage_prevu_mm: 0 });
   });
 });
 
