@@ -1,5 +1,16 @@
 # Notes de version
 
+## 0.4.0 (décembre 2026) : besoin de la semaine avec le bilan du sol (version 2)
+- **Nouveau : le besoin tient compte du sol.** Besoin = manque du sol au départ + consommation (ETM) de la période − pluie utile prévue − cible (le milieu de l'eau facile, `config/sol.yaml`), jamais moins de 0. Un sol encore au-dessus de la cible donne 0 min (en décembre, les serres sont souvent à 0).
+- Le manque de départ est celui du bilan (samedi soir), avancé jusqu'au dimanche soir sans compter l'arrosage du dimanche (un peu plus de besoin, côté prudent).
+- **Vérification** : le pont rejoue la semaine avec les durées proposées. Si le manque prévu dépasse l'eau facile (RAW) un jour, alerte « plan juste » ; le plan ne change pas tout seul. Nouveaux attributs de `besoin de la semaine` : `methode`, `besoin_brut_mm` (l'ancienne méthode, pour comparer), `manque_depart_mm`, `remplissage_depart_pct`, `cible_mm`, `raw_mm`, `manque_prevu_mm`, `manque_max_prevu_mm`, `jours_au_dela_raw`, `drainage_prevu_mm`, `plan_juste`.
+- **Manque inconnu = pas de proposition** pour la vanne (Solem garde sa durée) ; la raison et l'ancienne méthode sont données pour information. **Sans jeton HA** (`HA_JETON`), les arrosages sont inconnus : aucune vanne cultivée n'est proposée. Créer le jeton avant (`MISE-EN-SERVICE.md`, § N).
+- **Le mercredi 7 h relit aussi le bilan** (manque de mardi soir) et compare le nouveau besoin à ce que les durées du dimanche apportent jusqu'au dimanche.
+- **Vanne indisponible longtemps** : indisponible dans Home Assistant plus de 2 h cumulées dans une journée (même hors heure de départ) : ce jour devient inconnu. Seuil `indisponible_max_min` dans `config/sol.yaml` (120 si absent).
+- `npm run plan` calcule aussi le bilan (et le publie, sauf à blanc).
+- **Package** (modèle et version de la ferme) : la notification dit la méthode (« avec le bilan du sol ») et, par station, le remplissage du sol au départ (« 3,9 mm, sol 100 % »). Remplacer le package (`docs/ha/PLAN-SEMAINE.md`, « Mettre à jour le package »).
+- Mise à jour : publier la 0.3.0 d'abord (jeton HA), puis la 0.4.0 ; ajouter `indisponible_max_min: 120` à `config/sol.yaml` (facultatif). **Paquet NAS pas publié avec ce lot.**
+
 ## 0.3.0 (décembre 2026) : bilan du sol (manque et remplissage par vanne)
 - **Nouveau : bilan d'eau du sol** pour chaque vanne, avec le moteur hydrique commun (v0.3.0). Le dimanche à 18 h (avec le plan) et à chaque appui sur « Recalculer le plan », le pont relit les 7 jours d'avant : ET0 et pluie passées (même requête Open-Meteo que le plan), Kc de chaque jour, et les ouvertures des vannes dans l'historique de Home Assistant. Il les garde dans `donnees/bilan/` et recalcule le bilan depuis le début du suivi.
 - Nouveaux capteurs par vanne : `manque d'eau du sol` (mm, 0 = sol plein) et `remplissage du sol` (%). Attributs : réserve (RU), eau facile (RAW), cible, jours inconnus sur 7 jours, raison, pluie, arrosage et ETM des 7 jours.

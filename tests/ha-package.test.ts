@@ -67,6 +67,15 @@ describe('package HA du plan de la semaine', () => {
     expect(actions(proposer).some((o) => o.action === 'persistent_notification.create' && String((o.data as Objet).message).includes('{{ detail }}'))).toBe(true);
   });
 
+  it('lot 24 (pont 0.4.0) : méthode du besoin dans la ligne météo, « sol X % » par station ; absents d\'un pont plus ancien : rien ajouté', () => {
+    const v = Object.assign({}, ...objets(modele.script.ferme_plan_proposer).map((o) => o.variables ?? {})) as Record<string, string>;
+    expect(v.ligne_meteo).toContain("{'bilan': ' (avec le bilan du sol)', 'brut': ' (sans bilan)'}.get(plan.methode | default('', true), '')");
+    expect(v.lignes).toContain("{% set sols = e.remplissages_pct | default({}, true) %}");
+    expect(v.lignes).toContain("((', sol ' ~ r ~ ' %') if r is number else '')");
+    // Toujours court : une parenthèse par station, le détail (manque, vérification) reste dans les capteurs.
+    expect(v.texte_court).toContain('p.stations');
+  });
+
   it('filtre des stations (lot 21, ID) : figé à la proposition, transmis à l\'envoi ; jamais réglé ou changé = refusé ; seules les stations gardées partent', () => {
     expect(modele.input_text.ferme_plan_stations_autorisees).toMatchObject({ max: 255 });
     const proposer = JSON.stringify(modele.script.ferme_plan_proposer);

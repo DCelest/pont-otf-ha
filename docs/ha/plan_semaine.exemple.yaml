@@ -1,4 +1,5 @@
-# Package Home Assistant : plan d'arrosage de la semaine (session 6c de docs/PROPOSITION-6.md, lot 22 : bouton « Recalculer »).
+# Package Home Assistant : plan d'arrosage de la semaine (session 6c de docs/PROPOSITION-6.md, lot 22 : bouton « Recalculer » ;
+# lot 24, pont 0.4.0 : méthode du besoin et remplissage du sol par station dans la notification).
 # MODÈLE GÉNÉRIQUE : une seule ligne à adapter, marquée « À ADAPTER » (le téléphone). Pose et essai : PLAN-SEMAINE.md.
 #
 # Le pont calcule et publie sensor.pont_otf_plan_semaine ; ce package le propose, et n'envoie qu'après « Valider ».
@@ -348,9 +349,11 @@ script:
           titre: >-
             {{ 'À BLANC : ' if a_blanc else '' }}{{ 'plan corrigé (mercredi → dimanche)' if plan.type == 'mercredi' else "plan d'arrosage de la semaine" }}
           # ET0 et pluie de la période : ce qui justifie les durées. Pont 0.2.1 : pas de météo, pas de ligne.
+          # Pont 0.4.0 (lot 24) : la méthode du besoin (« avec le bilan du sol » ou « sans bilan ») ; avant : rien.
           ligne_meteo: >-
             {% macro n(v) %}{{ (v | string | replace('.', ',')) if v is number else '?' }}{% endmacro %}
-            {% if plan.meteo %}{{ 'Mercredi → dimanche' if plan.type == 'mercredi' else 'Semaine' }} : ET0 {{ n(plan.meteo.et0_mm) }} mm, pluie prévue {{ n(plan.meteo.pluie_mm) }} mm (utile {{ n(plan.meteo.pluie_utile_mm) }}){% endif %}
+            {% set methode = {'bilan': ' (avec le bilan du sol)', 'brut': ' (sans bilan)'}.get(plan.methode | default('', true), '') %}
+            {% if plan.meteo %}{{ 'Mercredi → dimanche' if plan.type == 'mercredi' else 'Semaine' }}{{ methode }} : ET0 {{ n(plan.meteo.et0_mm) }} mm, pluie prévue {{ n(plan.meteo.pluie_mm) }} mm (utile {{ n(plan.meteo.pluie_utile_mm) }}){% endif %}
           ligne_filtre: >-
             {% if filtre in ['unknown', 'unavailable'] %}{{ '' if a_blanc else 'Filtre des stations pas réglé : rien ne partira' }}
             {% elif filtre | string | trim %}Filtre, seulement : {{ filtre }}
@@ -363,10 +366,13 @@ script:
               {% set complet = court ~ ' « ' ~ e.programme ~ ' »' %}
               {% set plusieurs = plan.envois | selectattr('interrupteur', 'eq', e.interrupteur) | list | length > 1 %}
               {% set besoins = e.besoins_mm | default({}, true) %}
+              {# Pont 0.4.0 : remplissage du sol au départ (« sol 100 % » = plein) ; avant : absent, rien ajouté. #}
+              {% set sols = e.remplissages_pct | default({}, true) %}
               {% set d = namespace(l=[]) %}
               {% for s, m in e.durations.items() %}
                 {% set b = besoins.get(s) %}
-                {% set d.l = d.l + ['st. ' ~ s ~ ' = ' ~ m ~ ' min' ~ (' (' ~ (b | string | replace('.', ',')) ~ ' mm)' if b is number else '')] %}
+                {% set r = sols.get(s) %}
+                {% set d.l = d.l + ['st. ' ~ s ~ ' = ' ~ m ~ ' min' ~ (' (' ~ (b | string | replace('.', ',')) ~ ' mm' ~ ((', sol ' ~ r ~ ' %') if r is number else '') ~ ')' if b is number else '')] %}
               {% endfor %}
               {% set ns.l = ns.l + [{'nom': complet if plusieurs else court, 'complet': complet, 'stations': d.l | join(', '), 'zero': e.durations.values() | select('ne', 0) | list | length == 0, 'actif': is_state(e.interrupteur, 'on')}] %}
             {% endfor %}

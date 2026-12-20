@@ -94,6 +94,7 @@ Le filtre est redevenu « inconnu » : l'envoi réel est bloqué ; écrire la st
 
 
 ## À savoir
+- **Pont 0.4.0** (besoin avec le bilan du sol) : la ligne météo dit « (avec le bilan du sol) », et chaque station « (3,9 mm, sol 100 %) » : besoin de la période et remplissage du sol au départ. Une station au manque inconnu n'est pas citée (« Sans proposition ») ; le détail (manque, cible, vérification) est dans les attributs du capteur `… besoin de la semaine`. Une alerte « plan juste » dit que la durée ne suffira peut-être pas.
 - **0 min reste dans Solem** jusqu'au prochain plan validé. Le plan cite en alerte les vannes cultivées mises à 0.
 - Le mercredi compare au plan du dimanche **calculé**, validé ou non. Plan du dimanche refusé ou sans réponse : « plan maintenu » ne veut pas dire que Solem a ces durées.
 - **Home Assistant redémarré pendant l'attente** : le plan n'attend plus ; « Valider » répond « réponse non prise en compte ». Sans message de confirmation après « Valider », rien n'est parti : relancer (calcul, puis Exécuter).
