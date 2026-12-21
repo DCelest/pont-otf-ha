@@ -72,6 +72,9 @@ Chaque matin, trois jours de suite :
 | `METEO_LATITUDE ou METEO_LONGITUDE est vide`, `config/solem.yaml manque` | Plan de la semaine seulement : § M. |
 | `Bouton « Recalculer le plan » : Broker MQTT…` | Le pont réessaie chaque minute ; le reste n'est pas touché. |
 | `donnees/ n'est pas modifiable` | Arrêter puis démarrer le projet (le service `droits` répare). |
+| `Home Assistant injoignable (…)` (bilan du sol) | La parenthèse dit la cause : `ECONNREFUSED` (port ou HA arrêté), `ENOTFOUND` (nom mal écrit), « redirection refusée » (adresse pas directe). Vérifier `HA_URL`, puis § O. |
+| `HA_JETON est entre guillemets`, `contient un espace` ou `un caractère interdit` | Corriger la ligne `HA_JETON=` dans `.env` (une seule ligne, sans guillemets), recréer le projet (§ I). |
+| `Home Assistant a refusé le jeton (401)` | Recréer le jeton (§ N), garder **une seule** ligne `HA_JETON` dans `.env`. |
 
 ## I. Changer un réglage
 - `config/` (vannes, espèces, méthodes) : modifier le fichier, puis **redémarrer** le projet. Si le plan du cache a moins de 20 h, il est réutilisé sans appel à OTF ; sinon le pont relit OTF.
@@ -127,6 +130,13 @@ Le plan est calculé le dimanche à 18 h et le mercredi à 7 h. Au printemps et 
 7. Manque « inconnu » ? Lire l'attribut `raison_inconnu` et `historique_ha` : « HA_JETON est vide », « refusé le jeton (401) » (refaire les points 2 et 3), « indisponible au départ de … » (vanne sans liaison ce jour-là). Il redevient connu après une grosse pluie ou un arrosage qui remplit le sol.
 
 Le jeton ne sert qu'à **lire** l'historique des vannes, une fois par dimanche. Le pont n'appelle aucun service de HA. Pour le retirer : supprimer le jeton dans le profil de l'utilisateur « pont-otf ».
+
+## O. Tester la liaison avec Home Assistant (0.4.1)
+Une seule requête de lecture (`GET /api/`, avec le jeton) ; rien n'est écrit, aucun service de HA n'est appelé. Le jeton et l'adresse ne sont jamais affichés.
+- **Sur le NAS** : Container Manager → Conteneur → `pont-otf-ha` → Action → **Ouvrir le terminal** → Créer → commande `node src/sol/ha-tester-cli.ts` (les noms exacts des menus peuvent varier selon la version de DSM).
+- **Sur le PC** (avec `HA_URL` et `HA_JETON` dans le `.env` du PC) : `npm run ha:tester`.
+
+Réponses : « Home Assistant répond (200) et accepte le jeton » = tout va bien. « refuse le jeton (401) » : recréer le jeton, une seule ligne `HA_JETON`. « injoignable : connexion refusée (ECONNREFUSED) » : port ou HA arrêté. « nom de machine introuvable (ENOTFOUND) » : adresse mal écrite. « HA_JETON est entre guillemets » : retirer les guillemets.
 
 ## Sauvegarde
 Sauvegarder le dossier `pont-otf-ha` du partage Docker : `config/`, `donnees/` et `.env` (qui contient des secrets).
