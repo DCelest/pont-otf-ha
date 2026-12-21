@@ -1,6 +1,7 @@
 # Package Home Assistant : plan d'arrosage de la semaine (session 6c de docs/PROPOSITION-6.md, lot 22 : bouton « Recalculer » ;
 # lot 24, pont 0.4.0 : méthode du besoin et remplissage du sol par station dans la notification ; lot 25, pont 0.4.1 :
-# recalcul hors dimanche et mercredi proposé pour les jours restants de la semaine en cours, période dans la notification).
+# recalcul hors dimanche et mercredi proposé pour les jours restants de la semaine en cours, période dans la notification ;
+# lot 26, pont 0.5.0 : heures de départ enchaînées (start_times), envoyées avec les durées, seulement si tout le permet).
 # MODÈLE GÉNÉRIQUE : une seule ligne à adapter, marquée « À ADAPTER » (le téléphone). Pose et essai : PLAN-SEMAINE.md.
 #
 # Le pont calcule et publie sensor.pont_otf_plan_semaine ; ce package le propose, et n'envoie qu'après « Valider ».
@@ -315,6 +316,7 @@ script:
               'origine': state_attr('sensor.pont_otf_plan_semaine', 'origine'),
               'meteo': state_attr('sensor.pont_otf_plan_semaine', 'meteo'),
               'envois': state_attr('sensor.pont_otf_plan_semaine', 'envois') or [],
+              'enchainement': state_attr('sensor.pont_otf_plan_semaine', 'enchainement'),
               'alertes': state_attr('sensor.pont_otf_plan_semaine', 'alertes') or [],
               'sans_proposition': state_attr('sensor.pont_otf_plan_semaine', 'sans_proposition') or []
             } }}
@@ -476,10 +478,17 @@ script:
               {% set ns.l = ns.l + [{'nom': complet if plusieurs else court, 'complet': complet, 'stations': d.l | join(', '), 'zero': e.durations.values() | select('ne', 0) | list | length == 0, 'actif': is_state(e.interrupteur, 'on')}] %}
             {% endfor %}
             {{ ns.l }}
+          # Lot 26 (pont 0.5.0) : les heures de départ enchaînées, en une ligne (« Heures : Serre Nord 09:00, … → fin 10:38 »).
+          # Une station écartée par le filtre : les heures ne partiront pas (durées de la chaîne incomplètes). Pont plus ancien : rien.
+          ligne_heures: >-
+            {% set en = plan.enchainement %}
+            {% if en is mapping and (en.ligne | default('', true) | string | trim) %}
+              {{ en.ligne }}{{ ' (pas envoyées : filtre des stations)' if (lignes | map(attribute='stations') | join(' ')) is search('non envoyée') and plan.envois | selectattr('start_times', 'defined') | map(attribute='start_times') | select | list | length > 0 else '' }}
+            {% endif %}
       - variables:
           # Téléphone : une ligne par programme, pas de ligne vide ; le plus utile d'abord, car la fin peut être coupée.
           texte_court: >-
-            {% set ns = namespace(l=[ligne_meteo, ligne_validation, ligne_filtre]) %}
+            {% set ns = namespace(l=[ligne_meteo, ligne_validation, ligne_filtre, ligne_heures]) %}
             {% for p in lignes if p.actif and not p.zero %}{% set ns.l = ns.l + [p.nom ~ ' : ' ~ p.stations] %}{% endfor %}
             {% set zeros = lignes | selectattr('zero') | map(attribute='nom') | list %}
             {% set inactifs = lignes | rejectattr('actif') | map(attribute='nom') | list %}
@@ -490,7 +499,7 @@ script:
             {{ ns.l | select('ne', '') | join('\n') }}
           # Home Assistant : le texte complet, avec les noms exacts des programmes.
           detail: >-
-            {% set ns = namespace(l=['Du ' ~ plan.debut ~ ' au ' ~ plan.fin ~ ', minutes par départ.', ligne_meteo, ligne_validation, ligne_filtre], p=[]) %}
+            {% set ns = namespace(l=['Du ' ~ plan.debut ~ ' au ' ~ plan.fin ~ ', minutes par départ.', ligne_meteo, ligne_validation, ligne_filtre, ligne_heures], p=[]) %}
             {% for p in lignes %}{% set ns.p = ns.p + ['- ' ~ p.complet ~ ('' if p.actif else ' (programmateur pas actif : sera sauté)') ~ ' : ' ~ p.stations] %}{% endfor %}
             {% set ns.l = ns.l + [ns.p | join('\n')] %}
             {% if plan.alertes %}{% set ns.l = ns.l + ['Alertes : ' ~ plan.alertes | join(' / ')] %}{% endif %}
@@ -735,11 +744,40 @@ script:
             {% endfor %}
             {{ ns.liste }}
       - variables:
-          a_envoyer: "{{ programmes | selectattr('motif', 'eq', '') | list }}"
+          # Lot 26 (pont 0.5.0) : les heures de départ enchaînées partent avec les durées, dans le même appel, seulement si
+          # elles existent et si la chaîne est complète : aucune station écartée par le filtre, aucun programme sauté sauf
+          # « programmateur inactif » (il laisse un trou, jamais un chevauchement), et « Valider » touché hors de la plage
+          # d'arrosage de la chaîne (sinon un programme déjà passé ce matin pourrait repartir à sa nouvelle heure). '' = envoyées.
+          heures_prevues: "{{ plan.envois | map(attribute='start_times') | map('default', [], true) | select | list | length > 0 }}"
+          motif_heures: >-
+            {% set en = plan.enchainement %}
+            {% set fen = en.fenetre if en is mapping and en.fenetre is mapping else none %}
+            {% set maintenant = now().strftime('%H:%M') %}
+            {% set illisibles = namespace(n=0) %}
+            {% for e in plan.envois %}{% for h in e.start_times | default([], true) %}{% if not (h | string) is match('^([01][0-9]|2[0-3]):[0-5][0-9]$') %}{% set illisibles.n = illisibles.n + 1 %}{% endif %}{% endfor %}{% endfor %}
+            {% if not heures_prevues %}aucune heure calculée
+            {% elif fen is none or not (fen.debut | default('') | string) is match('^[0-2][0-9]:[0-5][0-9]$') or not (fen.fin | default('') | string) is match('^[0-2][0-9]:[0-5][0-9]$') %}plage d'arrosage inconnue
+            {% elif illisibles.n > 0 %}heures illisibles
+            {% elif programmes | selectattr('ecartees') | list | length > 0 or programmes | selectattr('motif', 'eq', 'filtre') | list | length > 0 %}des stations sont écartées par le filtre
+            {% elif programmes | rejectattr('motif', 'in', ['', 'programmateur inactif']) | list | length > 0 %}un programme est sauté
+            {% elif fen.debut <= maintenant and maintenant < fen.fin %}« Valider » touché pendant l'arrosage de la chaîne ({{ fen.debut }} → {{ fen.fin }})
+            {% else %}
+            {% endif %}
+          a_envoyer: >-
+            {% set ns = namespace(l=[]) %}
+            {% set avec = heures_prevues and motif_heures == '' %}
+            {% for p in programmes | selectattr('motif', 'eq', '') %}
+              {% set e = plan.envois | selectattr('interrupteur', 'eq', p.interrupteur) | selectattr('programme', 'eq', p.programme) | first %}
+              {% set ns.l = ns.l + [dict(p, start_times=(e.start_times | default([], true) | list if avec else []))] %}
+            {% endfor %}
+            {{ ns.l }}
           sautes: >-
             {% set ns = namespace(l=[]) %}{% for p in programmes if p.motif not in ['', 'filtre'] %}{% set ns.l = ns.l + [p.nom ~ ' (' ~ p.motif ~ ')'] %}{% endfor %}{{ ns.l }}
           prevus: >-
-            {% set ns = namespace(l=[]) %}{% for p in programmes if p.motif == '' %}{% set d = namespace(l=[]) %}{% for s, m in p.durations.items() %}{% set d.l = d.l + ['st. ' ~ s ~ ' = ' ~ m ~ ' min'] %}{% endfor %}{% set ns.l = ns.l + [p.nom ~ ' : ' ~ d.l | join(', ')] %}{% endfor %}{{ ns.l }}
+            {% set ns = namespace(l=[]) %}{% for p in a_envoyer %}{% set d = namespace(l=[]) %}{% for s, m in p.durations.items() %}{% set d.l = d.l + ['st. ' ~ s ~ ' = ' ~ m ~ ' min'] %}{% endfor %}{% set ns.l = ns.l + [p.nom ~ ' : ' ~ d.l | join(', ') ~ ((', départ ' ~ p.start_times | join(' et ')) if p.start_times else '')] %}{% endfor %}{{ ns.l }}
+          # Lot 26 : heures calculées mais pas envoyées : dit, avec la raison.
+          fin_heures: >-
+            {{ ['Heures de départ non envoyées (' ~ motif_heures ~ ') : Solem garde ses heures.'] if heures_prevues and motif_heures != '' else [] }}
           filtrees: >-
             {% set ns = namespace(l=[]) %}{% for p in programmes if p.motif in ['', 'filtre'] and p.ecartees %}{% set ns.l = ns.l + [p.nom ~ ' st. ' ~ p.ecartees | join(', ')] %}{% endfor %}{{ ns.l }}
           # Une faute de frappe dans le filtre n'envoie rien ; elle est dite.
@@ -773,7 +811,7 @@ script:
                   titre_fin: "Plan d'arrosage : essai à blanc"
                   bilan: >-
                     {{ (["À blanc, rien n'a été envoyé à Solem.", 'Aurait envoyé : ' ~ (prevus | join(' ; ') if prevus else 'rien') ~ '.']
-                        + (['Sauté : ' ~ sautes | join(' ; ') ~ '.'] if sautes else []) + fin_filtre
+                        + (['Sauté : ' ~ sautes | join(' ; ') ~ '.'] if sautes else []) + fin_filtre + fin_heures
                         + (['En réel, cet envoi aurait été refusé : ' ~ refus ~ '.'] if refus != 'ok' else [])) | join('\n') }}
           - conditions:
               - condition: template
@@ -832,7 +870,7 @@ script:
                     - variables:
                         jeton: "{{ course }}_{{ repeat.index }}"
                         durees: >-
-                          {% set d = namespace(l=[]) %}{% for s, m in repeat.item.durations.items() %}{% set d.l = d.l + ['st. ' ~ s ~ ' = ' ~ m ~ ' min'] %}{% endfor %}{{ d.l | join(', ') }}
+                          {% set d = namespace(l=[]) %}{% for s, m in repeat.item.durations.items() %}{% set d.l = d.l + ['st. ' ~ s ~ ' = ' ~ m ~ ' min'] %}{% endfor %}{{ d.l | join(', ') ~ ((', départ ' ~ repeat.item.start_times | join(' et ')) if repeat.item.start_times else '') }}
                         # Relu juste avant l'envoi : le programmateur a pu être coupé entre-temps.
                         actif: "{{ is_state(repeat.item.interrupteur, 'on') }}"
                         # Lot 25 (ND) : le filtre des stations, relu juste avant chaque appel : changé pendant l'envoi = arrêt.
@@ -851,6 +889,7 @@ script:
                               jeton: "{{ jeton }}"
                               programme: "{{ repeat.item.programme }}"
                               durations: "{{ repeat.item.durations }}"
+                              start_times: "{{ repeat.item.start_times }}"
                         - wait_template: "{{ is_state('input_text.ferme_plan_accuse', jeton) }}"
                           timeout: "00:02:00"
                           continue_on_timeout: true
@@ -871,7 +910,7 @@ script:
                   bilan: >-
                     {{ ((["ÉCHEC, à vérifier dans l'appli Solem : " ~ echecs | join(' ; ') ~ '.'] if echecs else [])
                         + ['Envoyé : ' ~ (faits | join(' ; ') if faits else 'rien') ~ '.']
-                        + (['Sauté : ' ~ sautes | join(' ; ') ~ '.'] if sautes else []) + fin_filtre) | join('\n') }}
+                        + (['Sauté : ' ~ sautes | join(' ; ') ~ '.'] if sautes else []) + fin_filtre + fin_heures) | join('\n') }}
       - action: logbook.log
         data:
           name: "Plan d'arrosage"
@@ -895,7 +934,8 @@ script:
             boutons: []
 
   # Les deux seuls appels à Solem de ce package. Lancé à part (script.turn_on) : une erreur l'arrête avant l'accusé,
-  # et « envoyer » le voit. Ne pas lancer à la main. Les heures de départ (start_times) ne sont jamais envoyées (GE).
+  # et « envoyer » le voit. Ne pas lancer à la main. Lot 26 : les heures de départ (start_times), si « envoyer » en
+  # donne, partent dans le même appel que les durées ; liste vide ou absente : les heures de Solem ne changent pas.
   ferme_plan_appeler_solem:
     alias: "Ferme plan appeler Solem (ne pas lancer à la main)"
     mode: parallel
@@ -916,6 +956,11 @@ script:
              and durations is defined and durations | length > 0
              and durations.values() | select('integer') | list | length == durations | length
              and durations.values() | min >= 0 and durations.values() | max <= 240) }}
+      # Lot 26 : les heures, une seconde fois : une liste (vide permise) de 1 à 4 heures HH:MM.
+      - condition: template
+        value_template: >-
+          {{ start_times is not defined or start_times is none or ((start_times is sequence and start_times is not string and start_times is not mapping) and start_times | length <= 4
+             and start_times | map('string') | select('match', '^([01][0-9]|2[0-3]):[0-5][0-9]$') | list | length == start_times | length) }}
       - choose:
           - conditions:
               - condition: template
@@ -926,6 +971,17 @@ script:
                   entity_id: "{{ cibles }}"
                 data:
                   name: "{{ nom_sauvegarde }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ operation == 'programme' and start_times is defined and (start_times is sequence and start_times is not string and start_times is not mapping) and start_times | length > 0 }}"
+            sequence:
+              - action: solem_irrigation.set_program_schedule
+                target:
+                  entity_id: "{{ cibles }}"
+                data:
+                  program: "{{ programme }}"
+                  durations: "{{ durations }}"
+                  start_times: "{{ start_times }}"
           - conditions:
               - condition: template
                 value_template: "{{ operation == 'programme' }}"

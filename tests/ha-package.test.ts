@@ -40,22 +40,22 @@ describe('package HA du plan de la semaine', () => {
     ]);
   });
 
-  it('les deux appels à Solem sont dans un seul script, derrière le verrou « à blanc » ; durations seulement', () => {
+  it('les deux appels à Solem sont dans un seul script, derrière le verrou « à blanc » ; durations, et start_times seulement s\'il y en a (lot 26)', () => {
     const { ferme_plan_appeler_solem: appel, ...autres } = modele.script;
     expect(noms([autres, modele.automation]).filter((n) => n.startsWith('solem'))).toEqual([]);
     const verrou = (appel!.sequence as Objet[])[0]!;
     expect(verrou.condition).toBe('template');
     expect(verrou.value_template).toContain("is_state('input_boolean.ferme_plan_a_blanc', 'off')");
     const envoi = actions(appel).filter((o) => o.action === 'solem_irrigation.set_program_schedule');
-    expect(envoi).toHaveLength(1);
-    expect(Object.keys(envoi[0]!.data as Objet).sort()).toEqual(['durations', 'program']);
+    expect(envoi).toHaveLength(2);
+    expect(envoi.map((o) => Object.keys(o.data as Objet).sort())).toEqual([['durations', 'program', 'start_times'], ['durations', 'program']]);
     // Aucune erreur masquée : l'accusé n'est écrit qu'après un appel réussi.
     expect(objets(modele).some((o) => 'continue_on_error' in o)).toBe(false);
   });
 
   it('le bilan lu à la fin du script est défini à son premier niveau (portée des variables de HA)', () => {
     const premier = (modele.script.ferme_plan_envoyer!.sequence as Objet[]).flatMap((o) => Object.keys((o.variables ?? {}) as Objet));
-    for (const v of ['titre_fin', 'bilan', 'faits', 'echecs', 'sautes', 'a_envoyer', 'refus', 'reel', 'filtre', 'entrees', 'fin_filtre']) expect(premier).toContain(v);
+    for (const v of ['titre_fin', 'bilan', 'faits', 'echecs', 'sautes', 'a_envoyer', 'refus', 'reel', 'filtre', 'entrees', 'fin_filtre', 'heures_prevues', 'motif_heures', 'fin_heures']) expect(premier).toContain(v);
   });
 
   it('texte du téléphone (lot 21) : le court part au téléphone, le complet dans Home Assistant, sans ligne vide', () => {
@@ -196,6 +196,38 @@ describe('package HA du plan de la semaine', () => {
     // Écrit à « Valider » (à blanc compris), avant l'envoi.
     expect(JSON.stringify(proposer)).toContain('"entity_id":"input_text.ferme_plan_dernier_valide"},"data":{"value":"{{ plan.calcule_le }}"}');
     expect(modele.input_text.ferme_plan_dernier_valide).toMatchObject({ max: 100 });
+  });
+
+  it('lot 26 (GE) : heures de départ envoyées avec les durées seulement si la chaîne est complète, hors de la plage d\'arrosage ; dites sinon', () => {
+    const envoyer = modele.script.ferme_plan_envoyer!;
+    const v = Object.assign({}, ...(envoyer.sequence as Objet[]).map((o) => o.variables ?? {})) as Record<string, string>;
+    // Aucune heure calculée (pont d'avant la 0.5.0, ou enchaînement non réglé) : rien à dire, rien d'envoyé.
+    expect(v.heures_prevues).toContain("map(attribute='start_times') | map('default', [], true) | select");
+    expect(v.motif_heures).toContain('{% if not heures_prevues %}aucune heure calculée');
+    expect(v.motif_heures).toContain("des stations sont écartées par le filtre");
+    expect(v.motif_heures).toContain("rejectattr('motif', 'in', ['', 'programmateur inactif'])");
+    expect(v.motif_heures).toContain('{% elif fen.debut <= maintenant and maintenant < fen.fin %}');
+    expect(v.motif_heures).toContain("plage d'arrosage inconnue");
+    expect(v.motif_heures).toContain('heures illisibles');
+    expect(v.motif_heures.trim()).toMatch(/\{% else %\}\s*\{% endif %\}$/);
+    // Les heures ne partent qu'avec un motif vide ; sinon, liste vide (Solem garde ses heures).
+    expect(v.a_envoyer).toContain("{% set avec = heures_prevues and motif_heures == '' %}");
+    expect(v.a_envoyer).toContain("start_times=(e.start_times | default([], true) | list if avec else [])");
+    expect(v.fin_heures).toContain("if heures_prevues and motif_heures != '' else []");
+    expect(JSON.stringify(envoyer)).toContain('"start_times":"{{ repeat.item.start_times }}"');
+    expect((v.bilan ?? '') + JSON.stringify(envoyer)).toContain('+ fin_filtre + fin_heures');
+    // « appeler Solem » : les heures contrôlées une seconde fois, l'appel avec start_times seulement si la liste n'est pas vide.
+    const appel = JSON.stringify(modele.script.ferme_plan_appeler_solem);
+    expect(appel).toContain("select('match', '^([01][0-9]|2[0-3]):[0-5][0-9]$') | list | length == start_times | length");
+    expect(appel).toContain('start_times | length > 0');
+    // Proposition : la ligne des heures, courte, sur le téléphone et dans Home Assistant ; copiée dans la copie figée.
+    const proposer = modele.script.ferme_plan_proposer!;
+    const pv = Object.assign({}, ...(proposer.sequence as Objet[]).map((o) => o.variables ?? {})) as Record<string, string>;
+    expect(pv.plan).toContain("'enchainement': state_attr('sensor.pont_otf_plan_semaine', 'enchainement')");
+    expect(pv.ligne_heures).toContain('{{ en.ligne }}');
+    expect(pv.ligne_heures).toContain('(pas envoyées : filtre des stations)');
+    expect(pv.texte_court).toContain('ligne_heures');
+    expect(pv.detail).toContain('ligne_heures');
   });
 
   const prive = path.join(RACINE, 'prive', 'ha', 'ferme_plan_semaine.yaml');
