@@ -402,7 +402,7 @@ describe('besoin version 2 (lot 24, session 7 : avec le bilan du sol)', () => {
     expect(vanne(inconnu, 'valve.t_champ').raison_manque).toMatch(/^manque inconnu le 2027-06-13/);
     // Bouton un jeudi pour la semaine suivante : bilan de mercredi soir, 4 jours (jeudi → dimanche) sans arrosage.
     const jeudi = plan({ date: '2027-06-10', calculeLe: new Date('2027-06-10T10:00:00Z'), bilan: bilanFaux('2027-06-10', {}) });
-    expect(vanne(jeudi, 'valve.t_champ')).toMatchObject({ situation: 'sans_proposition', raison: 'manque_inconnu', raison_manque: '4 jours sans arrosage connu avant la période (plan à calculer le dimanche ou le mercredi)' });
+    expect(vanne(jeudi, 'valve.t_champ')).toMatchObject({ situation: 'sans_proposition', raison: 'manque_inconnu', raison_manque: '4 jours sans arrosage connu avant la période (bilan trop ancien pour cette période)' });
   });
 
   it('messages : méthode, manque de départ, vérification dans les attributs de la vanne', () => {

@@ -1,17 +1,32 @@
 // Plan de la semaine (docs/PROPOSITION-6.md § 3 et § 4.3 ; lot 19, GB et GD). Version 2 avec le bilan du sol
 // (lot 24, session 7, `methode: bilan`) quand le bilan est donné ; sinon version 1 (`methode: brut`).
 // Calculé le dimanche vers 18 h pour le lundi → dimanche suivants, et le mercredi vers 7 h pour les jours
-// restants (mercredi → dimanche), comparé au plan du dimanche (FB). Fonction pure : rien n'est lu, envoyé ni commandé.
+// restants (mercredi → dimanche), comparé au plan du dimanche (FB). Lot 25 : un recalcul demandé un autre jour
+// (lundi, mardi, jeudi, vendredi, samedi) porte sur les jours restants de la semaine en cours (type `recalcul`).
+// Fonction pure : rien n'est lu, envoyé ni commandé.
 import type { ResultatKc, VanneZones, Zones } from '../kc/calcul.ts';
 import type { Meteo } from '../meteo/client.ts';
 import { addDaysToDateKey } from '../repris/dates.ts';
 import { besoinBrut, dureeParDepart, ecartDepasse, ET0_MAX_MM, ET0_MIN_MM, ETM_ALERTE_MM, etmDuJour, pluieUtilePrevue, type RaisonJour } from './besoin.ts';
-import { departsDansLaPeriode } from './departs.ts';
+import { arroseLe, departsDansLaPeriode, heuresRestantes, type Depuis } from './departs.ts';
 import { arrosagesProposes, besoinBilan, manqueDeDepart, solDuBilan, verifier, type Depart, type JourProjete } from './bilan-v2.ts';
 import { jeuDuSol, type BilanSol, type BilanVanne } from '../sol/calcul.ts';
 import type { ProgrammeSolem, Solem } from './solem.ts';
 
-export type TypePlan = 'dimanche' | 'mercredi';
+/**
+ * `dimanche` : la semaine suivante (lundi → dimanche). `mercredi` : du mercredi au dimanche, comparé au plan du
+ * dimanche. `recalcul` (lot 25) : demandé un autre jour, les jours restants de la semaine en cours jusqu'au dimanche.
+ */
+export type TypePlan = 'dimanche' | 'mercredi' | 'recalcul';
+
+/** Qui a demandé le calcul (lot 25) : le rendez-vous de la boucle, le bouton de HA, ou `npm run plan`. */
+export type OrigineCalcul = 'rendez_vous' | 'bouton' | 'commande';
+
+/** Lot 25 : le type d'un calcul fait ce jour-là (`AAAA-MM-JJ`) : dimanche, mercredi, sinon recalcul de la semaine en cours. */
+export function typeDuJour(date: string): TypePlan {
+  const jour = new Date(`${date}T12:00:00Z`).getUTCDay();
+  return jour === 0 ? 'dimanche' : jour === 3 ? 'mercredi' : 'recalcul';
+}
 
 /** Version 2 : jours projetés sans arrosage au plus entre le bilan et la période (le dimanche du calcul de 18 h). */
 export const ECART_MAX_JOURS = 1;
@@ -133,8 +148,17 @@ export type PlanSemaine = {
   /** Mercredi : le plan du dimanche comparé (`null` s'il manque). */
   reference: { calcule_le: string } | null;
   erreur: string | null;
+  /** Lot 25 : qui a demandé ce calcul (`null` : plan d'avant la 0.4.1). */
+  origine: OrigineCalcul | null;
+  /**
+   * Lot 25 : le dernier recalcul (bouton ou `npm run plan`) n'a rien proposé ; ce plan valide est gardé à sa place.
+   * Absent sinon.
+   */
+  recalcul_sans_proposition?: RecalculRefuse | null;
   vannes: VannePlan[];
 };
+
+export type RecalculRefuse = { calcule_le: string; type: TypePlan; debut: string; fin: string; origine: OrigineCalcul | null; motif: string };
 
 /** Le lundi de la semaine d'une date (lundi → dimanche). */
 export function lundiDe(date: string): string {
@@ -142,15 +166,26 @@ export function lundiDe(date: string): string {
   return addDaysToDateKey(date, -((jour + 6) % 7));
 }
 
-/** Les jours visés : dimanche → toute la semaine suivante ; mercredi → du jour du calcul au dimanche. */
-export function joursVises(type: TypePlan, date: string): { semaine: string; jours: string[] } {
+/**
+ * Les jours visés : dimanche → toute la semaine suivante ; mercredi et recalcul → du jour du calcul au dimanche de la
+ * semaine en cours, ou du lendemain avec `depuisDemain` (départs du jour tous passés ; jamais au-delà du dimanche).
+ */
+export function joursVises(type: TypePlan, date: string, depuisDemain = false): { semaine: string; jours: string[] } {
   const lundi = lundiDe(date);
   const semaine = type === 'dimanche' ? addDaysToDateKey(lundi, 7) : lundi;
-  const debut = type === 'dimanche' ? semaine : date;
   const fin = addDaysToDateKey(semaine, 6);
+  const debut = type === 'dimanche' ? semaine : depuisDemain && date < fin ? addDaysToDateKey(date, 1) : date;
   const jours: string[] = [];
   for (let d = debut; d <= fin; d = addDaysToDateKey(d, 1)) jours.push(d);
   return { semaine, jours };
+}
+
+/**
+ * Lot 25 : un plan du jour même (mercredi, recalcul) commence le lendemain si aucun programme proposable n'a encore
+ * un départ aujourd'hui après `heure`. Des jours d'arrosage inconnus comptent comme « peut-être » (jour gardé).
+ */
+export function departsDuJourPasses(solem: Solem, date: string, heure: string): boolean {
+  return !solem.programmes.some((p) => !p.observation_seulement && arroseLe(p.departs.jours, date) !== false && heuresRestantes(p.departs, date, { date, heure }).length > 0);
 }
 
 /** `switch.exemple_nord_arrosage_active` → « Exemple Nord ». */
@@ -195,10 +230,18 @@ export type EntreePlan = {
    */
   bilan?: BilanSol | null;
   sources: { otf: string; environnement: string };
+  /**
+   * Lot 25 : heure du calcul (`HH:MM`, Paris ; `24:00` si le jour du calcul est passé). Mercredi et recalcul : les
+   * départs du jour déjà passés ne comptent pas. Absente (ou plan du dimanche) : tous comptent.
+   */
+  heure?: string | null;
 };
 
 export function calculerPlan(e: EntreePlan): PlanSemaine {
-  const { semaine, jours } = joursVises(e.type, e.date);
+  const heure = e.type !== 'dimanche' && e.heure ? e.heure : null;
+  const { semaine, jours } = joursVises(e.type, e.date, heure !== null && departsDuJourPasses(e.solem, e.date, heure));
+  // Le jour du calcul, s'il est visé : seuls ses départs encore à venir comptent.
+  const depuis: Depuis | null = heure !== null && jours[0] === e.date ? { date: e.date, heure } : null;
   const alertes: string[] = [];
   const parVanne = new Map<string, { p: ProgrammeSolem; station: number }>();
   for (const p of e.solem.programmes) for (const s of p.stations) parVanne.set(s.vanne, { p, station: s.station });
@@ -275,9 +318,10 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
     let depart: Depart | null = null;
     if (v2) {
       if (!bv || bv.manque_mm === null || !sol || !ecart) depart = { dr_mm: null, remplissage_pct: null, raison: raisonBilan(v.entite) };
-      // Relecture du lot 24 : plus d'un jour projeté sans arrosage (bouton « Recalculer » du lundi au samedi pour la
-      // semaine suivante) surestimerait beaucoup le manque : pas de proposition, plutôt qu'un besoin deviné.
-      else if (ecart.length > ECART_MAX_JOURS) depart = { dr_mm: null, remplissage_pct: null, raison: `${ecart.length} jours sans arrosage connu avant la période (plan à calculer le dimanche ou le mercredi)` };
+      // Relecture du lot 24 : plus d'un jour projeté sans arrosage surestimerait beaucoup le manque : pas de
+      // proposition, plutôt qu'un besoin deviné. Depuis le lot 25, un recalcul en semaine vise la semaine en cours
+      // (au plus 1 jour d'écart) ; ce cas reste pour un bilan d'un autre jour ou une date de dev.
+      else if (ecart.length > ECART_MAX_JOURS) depart = { dr_mm: null, remplissage_pct: null, raison: `${ecart.length} jours sans arrosage connu avant la période (bilan trop ancien pour cette période)` };
       else {
         try {
           depart = manqueDeDepart(bv.manque_mm, sol, ecart, jeu!);
@@ -310,7 +354,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
     const raisonBesoin = (): RaisonSansProposition => (besoinV1 === null ? (raisonJour ?? 'kc_inconnu') : 'manque_inconnu');
     const sans = (raison: RaisonSansProposition): VannePlan => ({ ...base, raison });
     if (!lien) return sans('absente_de_solem');
-    const departs = departsDansLaPeriode(lien.p.departs, jours);
+    const departs = departsDansLaPeriode(lien.p.departs, jours, depuis);
     base.departs = departs;
     if (lien.p.observation_seulement) return { ...base, situation: 'observation', raison: besoin === null ? raisonBesoin() : null };
     if (besoin === null) return sans(raisonBesoin());
@@ -331,7 +375,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
     if (v2 && sol && ecart && drBilan !== null && depart?.dr_mm != null) {
       try {
         const semaineP: JourProjete[] = js.map((j) => ({ date: j.date, etm_mm: j.etm_mm, pluie_mm: j.pluie_mm, abri: v.type === 'serre' }));
-        const ver = verifier(drBilan, sol, ecart, semaineP, arrosagesProposes(lien.p.departs, jours, d.minutes, intensite ?? 0), jeu!);
+        const ver = verifier(drBilan, sol, ecart, semaineP, arrosagesProposes(lien.p.departs, jours, d.minutes, intensite ?? 0, depuis), jeu!);
         Object.assign(proposee, ver, { plan_juste: ver.jours_au_dela_raw === null ? null : ver.jours_au_dela_raw.length > 0 });
         if (ver.jours_au_dela_raw?.length) {
           alertes.push(`${v.entite} : plan juste, manque prévu au-delà de la RAW (${mmLisible(sol.raw_mm)} mm) le ${ver.jours_au_dela_raw.join(', ')} (au plus ${mmLisible(ver.manque_max_prevu_mm ?? 0)} mm).`);
@@ -381,7 +425,8 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
   const aZero = vannes.filter((v) => v.situation === 'proposee' && v.duree_min === 0 && !v.jours.every((j) => j.aucune_culture));
   if (aZero.length) alertes.push(`Besoin 0 mm, 0 min proposé malgré des cultures (plus d'arrosage par ce programme jusqu'au prochain plan validé) : ${aZero.map((v) => v.vanne).join(', ')}.`);
   const depassent = vannes.filter((v) => v.depasse === true);
-  const a_proposer = e.type === 'dimanche' ? envois.length > 0 : reference !== null && envois.length > 0 && depassent.length > 0;
+  // Recalcul (lot 25) : demandé par le maraîcher, proposé dès qu'il a un envoi, comme le dimanche.
+  const a_proposer = e.type === 'mercredi' ? reference !== null && envois.length > 0 && depassent.length > 0 : envois.length > 0;
   if (e.type === 'mercredi' && reference) {
     alertes.push(depassent.length ? `Écart au plan du dimanche au-delà de ${seuils.ecart_pct} % et ${seuils.ecart_mm} mm : ${depassent.map((v) => v.vanne).join(', ')}.` : 'Plan du dimanche maintenu (aucun écart au-delà des seuils).');
   }
@@ -391,7 +436,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
     stations, meteo: meteoDesJours(e.meteo, jours, part), envois,
     observation: vannes.filter((v) => v.situation === 'observation').map((v) => ({ vanne: v.vanne, besoin_mm: v.besoin_mm })),
     sans_proposition: vannes.filter((v) => v.situation === 'sans_proposition').map((v) => ({ vanne: v.vanne, raison: v.raison ?? 'kc_inconnu' })),
-    alertes, resume, a_proposer, reference: reference ? { calcule_le: reference.calcule_le } : null, erreur: null, vannes,
+    alertes, resume, a_proposer, reference: reference ? { calcule_le: reference.calcule_le } : null, erreur: null, origine: null, vannes,
   };
 }
 
@@ -411,6 +456,6 @@ export function planEnErreur(type: TypePlan, date: string, calculeLe: Date, mess
     type, semaine, debut: jours[0] ?? semaine, fin: jours.at(-1) ?? semaine, calcule_le: calculeLe.toISOString(), date_du_calcul: date, methode: 'brut',
     source_meteo: contexte.source_meteo ?? null, source_otf: contexte.source_otf ?? null, environnement: contexte.environnement,
     stations: null, meteo: null, envois: [], observation: [], sans_proposition: vannes.map((v) => ({ vanne: v.vanne, raison: 'plan_en_erreur' as const })),
-    alertes: [], resume: `Plan non calculé : ${message}`, a_proposer: false, reference: null, erreur: message, vannes,
+    alertes: [], resume: `Plan non calculé : ${message}`, a_proposer: false, reference: null, erreur: message, origine: null, vannes,
   };
 }

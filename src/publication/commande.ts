@@ -322,10 +322,11 @@ async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
       lancer: () => {
         appui = false;
         appel.ecrire('Bouton « Recalculer le plan » : calcul demandé depuis Home Assistant.');
-        // Le mercredi : les jours restants ; un autre jour : la semaine suivante, comme `npm run plan`.
+        // Lot 25 : le dimanche, la semaine suivante ; un autre jour, les jours restants de la semaine en cours
+        // (mercredi : comparé au plan du dimanche), comme `npm run plan`. Sans proposition, un plan valide est gardé.
         // Sans nouvelle tentative si Open-Meteo est en panne : HA attend le résultat 5 min au plus (lot 22, IF).
         // Lot 23 : chaque appui relit aussi les 7 jours d'avant pour le bilan du sol.
-        return tachePlan(appel, environnement, reglages, new Date((options.horloge ?? horlogeSysteme).maintenant()), { ...optionsPlan, bilan: true });
+        return tachePlan(appel, environnement, reglages, new Date((options.horloge ?? horlogeSysteme).maintenant()), { ...optionsPlan, bilan: true, origine: 'bouton' });
       },
     }, {
       nom: 'Envoi à Home Assistant',

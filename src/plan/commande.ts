@@ -19,7 +19,7 @@ import { lireEnvironnement, type Environnement } from '../publication/sujets.ts'
 import { isValidDateKey } from '../repris/dates.ts';
 import type { Appel } from '../zones/commandes.ts';
 import { lireYaml } from '../zones/commun.ts';
-import { calculerPlan, lundiDe, planEnErreur, type PlanSemaine, type TypePlan } from './calcul.ts';
+import { calculerPlan, lundiDe, planEnErreur, typeDuJour, type OrigineCalcul, type PlanSemaine, type TypePlan } from './calcul.ts';
 import { discoveryPlanCommune, etatSansPlan, EXPIRE_PLAN_S, messagesPlan } from './messages.ts';
 import { validerSolem } from './solem.ts';
 import { lignesBilan, preparerBilanSol, retenirBilanPublie, type DemandeBilan, type EntreesBilan } from '../sol/commande.ts';
@@ -52,7 +52,53 @@ export type DemandePlan = {
    * Absent : plan en version 1 (`methode: brut`).
    */
   bilan?: (lu: EntreesBilan) => Promise<BilanSol>;
+  /** Lot 25 : qui a demandé le calcul (écrit dans le plan et le journal). */
+  origine?: OrigineCalcul;
 };
+
+/**
+ * Lot 25 : l'heure du calcul (`HH:MM`, Paris) si `maintenant` tombe le jour du calcul ; `24:00` si ce jour est passé
+ * (tâche partie en retard : tous ses départs sont passés) ; `null` si ce jour est à venir (date de dev).
+ */
+export function heureDuCalcul(date: string, maintenant: Date): string | null {
+  const jour = aujourdhui(maintenant);
+  if (jour > date) return '24:00';
+  if (jour < date) return null;
+  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(maintenant);
+}
+
+const QUI: Record<OrigineCalcul, string> = {
+  rendez_vous: 'rendez-vous de la boucle',
+  bouton: 'bouton « Recalculer le plan » de Home Assistant',
+  commande: 'commande npm run plan',
+};
+
+/** Lot 25 : un plan sans proposition (en erreur, ou sans aucun envoi). */
+export const sansProposition = (p: PlanSemaine) => p.erreur !== null || p.envois.length === 0;
+
+/** Pourquoi un plan n'a rien proposé, en une ligne (le nombre de vannes par raison). */
+export function motifSansProposition(p: PlanSemaine): string {
+  if (p.erreur) return `plan non calculé : ${p.erreur}`;
+  const compte = new Map<string, number>();
+  for (const s of p.sans_proposition) compte.set(s.raison, (compte.get(s.raison) ?? 0) + 1);
+  const detail = [...compte].map(([r, n]) => `${r} : ${n}`).join(', ');
+  return `aucune station proposée${detail ? ` (${detail})` : ''}`;
+}
+
+/**
+ * Lot 25 : le dernier plan publié, s'il est encore valide le jour `date` : sans erreur, avec au moins un envoi, même
+ * environnement, période pas finie. Un recalcul sans proposition ne le remplace pas.
+ */
+export function planValidePublie(racine: string, env: Environnement, date: string): PlanSemaine | null {
+  try {
+    const p = JSON.parse(readFileSync(fichierPlanPublie(racine, env), 'utf8')) as PlanSemaine;
+    if (p.erreur !== null || !Array.isArray(p.envois) || p.envois.length === 0 || !Array.isArray(p.vannes)) return null;
+    if (p.environnement !== env.nom || typeof p.fin !== 'string' || p.fin < date) return null;
+    return p;
+  } catch {
+    return null;
+  }
+}
 
 /** Le plan du dimanche gardé dans donnees/, s'il vient des mêmes sources (sinon il ne compte pas). */
 function lireReference(racine: string, sources: { otf: string; meteo: string; environnement: string }): PlanSemaine | null {
@@ -124,7 +170,7 @@ export function messagesPlanPublie(racine: string, env: Environnement, maintenan
   const annonce = { discovery: discoveryPlanCommune(env), etats: [] as Message[] };
   const fichier = fichierPlanPublie(racine, env);
   if (!existsSync(fichier)) {
-    const dejaCalcule = existsSync(fichierPlan(racine, 'dimanche')) || existsSync(fichierPlan(racine, 'mercredi'));
+    const dejaCalcule = (['dimanche', 'mercredi', 'recalcul'] as const).some((t) => existsSync(fichierPlan(racine, t)));
     return dejaCalcule ? annonce : { ...annonce, etats: [etatSansPlan(env)] };
   }
   try {
@@ -203,6 +249,7 @@ export async function preparerPlanDetail(d: DemandePlan): Promise<{ plan: PlanSe
     const reference = d.type === 'mercredi' ? lireReference(d.racine, { otf: source, meteo: sourceMeteo, environnement: environnement.nom }) : null;
     const resultat = calculerPlan({
       type: d.type, date, calculeLe: maintenant, zones: config.zones, solem: v.solem, meteo, reference,
+      heure: heureDuCalcul(date, maintenant),
       ...(d.bilan ? { bilan } : {}),
       kcDuJour: lu.kcDuJour,
       sources: { otf: source, environnement: environnement.nom },
@@ -210,13 +257,14 @@ export async function preparerPlanDetail(d: DemandePlan): Promise<{ plan: PlanSe
     const age = (maintenant.getTime() - Date.parse(plan.lueLe)) / 3_600_000;
     if (age > AGE_PLAN_OTF_ALERTE_H) resultat.alertes.unshift(`Plan OTF lu le ${plan.lueLe} (plus de ${AGE_PLAN_OTF_ALERTE_H} h) : les Kc peuvent être dépassés.`);
     resultat.alertes.push(...v.avertissements.map((a) => `${nomSolem} : ${a}`));
+    resultat.origine = d.origine ?? null;
     return { plan: resultat, cause: null, lu, bilan };
   } catch (e) {
     // Sans chemin du PC ni secret : le message part aussi dans HA.
     const brut = e instanceof Error ? e.message : 'erreur inconnue';
     const message = masquer(brut.split(d.racine + path.sep).join('').split(d.racine).join(''), d.env);
     if (!lu.zones) lu.erreur = message;
-    return { plan: planEnErreur(d.type, date, maintenant, message, contexte), cause: e, lu, bilan };
+    return { plan: { ...planEnErreur(d.type, date, maintenant, message, contexte), origine: d.origine ?? null }, cause: e, lu, bilan };
   }
 }
 
@@ -224,7 +272,7 @@ const mm = (v: number | null) => (v === null ? 'inconnu' : `${Math.round(v * 10)
 
 /** Les lignes du journal : une synthèse, et le détail par vanne si demandé. */
 export function lignesPlan(plan: PlanSemaine, detail: boolean): string[] {
-  const lignes = [`Plan de la semaine (${plan.type}, ${plan.debut} → ${plan.fin}, météo ${plan.source_meteo ?? '?'}, ${plan.methode === 'bilan' ? 'avec le bilan du sol' : 'sans bilan'}) : ${plan.erreur ? 'non calculé' : `${plan.stations} station(s) proposée(s), ${plan.sans_proposition.length} sans proposition, ${plan.observation.length} en observation`}.`];
+  const lignes = [`Plan de la semaine (${plan.type}, ${plan.debut} → ${plan.fin}${plan.origine ? `, demandé par : ${QUI[plan.origine]}` : ''}, météo ${plan.source_meteo ?? '?'}, ${plan.methode === 'bilan' ? 'avec le bilan du sol' : 'sans bilan'}) : ${plan.erreur ? 'non calculé' : `${plan.stations} station(s) proposée(s), ${plan.sans_proposition.length} sans proposition, ${plan.observation.length} en observation`}.`];
   if (plan.erreur) lignes.push(`Plan non calculé : ${plan.erreur}`);
   else lignes.push(`Résumé : ${plan.resume}`);
   if (plan.type === 'mercredi' && !plan.erreur) lignes.push(plan.a_proposer ? 'Mercredi : écart au-delà des seuils, nouvelle proposition.' : 'Mercredi : rien à proposer (plan maintenu ou pas de plan du dimanche).');
@@ -254,15 +302,34 @@ export type OptionsPlan = {
   bilan?: boolean;
   /** Tests seulement : remplace Home Assistant (historique des vannes). */
   fetchHa?: RequeteHa;
+  /** Lot 25 : qui a demandé le calcul ; `rendez_vous` si absent. */
+  origine?: OrigineCalcul;
 };
+
+/**
+ * Lot 25 : un recalcul (bouton ou `npm run plan`) sans proposition ne remplace jamais un plan valide encore en cours :
+ * celui-ci est gardé (ni donnees/plan-<type>.json ni le plan publié ne changent) et republié avec le motif
+ * (`recalcul_sans_proposition`), pour que HA le dise. Les rendez-vous (dimanche 18 h, mercredi 7 h) publient toujours :
+ * HA attend leur plan, même en erreur ou maintenu.
+ */
+export function choisirPlanAPublier(racine: string, env: Environnement, plan: PlanSemaine, ecrire: (l: string) => void, aBlanc = false): { plan: PlanSemaine; garde: boolean } {
+  if (plan.origine === null || plan.origine === 'rendez_vous' || !sansProposition(plan)) return { plan, garde: false };
+  const valide = planValidePublie(racine, env, plan.date_du_calcul);
+  if (!valide) return { plan, garde: false };
+  const motif = motifSansProposition(plan);
+  ecrire(`Recalcul sans proposition (${motif}) : le plan valide calculé le ${valide.calcule_le} (${valide.type}, ${valide.debut} → ${valide.fin}) ${aBlanc ? 'serait gardé (à blanc)' : 'est gardé et republié'}.`);
+  const refuse = { calcule_le: plan.calcule_le, type: plan.type, debut: plan.debut, fin: plan.fin, origine: plan.origine, motif };
+  return { plan: { ...valide, recalcul_sans_proposition: refuse }, garde: true };
+}
 
 /** Lot 22, IE : nouvelles tentatives du calcul quand Open-Meteo est en panne, en minutes après le rendez-vous. */
 export const REPRISES_METEO_MIN = [10, 20, 40, 60] as const;
 /**
  * Dernière tentative permise, en minutes après le rendez-vous : dimanche 18 h + 105 = 19 h 45 (HA propose à 20 h),
- * mercredi 7 h + 120 = 9 h. Le changement d'heure tombe la nuit : jamais entre ces heures.
+ * mercredi 7 h + 120 = 9 h. Le changement d'heure tombe la nuit : jamais entre ces heures. Recalcul (lot 25) : jamais
+ * de nouvelle tentative (il vient du bouton ou de la commande).
  */
-export const LIMITE_REPRISES_MIN: Record<TypePlan, number> = { dimanche: 105, mercredi: 120 };
+export const LIMITE_REPRISES_MIN: Record<TypePlan, number> = { dimanche: 105, mercredi: 120, recalcul: 0 };
 
 /**
  * La prochaine tentative après un échec à `maintenant` : la première heure prévue encore à venir, repoussée si
@@ -277,10 +344,12 @@ export function prochaineTentative(rendezVous: Date, type: TypePlan, maintenant:
 
 const heureCourte = (d: Date) => d.toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' });
 
-/** Le jour (heure de Paris) d'un instant de la boucle : le mercredi, recalcul ; sinon le plan du dimanche. */
+/**
+ * Le type d'après le jour (heure de Paris) d'un instant de la boucle : dimanche → semaine suivante ; mercredi → du
+ * mercredi au dimanche ; lot 25, un autre jour (bouton) → jours restants de la semaine en cours (`recalcul`).
+ */
 export function typeDuCalcul(instant: Date): TypePlan {
-  const jour = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Paris', weekday: 'long' }).format(instant);
-  return jour === 'Wednesday' ? 'mercredi' : 'dimanche';
+  return typeDuJour(aujourdhui(instant));
 }
 
 /**
@@ -300,6 +369,7 @@ export async function tachePlan(appel: Appel, environnement: Environnement, regl
   });
   const calculer = () => preparerPlanDetail({
     racine: appel.racine, env: appel.env, type, maintenant: new Date(horloge.maintenant()), jourDuRendezVous: aujourdhui(rendezVous), lecture: 'cache',
+    origine: options.origine ?? 'rendez_vous',
     ...(options.fetchMeteo ? { fetchMeteo: options.fetchMeteo } : {}), ...(options.bilan ? { bilan: (lu: EntreesBilan) => preparerBilanSol(demandeBilan(lu)) } : {}),
   });
   let { plan, cause, lu, bilan: bilanDuPlan } = await calculer();
@@ -334,15 +404,17 @@ export async function tachePlan(appel: Appel, environnement: Environnement, regl
   // ici, comme au lot 23, avec ce que le plan a lu (aucune lecture d'OTF ; Open-Meteo relu seulement s'il n'est pas lu).
   const bilan = options.bilan ? (bilanDuPlan ?? await preparerBilanSol(demandeBilan(lu))) : null;
   if (bilan) for (const l of lignesBilan(bilan, false)) appel.ecrire(l);
+  // Lot 25 : un recalcul sans proposition ne remplace pas un plan valide.
+  const choix = choisirPlanAPublier(appel.racine, environnement, plan, appel.ecrire, !reglages);
   if (!reglages) {
     appel.ecrire("À blanc : le plan n'a pas été envoyé.");
     return;
   }
-  enregistrer(appel.racine, plan, appel.ecrire);
-  retenirPlanPublie(appel.racine, environnement, plan, appel.ecrire);
+  if (!choix.garde) enregistrer(appel.racine, plan, appel.ecrire);
+  retenirPlanPublie(appel.racine, environnement, choix.plan, appel.ecrire);
   // Un bilan en erreur ne remplace pas le dernier bon bilan (republié après un redémarrage de HA).
   if (bilan && bilan.erreur === null && !retenirBilanPublie(appel.racine, environnement, bilan)) appel.ecrire("donnees/ non modifiable : le dernier bilan publié n'est pas retenu.");
-  const duPlan = messagesPlan(environnement, plan);
+  const duPlan = messagesPlan(environnement, choix.plan);
   const duBilan = bilan ? messagesBilan(environnement, bilan) : { discovery: [], etats: [] };
   // Le capteur commun du plan reste le dernier état envoyé.
   const messages = { discovery: [...duPlan.discovery, ...duBilan.discovery], etats: [...duBilan.etats, ...duPlan.etats] };
@@ -376,12 +448,13 @@ export async function commandePlan(appel: Appel, options: OptionsPlan = {}): Pro
   if (values.date !== undefined && !isValidDateKey(values.date)) throw new Error('Date invalide : écrire --date=AAAA-MM-JJ, par exemple --date=2027-06-13.');
   // Réglages lus avant le calcul : un .env incomplet se voit tout de suite.
   const reglages = aBlanc ? null : lireReglagesMqtt(appel.env);
-  const type: TypePlan = values.mercredi ? 'mercredi' : 'dimanche';
   const maintenant = options.horloge ? new Date(options.horloge.maintenant()) : new Date();
   const date = values.date ?? aujourdhui(maintenant);
+  // Lot 25 : comme le bouton, le type suit le jour du calcul (dimanche, mercredi, sinon recalcul de la semaine en cours).
+  const type: TypePlan = values.mercredi ? 'mercredi' : typeDuJour(date);
   // Lot 24 : le bilan du sol d'abord (besoin version 2), comme la boucle ; à blanc, rien n'est écrit dans donnees/.
   const { plan, lu, bilan: bilanDuPlan } = await preparerPlanDetail({
-    racine: appel.racine, env: appel.env, type, lecture: 'charger', maintenant,
+    racine: appel.racine, env: appel.env, type, lecture: 'charger', maintenant, origine: 'commande',
     ...(values.date !== undefined ? { date: values.date } : {}),
     ...(options.fetchMeteo ? { fetchMeteo: options.fetchMeteo } : {}),
     bilan: (entrees) => preparerBilanSol({
@@ -395,14 +468,15 @@ export async function commandePlan(appel: Appel, options: OptionsPlan = {}): Pro
   });
   for (const l of lignesBilan(bilan, true)) ecrire(l);
   for (const l of lignesPlan(plan, true)) ecrire(l);
+  const choix = choisirPlanAPublier(appel.racine, environnement, plan, ecrire, !reglages);
   if (!reglages) {
     ecrire("À blanc : rien n'a été envoyé ni écrit dans donnees/.");
     return plan.erreur ? 1 : 0;
   }
-  enregistrer(appel.racine, plan, ecrire);
-  retenirPlanPublie(appel.racine, environnement, plan, ecrire);
+  if (!choix.garde) enregistrer(appel.racine, plan, ecrire);
+  retenirPlanPublie(appel.racine, environnement, choix.plan, ecrire);
   if (bilan.erreur === null && !retenirBilanPublie(appel.racine, environnement, bilan)) ecrire("donnees/ non modifiable : le dernier bilan publié n'est pas retenu.");
-  const duPlan = messagesPlan(environnement, plan);
+  const duPlan = messagesPlan(environnement, choix.plan);
   const duBilan = messagesBilan(environnement, bilan);
   const messages = { discovery: [...duPlan.discovery, ...duBilan.discovery], etats: [...duBilan.etats, ...duPlan.etats] };
   await publier(reglages, environnement, messages, options.delaiMs);

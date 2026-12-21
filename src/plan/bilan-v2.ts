@@ -5,7 +5,7 @@
 import { suivre, type ArrosageDuJour, type JeuDeReglages, type JourDonnees, type JourSortie } from '../repris/moteur/moteur-hydrique.mjs';
 import { instantParis } from '../sol/arrosages.ts';
 import type { BilanVanne } from '../sol/calcul.ts';
-import { arroseLe, type Departs } from './departs.ts';
+import { arroseLe, heuresRestantes, type Departs, type Depuis } from './departs.ts';
 
 /** Un jour projeté (à venir, ou le reste du jour du calcul) : ETM et pluie prévue brute (`null` : inconnue). */
 export type JourProjete = { date: string; etm_mm: number | null; pluie_mm: number | null; abri: boolean };
@@ -63,12 +63,12 @@ export function besoinBilan(drDepart: number, cible_mm: number, jours: Array<{ e
 }
 
 /** Les arrosages proposés d'une station : à chaque départ déclaré des jours visés, `minutes` à `intensite` (mm/h). */
-export function arrosagesProposes(departs: Departs, jours: string[], minutes: number, intensite_mm_h: number): ArrosageDuJour[] {
+export function arrosagesProposes(departs: Departs, jours: string[], minutes: number, intensite_mm_h: number, depuis?: Depuis | null): ArrosageDuJour[] {
   if (!(minutes > 0)) return [];
   const sortie: ArrosageDuJour[] = [];
   for (const d of jours) {
     if (arroseLe(departs.jours, d) !== true) continue;
-    for (const h of departs.heures) {
+    for (const h of heuresRestantes(departs, d, depuis)) {
       const debut = instantParis(d, h);
       sortie.push({ debut: new Date(debut).toISOString(), fin: new Date(debut + minutes * 60_000).toISOString(), mm: (minutes * intensite_mm_h) / 60, nature: 'proposed' });
     }

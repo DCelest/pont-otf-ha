@@ -65,7 +65,7 @@ describe('boucle : tâche demandée à la main', () => {
 });
 
 describe('appui dans HA → nouveau plan publié', () => {
-  it('jeudi 17/06 : deux appuis, un seul calcul, semaine du 21/06 ; aucun sujet interdit', async () => {
+  it('jeudi 17/06 : deux appuis, un seul calcul, jours restants de la semaine en cours (lot 25) ; aucun sujet interdit', async () => {
     const d = racine();
     const broker = await demarrerFauxBroker();
     let t = Date.parse('2027-06-17T10:00:00Z');
@@ -94,7 +94,8 @@ describe('appui dans HA → nouveau plan publié', () => {
     expect(appuis).toBe(2);
     expect(lignes.filter((l) => l.startsWith('Bouton « Recalculer le plan » : calcul demandé'))).toHaveLength(1);
     const p = JSON.parse(broker.retenus.get('pont-otf-dev/plan_semaine')!) as PlanSemaine;
-    expect([p.type, p.semaine, p.calcule_le]).toEqual(['dimanche', '2027-06-21', '2027-06-17T10:01:00.000Z']);
+    expect([p.type, p.semaine, p.debut, p.fin, p.calcule_le, p.origine]).toEqual(['recalcul', '2027-06-14', '2027-06-17', '2027-06-20', '2027-06-17T10:01:00.000Z', 'bouton']);
+    expect(lignes.some((l) => l.startsWith('Plan de la semaine (recalcul, 2027-06-17 → 2027-06-20, demandé par : bouton « Recalculer le plan » de Home Assistant'))).toBe(true);
     // Lot 23 : l'appui relit aussi les 7 jours d'avant (bilan du sol), publié avec le plan.
     expect(lignes.some((l) => l.startsWith('Bilan du sol (relu du 2027-06-10 au 2027-06-16'))).toBe(true);
     expect(JSON.parse(broker.retenus.get('pont-otf-dev/bilan/exemple_serre_1')!).date_du_calcul).toBe('2027-06-17');
@@ -171,6 +172,8 @@ describe('redémarrage de Home Assistant (lot 21, IB)', () => {
     expect(vannes).toHaveLength(4);
     expect(suite.some((m) => m.sujet === 'homeassistant/sensor/pont_otf_dev/plan_semaine/config')).toBe(true);
     expect(suite.at(-1)!.sujet).toBe('pont-otf-dev/etat');
+    // Lot 25 : un redémarrage de HA republie, il ne recalcule jamais le plan.
+    expect(broker.recus.filter((m) => m.sujet === 'pont-otf-dev/plan_semaine').every((m) => (JSON.parse(m.charge) as PlanSemaine).calcule_le === null)).toBe(true);
     expect((JSON.parse(suite.at(-1)!.charge) as { calcule_le: string }).calcule_le).toBe('2027-06-17T10:00:00.000Z');
     expect(broker.recus.every((m) => sujetPermis(dev, m.sujet))).toBe(true);
     await broker.fermer();

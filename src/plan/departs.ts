@@ -26,13 +26,24 @@ export function arroseLe(jours: JoursDepart, date: string): boolean | null {
   return ((n % jours.tous_les) + jours.tous_les) % jours.tous_les === 0;
 }
 
+/**
+ * Lot 25 : le jour du calcul, seuls les départs après cette heure comptent (`HH:MM`, heure de Paris ; `24:00` : tous
+ * passés). Les autres jours, tous.
+ */
+export type Depuis = { date: string; heure: string };
+
+/** Les heures de départ encore à venir ce jour-là. */
+export function heuresRestantes(d: Departs, date: string, depuis?: Depuis | null): string[] {
+  return depuis && depuis.date === date ? d.heures.filter((h) => h > depuis.heure) : d.heures;
+}
+
 /** Nombre de départs sur ces jours (heures × jours arrosés) ; `null` si les jours d'arrosage sont inconnus. */
-export function departsDansLaPeriode(d: Departs, dates: string[]): number | null {
-  let jours = 0;
+export function departsDansLaPeriode(d: Departs, dates: string[], depuis?: Depuis | null): number | null {
+  let n = 0;
   for (const date of dates) {
     const oui = arroseLe(d.jours, date);
     if (oui === null) return null;
-    if (oui) jours += 1;
+    if (oui) n += heuresRestantes(d, date, depuis).length;
   }
-  return jours * d.heures.length;
+  return n;
 }
