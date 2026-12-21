@@ -20,7 +20,7 @@ Filtre des stations (`input_text.ferme_plan_stations_autorisees`) : vide = toute
 Seules les durées des stations citées changent : ni jours, ni heures de départ, ni activation.
 
 ## Avant la pose
-- Home Assistant 2025.6 ou plus récent, fuseau horaire Europe/Paris.
+- Home Assistant 2025.6 ou plus récent, fuseau horaire Europe/Paris. Indispensable : depuis 2025.4, un bloc `variables` modifie une variable déjà définie plus haut dans le script ; le bilan de fin d'envoi en dépend.
 - Pont en 0.4.1 pour ce package (recalcul en semaine, période dans la notification). Avec un pont plus ancien, le bouton un autre jour calcule encore la semaine suivante.
 - Pont en 0.2.3 au moins (en 0.2.2, le bouton « Recalculer » de la notification marche aussi, mais le pont ne retente pas un calcul quand Open-Meteo est en panne ; en 0.2.1, la notification n'a ni météo ni mm ; `MISE-EN-SERVICE.md`, § M) : `sensor.pont_otf_plan_semaine` et `button.pont_otf_recalculer_plan` existent.
 - L'application Home Assistant du téléphone, et l'intégration Solem (`solem_irrigation`).
@@ -51,6 +51,7 @@ Seules les durées des stations citées changent : ni jours, ni heures de dépar
 3. Lundi, mardi, jeudi, vendredi ou samedi : rien à faire, la proposition arrive seule (« Ferme plan recalcul »). Le dimanche : Paramètres → Automatisations → **Ferme plan dimanche** → ⋮ → **Exécuter**. Le mercredi : **Ferme plan mercredi** (il ne propose rien si l'écart est faible : c'est normal).
 4. Le téléphone reçoit « À BLANC : plan recalculé, du 22/12 au 27/12 » (le dimanche : « plan d'arrosage de la semaine, du … au … »). La première ligne redit la période, la méthode (« avec le bilan du sol »), l'ET0 et la pluie prévue, puis une ligne par programme (minutes et besoin en mm). Le texte complet est dans les notifications de Home Assistant.
 5. Toucher **Valider**. Une notification dit « À blanc, rien n'a été envoyé à Solem. Aurait envoyé : … ».
+   Le titre doit être « Plan d'arrosage : essai à blanc ». « ERREUR : plan d'arrosage, envoi interrompu » à blanc : Home Assistant ne met pas à jour les variables du script (version trop ancienne ?) ; ne pas passer en réel, transmettre la trace de « Ferme plan envoyer ».
    Un message vide ou absent : Paramètres → Automatisations → Scripts → « Ferme plan proposer » puis « Ferme plan envoyer » → Traces, et transmettre l'erreur. Ne pas passer en réel.
    « En réel, cet envoi aurait été refusé : hors de la période du plan » : normal si l'essai n'a pas lieu un dimanche. « le filtre des stations n'a jamais été réglé » : normal avant la session 8b.
 6. Vérifier dans l'appli Solem que rien n'a changé.

@@ -341,7 +341,7 @@ script:
                else now().weekday() not in [2, 6] }}
           # Lot 25 (ND) : le plan du dimanche comparé par le pont est-il celui qui a été validé ? Sinon (refusé, sans réponse,
           # absent), Solem n'a pas les durées de la semaine : le plan corrigé est proposé en entier, jamais « maintenu ».
-          ref_validee: "{{ plan.reference is mapping and states('input_text.ferme_plan_dernier_valide') == (plan.reference.calcule_le | default('') | string) }}"
+          ref_validee: "{{ plan.reference is mapping and (plan.reference.calcule_le | default('') | string | trim) not in ['', 'None'] and states('input_text.ferme_plan_dernier_valide') == (plan.reference.calcule_le | string) }}"
           a_proposer_ha: "{{ plan.a_proposer is true or (plan.type == 'mercredi' and not plan.erreur and not ref_validee and plan.envois | length > 0) }}"
           maintenu: "{{ plan.type == 'mercredi' and type_plan | default('') == 'mercredi' and not plan.erreur and plan.reference is not none and plan.a_proposer is false and ref_validee }}"
           raison: >-

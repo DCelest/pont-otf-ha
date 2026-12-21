@@ -315,7 +315,9 @@ export type OptionsPlan = {
 export function choisirPlanAPublier(racine: string, env: Environnement, plan: PlanSemaine, ecrire: (l: string) => void, aBlanc = false): { plan: PlanSemaine; garde: boolean } {
   if (plan.origine === null || plan.origine === 'rendez_vous' || !sansProposition(plan)) return { plan, garde: false };
   const valide = planValidePublie(racine, env, plan.date_du_calcul);
-  if (!valide) return { plan, garde: false };
+  // Le plan gardé doit couvrir toute la période demandée (dimanche soir : pas le plan de la semaine qui finit) et venir
+  // de la même source OTF (faux ou vrai).
+  if (!valide || valide.fin < plan.fin || valide.source_otf !== plan.source_otf) return { plan, garde: false };
   const motif = motifSansProposition(plan);
   ecrire(`Recalcul sans proposition (${motif}) : le plan valide calculé le ${valide.calcule_le} (${valide.type}, ${valide.debut} → ${valide.fin}) ${aBlanc ? 'serait gardé (à blanc)' : 'est gardé et republié'}.`);
   const refuse = { calcule_le: plan.calcule_le, type: plan.type, debut: plan.debut, fin: plan.fin, origine: plan.origine, motif };

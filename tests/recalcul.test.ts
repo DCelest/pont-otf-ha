@@ -193,6 +193,14 @@ describe('lot 25 : boucle, bouton et commande', () => {
     expect(encore.retenu!.calcule_le).toBe(paris('2027-06-21', '11:00').toISOString());
   });
 
+  it('bouton le dimanche soir en erreur : le plan de la semaine qui finit ce jour ne couvre pas la suivante, l\'erreur est publiée', async () => {
+    const { d, dimanche } = await avecPlanDuDimanche();
+    const r = await tache(d, paris('2027-06-20', '19:00'), { origine: 'bouton', fetchMeteo: meteo(503) });
+    expect(r.retenu).toMatchObject({ type: 'dimanche', debut: '2027-06-21', erreur: 'Open-Meteo a répondu 503.', origine: 'bouton' });
+    expect(r.retenu!.calcule_le).not.toBe(dimanche.calcule_le);
+    expect(r.lignes.join('\n')).not.toContain('est gardé et republié');
+  });
+
   it('un recalcul qui propose remplace le plan et efface le motif d\'un recalcul refusé', async () => {
     const { d } = await avecPlanDuDimanche();
     await tache(d, paris('2027-06-15', '10:00'), { origine: 'bouton', fetchMeteo: meteo(503) });

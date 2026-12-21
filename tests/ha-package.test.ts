@@ -188,6 +188,8 @@ describe('package HA du plan de la semaine', () => {
     expect(v.lignes).toContain("('' if garde else ' [non envoyée : filtre]')");
     expect(v.maintenu).toContain('and ref_validee');
     expect(v.ref_validee).toContain("states('input_text.ferme_plan_dernier_valide')");
+    // Un plan du dimanche sans calcule_le ne compte jamais comme validé (input_text encore vide).
+    expect(v.ref_validee).toContain("not in ['', 'None']");
     expect(v.a_proposer_ha).toContain('not ref_validee');
     expect(v.raison).toContain('not a_proposer_ha');
     expect(v.texte_court).toContain('ligne_validation');
