@@ -209,7 +209,7 @@ describe('package HA du plan de la semaine', () => {
     expect(v.motif_heures).toContain('{% elif fen.debut <= maintenant and maintenant < fen.fin %}');
     expect(v.motif_heures).toContain("plage d'arrosage inconnue");
     expect(v.motif_heures).toContain('heures illisibles');
-    expect(v.motif_heures.trim()).toMatch(/\{% else %\}\s*\{% endif %\}$/);
+    expect(v.motif_heures!.trim()).toMatch(/\{% else %\}\s*\{% endif %\}$/);
     // Les heures ne partent qu'avec un motif vide ; sinon, liste vide (Solem garde ses heures).
     expect(v.a_envoyer).toContain("{% set avec = heures_prevues and motif_heures == '' %}");
     expect(v.a_envoyer).toContain("start_times=(e.start_times | default([], true) | list if avec else [])");

@@ -265,7 +265,9 @@ Premier envoi réel : HA en mode réel, mais le plan filtré à **une** station 
 - PLAN : étapes 6 et 7 redécoupées comme au § 5 ; la condition « après la phase 2 » est remplacée par cette proposition (le plan du dimanche est construit ici, avec le pont).
 - `DECISIONS.md` : une ligne datée par réponse.
 
-## 10. Enchaînement des programmateurs (GE, à préparer : rien de codé)
+## 10. Enchaînement des programmateurs (GE)
+**Lot 26 (21/12/2026), version 0.5.0 : réalisé avec les réponses par défaut du § 10.4** (ordre et exclus réglés dans `config/solem.yaml`, bloc `enchainement`), **à confirmer par le maraîcher**. Écarts au texte ci-dessous : un programme sans proposition mais qui arrose arrête la chaîne (sa durée actuelle n'est jamais connue du pont) ; programmes périodiques : la chaîne est calculée comme si tous arrosaient le même jour (jamais de chevauchement, un trou les jours où l'un n'arrose pas) ; une chaîne trop longue (minuit, heure limite, vague qui déborde) n'envoie **aucune** heure ; HA n'envoie les heures que si la chaîne est complète et hors de la plage d'arrosage. Débits (§ 10.2) non utilisés. Détail : `docs/SPEC.md` § 6 bis et `src/plan/enchainement.ts`.
+
 20/12/2026, lot 19. Besoin du maraîcher : la pompe de surface (commune à tous les programmateurs) doit tourner **d'une traite** au lieu de démarrer et s'arrêter sans cesse. Il faut donc, plus tard, calculer aussi les **heures de départ** de chaque programme, que `set_program_schedule` sait changer (`start_times`). Dans le lot 19, seule la place est prévue : chaque envoi du capteur `plan_semaine` porte un champ `start_times`, **vide** (HA ne change alors pas les heures). Réalisation dans une session à part, après 6c.
 
 ### 10.1 Principe
