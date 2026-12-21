@@ -12,6 +12,7 @@ import { arroseLe, departsDansLaPeriode, heuresRestantes, type Depuis } from './
 import { arrosagesProposes, besoinBilan, manqueDeDepart, solDuBilan, verifier, type Depart, type JourProjete } from './bilan-v2.ts';
 import { jeuDuSol, type BilanSol, type BilanVanne } from '../sol/calcul.ts';
 import type { ProgrammeSolem, Solem } from './solem.ts';
+import { cleProgramme, enchainer, type EnchainementPlan } from './enchainement.ts';
 
 /**
  * `dimanche` : la semaine suivante (lundi → dimanche). `mercredi` : du mercredi au dimanche, comparé au plan du
@@ -107,7 +108,10 @@ export type Envoi = {
   remplissages_pct: Record<string, number>;
   /** Version 2 : manque de départ par station (mm), mêmes clés ; vide en version 1. */
   manques_mm: Record<string, number>;
-  /** Heures de départ (enchaînement des programmateurs, GE) : vide pour l'instant, rien n'est changé. */
+  /**
+   * Lot 26 (GE) : heures de départ calculées par l'enchaînement des programmateurs (une par vague) ; vide : HA ne
+   * change pas les heures de ce programme.
+   */
   start_times: string[];
 };
 
@@ -155,6 +159,8 @@ export type PlanSemaine = {
    * Absent sinon.
    */
   recalcul_sans_proposition?: RecalculRefuse | null;
+  /** Lot 26 : l'enchaînement des programmateurs (`null` : pas réglé dans solem.yaml, ou plan d'avant la 0.5.0). */
+  enchainement?: EnchainementPlan | null;
   vannes: VannePlan[];
 };
 
@@ -424,6 +430,10 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
     }
     if (Object.keys(durations).length) envois.push({ interrupteur: p.interrupteur, programme: p.programme, durations, besoins_mm, remplissages_pct, manques_mm, start_times: [] });
   }
+  // Lot 26 (GE) : heures de départ enchaînées, d'après les durées proposées.
+  const ench = enchainer({ solem: e.solem, envois, jours, depuis });
+  for (const x of envois) x.start_times = ench.startTimes.get(cleProgramme(x)) ?? [];
+  alertes.push(...ench.alertes);
   const stations = envois.reduce((n, x) => n + Object.keys(x.durations).length, 0);
   const resume = envois.length
     ? envois.map((x) => `${nomLisible(x.interrupteur)} « ${x.programme} » : ${Object.entries(x.durations).map(([s, m]) => `st. ${s} ${m} min (${mmLisible(x.besoins_mm[s]!)} mm)`).join(', ')}`).join(' ; ')
@@ -446,7 +456,8 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
     stations, meteo: meteoDesJours(e.meteo, jours, part), envois,
     observation: vannes.filter((v) => v.situation === 'observation').map((v) => ({ vanne: v.vanne, besoin_mm: v.besoin_mm })),
     sans_proposition: vannes.filter((v) => v.situation === 'sans_proposition').map((v) => ({ vanne: v.vanne, raison: v.raison ?? 'kc_inconnu' })),
-    alertes, resume, a_proposer, reference: reference ? { calcule_le: reference.calcule_le } : null, erreur: null, origine: null, vannes,
+    alertes, resume, a_proposer, reference: reference ? { calcule_le: reference.calcule_le } : null, erreur: null, origine: null,
+    enchainement: ench.plan, vannes,
   };
 }
 
@@ -466,6 +477,6 @@ export function planEnErreur(type: TypePlan, date: string, calculeLe: Date, mess
     type, semaine, debut: jours[0] ?? semaine, fin: jours.at(-1) ?? semaine, calcule_le: calculeLe.toISOString(), date_du_calcul: date, methode: 'brut',
     source_meteo: contexte.source_meteo ?? null, source_otf: contexte.source_otf ?? null, environnement: contexte.environnement,
     stations: null, meteo: null, envois: [], observation: [], sans_proposition: vannes.map((v) => ({ vanne: v.vanne, raison: 'plan_en_erreur' as const })),
-    alertes: [], resume: `Plan non calculé : ${message}`, a_proposer: false, reference: null, erreur: message, origine: null, vannes,
+    alertes: [], resume: `Plan non calculé : ${message}`, a_proposer: false, reference: null, erreur: message, origine: null, enchainement: null, vannes,
   };
 }

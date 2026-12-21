@@ -77,6 +77,7 @@ describe('avertissements (ne bloquent pas)', () => {
   it('vanne absente, programme sans heure, périodique sans jour connu', () => {
     const m = modele();
     m.programmes.pop();
+    delete (m as Record<string, unknown>).enchainement; // lot 26 : le verger retiré est cité dans « exclus »
     m.programmes[0]!.departs = { heures: [], jours: 'tous' };
     m.programmes[1]!.departs = { heures: ['09:30'], jours: { tous_les: 3, depuis: null } };
     const r = validerSolem(m, vannesExemple);

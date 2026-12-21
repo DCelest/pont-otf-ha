@@ -275,6 +275,15 @@ export function lignesPlan(plan: PlanSemaine, detail: boolean): string[] {
   const lignes = [`Plan de la semaine (${plan.type}, ${plan.debut} → ${plan.fin}${plan.origine ? `, demandé par : ${QUI[plan.origine]}` : ''}, météo ${plan.source_meteo ?? '?'}, ${plan.methode === 'bilan' ? 'avec le bilan du sol' : 'sans bilan'}) : ${plan.erreur ? 'non calculé' : `${plan.stations} station(s) proposée(s), ${plan.sans_proposition.length} sans proposition, ${plan.observation.length} en observation`}.`];
   if (plan.erreur) lignes.push(`Plan non calculé : ${plan.erreur}`);
   else lignes.push(`Résumé : ${plan.resume}`);
+  // Lot 26 (GE) : les heures de départ enchaînées, et ce qui n'est pas enchaîné (détail).
+  if (!plan.erreur && plan.enchainement) {
+    lignes.push(`Enchaînement (marge ${plan.enchainement.marge_min} min) : ${plan.enchainement.ligne}.`);
+    if (detail) {
+      for (const p of plan.enchainement.programmes) {
+        lignes.push(`  ${p.interrupteur} « ${p.programme} » : ${p.statut === 'enchaine' ? `${p.duree_min} min par départ, ${p.departs.map((d, i) => `${d} → ${p.fins[i]}`).join(', ') || 'heures non proposées'}` : `${p.statut} (${p.motif})`}`);
+      }
+    }
+  }
   if (plan.type === 'mercredi' && !plan.erreur) lignes.push(plan.a_proposer ? 'Mercredi : écart au-delà des seuils, nouvelle proposition.' : 'Mercredi : rien à proposer (plan maintenu ou pas de plan du dimanche).');
   if (detail) {
     for (const v of plan.vannes) {

@@ -26,11 +26,33 @@ export type ReglagesPlan = {
   /** Seuils du recalcul du mercredi (FB) : écart > `ecart_pct` % ET ≥ `ecart_mm` mm. */
   mercredi: { ecart_pct: number; ecart_mm: number };
 };
-export type Solem = { reglages: ReglagesPlan; programmes: ProgrammeSolem[] };
+/** Un programme désigné par son programmateur et son nom exact dans Solem. */
+export type RefProgramme = { interrupteur: string; programme: string };
+/**
+ * Lot 26 (GE, docs/PROPOSITION-6.md § 10) : enchaînement des programmateurs pour que la pompe commune tourne d'une
+ * traite. `ordre` : les programmes enchaînés, dans l'ordre ; `exclus` : ceux qui gardent leurs heures (vergers de nuit).
+ */
+export type ReglagesEnchainement = {
+  ordre: RefProgramme[];
+  exclus: RefProgramme[];
+  /** Minutes entre la fin d'un programme et le départ du suivant (Q-GE2 : 2). */
+  marge_min: number;
+  /** Heure de départ de chaque vague (Q-GE6) ; `null` : les heures déclarées du premier programme de `ordre`. */
+  debut: string[] | null;
+  /** Fin d'arrosage au plus tard (Q-GE4) ; `null` : seul le passage de minuit est refusé. */
+  heure_limite: string | null;
+};
+export type Solem = {
+  reglages: ReglagesPlan;
+  programmes: ProgrammeSolem[];
+  /** `null` : pas d'enchaînement (bloc absent, `actif: false`, ou mal écrit : avertissement), les heures ne changent pas. */
+  enchainement: ReglagesEnchainement | null;
+};
 
 export type ValidationSolem = { solem: Solem | null; erreurs: string[]; avertissements: string[] };
 
 const entier = (v: unknown, min: number, max = Infinity): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+const HEURE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const nombre = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 
 function lireJours(v: unknown, ou: string, erreurs: string[], avertissements: string[]): JoursDepart | null {
@@ -105,7 +127,7 @@ export function validerSolem(brut: unknown, vannesConnues: string[]): Validation
 
     const d = p.departs;
     let departs: Departs | null = null;
-    if (!estObjet(d) || !Array.isArray(d.heures) || !d.heures.every((h) => typeof h === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(h))) {
+    if (!estObjet(d) || !Array.isArray(d.heures) || !d.heures.every((h) => typeof h === 'string' && HEURE.test(h))) {
       erreurs.push(`${lieu} : « departs: { heures: ["09:00", …], jours: … } » attendu (heures HH:MM, liste vide permise).`);
     } else {
       const jours = lireJours(d.jours, lieu, erreurs, avertissements);
@@ -151,5 +173,69 @@ export function validerSolem(brut: unknown, vannesConnues: string[]): Validation
   const absentes = vannesConnues.filter((v) => !vuesVannes.has(v));
   if (absentes.length) avertissements.push(`Vannes de zones.yaml absentes de solem.yaml (pas de proposition) : ${absentes.join(', ')}.`);
   if (erreurs.length || !reglages) return { solem: null, erreurs, avertissements };
-  return { solem: { reglages, programmes }, erreurs, avertissements };
+  // Lot 26 : un enchaînement mal écrit ne bloque pas le plan des durées ; il est coupé et dit (alerte du plan).
+  const ench = lireEnchainement(brut.enchainement, programmes);
+  if (ench.erreurs.length) avertissements.push(`Enchaînement des programmateurs désactivé, heures de départ non proposées : ${ench.erreurs.join(' ; ')}.`);
+  return { solem: { reglages, programmes, enchainement: ench.erreurs.length ? null : ench.reglages }, erreurs, avertissements };
+}
+
+const nomRef = (r: RefProgramme) => `${r.interrupteur} « ${r.programme} »`;
+const cleRef = (r: RefProgramme) => `${r.interrupteur}|${r.programme}`;
+
+function lireRefs(v: unknown, quoi: string, programmes: ProgrammeSolem[], erreurs: string[]): RefProgramme[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) {
+    erreurs.push(`« ${quoi} » doit être une liste de { interrupteur, programme }`);
+    return [];
+  }
+  const refs: RefProgramme[] = [];
+  for (const r of v as unknown[]) {
+    if (!estObjet(r) || typeof r.interrupteur !== 'string' || typeof r.programme !== 'string') {
+      erreurs.push(`« ${quoi} » : chaque ligne s'écrit { interrupteur: switch.…, programme: "nom exact" }`);
+      continue;
+    }
+    const ref = { interrupteur: r.interrupteur, programme: r.programme };
+    if (!programmes.some((p) => cleRef(p) === cleRef(ref))) erreurs.push(`« ${quoi} » : ${nomRef(ref)} n'est pas un programme de ce fichier`);
+    else refs.push(ref);
+  }
+  return refs;
+}
+
+/** Le bloc `enchainement` (lot 26). Absent ou `actif: false` : pas d'enchaînement, sans erreur. */
+export function lireEnchainement(v: unknown, programmes: ProgrammeSolem[]): { reglages: ReglagesEnchainement | null; erreurs: string[] } {
+  const erreurs: string[] = [];
+  if (v === undefined || v === null) return { reglages: null, erreurs };
+  if (!estObjet(v)) return { reglages: null, erreurs: ['le bloc « enchainement » est mal formé'] };
+  if (v.actif !== undefined && typeof v.actif !== 'boolean') return { reglages: null, erreurs: ['« actif » vaut true ou false'] };
+  if (v.actif === false) return { reglages: null, erreurs };
+  if (!Array.isArray(v.ordre) || v.ordre.length === 0) erreurs.push('« ordre » doit nommer au moins un programme');
+  const ordre = lireRefs(v.ordre, 'ordre', programmes, erreurs);
+  const exclus = lireRefs(v.exclus, 'exclus', programmes, erreurs);
+  const vus = new Set<string>();
+  for (const r of [...ordre, ...exclus]) {
+    if (vus.has(cleRef(r))) erreurs.push(`${nomRef(r)} est cité deux fois (ordre ou exclus)`);
+    vus.add(cleRef(r));
+  }
+  for (const r of ordre) {
+    if (programmes.find((p) => cleRef(p) === cleRef(r))!.observation_seulement) erreurs.push(`${nomRef(r)} est en observation (durées inconnues du pont) : le mettre dans « exclus »`);
+  }
+  // Un programme qui a des heures de départ et qu'on a oublié pourrait tomber au milieu de la chaîne : il faut choisir.
+  for (const p of programmes) {
+    if (p.departs.heures.length && !vus.has(cleRef(p))) erreurs.push(`${nomRef(p)} n'est ni dans « ordre » ni dans « exclus »`);
+  }
+  const marge = v.marge_min ?? 2;
+  if (!entier(marge, 0, 60)) erreurs.push('« marge_min » doit être un nombre de minutes entier de 0 à 60');
+  let debut: string[] | null = null;
+  if (v.debut !== undefined && v.debut !== null) {
+    const liste: unknown = typeof v.debut === 'string' ? [v.debut] : v.debut;
+    if (!Array.isArray(liste) || liste.length === 0 || !liste.every((h) => typeof h === 'string' && HEURE.test(h))) erreurs.push("« debut » doit être une heure HH:MM, ou une liste d'heures (une par vague)");
+    else debut = [...new Set(liste as string[])].sort();
+  }
+  const limite = v.heure_limite ?? null;
+  if (limite !== null && !(typeof limite === 'string' && HEURE.test(limite))) erreurs.push('« heure_limite » doit être une heure HH:MM (ou vide)');
+  if (debut === null && ordre.length && !programmes.find((p) => cleRef(p) === cleRef(ordre[0]!))!.departs.heures.length) {
+    erreurs.push(`« debut » vide et ${nomRef(ordre[0]!)} n'a pas d'heure de départ : donner « debut »`);
+  }
+  if (erreurs.length) return { reglages: null, erreurs };
+  return { reglages: { ordre, exclus, marge_min: marge as number, debut, heure_limite: limite as string | null }, erreurs };
 }

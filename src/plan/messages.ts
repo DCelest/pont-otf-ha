@@ -86,7 +86,7 @@ export function etatPlanSemaine(env: Environnement, plan: PlanSemaine): Message 
 export function etatSansPlan(env: Environnement): Message {
   const charge = {
     type: null, semaine: null, debut: null, fin: null, calcule_le: null, stations: null, meteo: null, envois: [], observation: [],
-    sans_proposition: [], alertes: [], resume: 'Aucun plan calculé pour le moment.', a_proposer: false, reference: null, erreur: null,
+    sans_proposition: [], alertes: [], resume: 'Aucun plan calculé pour le moment.', a_proposer: false, reference: null, erreur: null, enchainement: null,
   };
   return { sujet: sujetPlanSemaine(env), charge: JSON.stringify(charge), retain: true };
 }

@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { ResultatKc, VanneJour, Zones } from '../src/kc/calcul.ts';
 import type { Meteo, RequeteMeteo } from '../src/meteo/client.ts';
 import { calculerPlan, joursVises, lundiDe, nomLisible, planEnErreur, type PlanSemaine } from '../src/plan/calcul.ts';
-import { commandePlan, ecrirePlan, fichierPlan, preparerPlan, typeDuCalcul } from '../src/plan/commande.ts';
+import { commandePlan, ecrirePlan, fichierPlan, lignesPlan, preparerPlan, typeDuCalcul } from '../src/plan/commande.ts';
 import { EXPIRE_PLAN_S, messagesPlan } from '../src/plan/messages.ts';
 import { validerSolem, type Solem } from '../src/plan/solem.ts';
 import { arrosagesProposes, besoinBilan } from '../src/plan/bilan-v2.ts';
@@ -654,5 +654,47 @@ describe('boucle : calcul du plan le dimanche à 18 h et le mercredi à 7 h (heu
     const plan = JSON.parse(readFileSync(fichierPlan(d, 'mercredi'), 'utf8')) as PlanSemaine;
     expect(plan.methode).toBe('bilan');
     await broker.fermer();
+  });
+});
+
+describe('lot 26 (GE) : heures de départ enchaînées dans le plan', () => {
+  const enchaine = () => solem((s) => {
+    s.enchainement = {
+      ordre: [{ interrupteur: 'switch.t_serre_arrosage_active', programme: 'Serre' }, { interrupteur: 'switch.t_champ_arrosage_active', programme: 'Champ' }],
+      exclus: [{ interrupteur: 'switch.t_champ_arrosage_active', programme: 'Verger' }],
+      marge_min: 2, heure_limite: '20:00',
+    };
+  });
+
+  it('Serre 10 min puis Champ 0 + 14 min, deux vagues (09:00 et 13:00) : start_times dans les envois, ligne et plage publiées', () => {
+    const p = plan({ solem: enchaine() });
+    expect(p.envois.map((x) => [x.programme, x.durations, x.start_times])).toEqual([
+      ['Serre', { 1: 10 }, ['09:00', '13:00']],
+      ['Champ', { 1: 0, 2: 14 }, ['09:12', '13:12']],
+    ]);
+    expect(p.enchainement).toMatchObject({
+      marge_min: 2, refus: null, vagues: ['09:00', '13:00'], fenetre: { debut: '09:00', fin: '13:26' },
+      ligne: 'Heures : T Serre 09:00 et 13:00, T Champ 09:12 et 13:12 → fins 09:26 et 13:26',
+    });
+    const charge = JSON.parse(messagesPlan(lireEnvironnement('dev'), p).etats.at(-1)!.charge) as PlanSemaine;
+    expect(charge.envois[1]!.start_times).toEqual(['09:12', '13:12']);
+    expect(charge.enchainement!.ligne).toBe(p.enchainement!.ligne);
+    expect(lignesPlan(p, false)).toContain('Enchaînement (marge 2 min) : Heures : T Serre 09:00 et 13:00, T Champ 09:12 et 13:12 → fins 09:26 et 13:26.');
+  });
+
+  it('sans bloc enchainement : start_times vides, enchainement null (comme avant la 0.5.0)', () => {
+    const p = plan();
+    expect(p.envois.every((x) => x.start_times.length === 0)).toBe(true);
+    expect(p.enchainement).toBeNull();
+  });
+
+  it('vanne de la serre sans proposition (Kc inconnu) : chaîne arrêtée avant Serre, aucune heure, alerte', () => {
+    const p = plan({ solem: enchaine(), kcDuJour: (d) => kcNormal(d, { 'valve.t_serre': { kc: null } }) });
+    expect(p.envois.every((x) => x.start_times.length === 0)).toBe(true);
+    expect(p.alertes).toContainEqual(expect.stringContaining('Enchaînement arrêté avant T Serre'));
+  });
+
+  it('plan en erreur : aucun enchaînement', () => {
+    expect(planEnErreur('dimanche', '2027-06-13', DIMANCHE_18H, 'panne', { environnement: 'dev' }).enchainement).toBeNull();
   });
 });

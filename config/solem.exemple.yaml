@@ -49,3 +49,24 @@ programmes:
     observation_seulement: true
     stations:
       - { vanne: valve.exemple_verger_1, station: 5 }
+
+# Lot 26 (GE, docs/PROPOSITION-6.md § 10) : enchaînement des programmateurs. La pompe est commune : chaque programme
+# part à la fin du précédent + la marge, pour qu'elle tourne d'une traite. Le pont calcule les heures (start_times) ;
+# HA ne les envoie qu'après « Valider », à blanc par défaut. Bloc absent ou « actif: false » : heures jamais changées.
+# - ordre : les programmes enchaînés, dans l'ordre (un programme en observation n'y va pas) ;
+# - exclus : ceux qui gardent leurs heures (vergers de nuit…). Tout programme qui a des heures de départ doit être
+#   dans « ordre » ou dans « exclus », sinon l'enchaînement est coupé (alerte du plan) ;
+# - debut : heure de départ de la chaîne, une par vague (« ["09:00", "13:00"] ») ; vide : les heures du premier
+#   programme de « ordre » ;
+# - marge_min : minutes entre la fin d'un programme et le départ du suivant (horloges, retard radio) ; 2 si absent ;
+# - heure_limite : fin d'arrosage au plus tard (« "20:00" ») ; vide : seul le passage de minuit est refusé.
+enchainement:
+  actif: true
+  ordre:
+    - { interrupteur: switch.programmateur_a_arrosage_active, programme: "Programme A" }
+    - { interrupteur: switch.programmateur_b_arrosage_active, programme: "Programme A" }
+  exclus:
+    - { interrupteur: switch.programmateur_b_arrosage_active, programme: "Programme B" }   # verger, la nuit
+  debut:                     # vide : les heures du premier programme (ici 09:00 et 13:00, deux vagues)
+  marge_min: 2
+  heure_limite: "20:00"
