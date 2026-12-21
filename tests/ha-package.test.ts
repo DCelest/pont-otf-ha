@@ -28,7 +28,7 @@ describe('package HA du plan de la semaine', () => {
     const cles = [modele.input_boolean, modele.input_datetime, modele.input_text, modele.script].flatMap((o) => Object.keys(o));
     const automatisations = modele.automation.map((a) => a.id as string);
     expect([...cles, ...automatisations].filter((c) => !c.startsWith('ferme_'))).toEqual([]);
-    expect(automatisations).toEqual(['ferme_plan_initialiser', 'ferme_plan_dimanche', 'ferme_plan_mercredi', 'ferme_plan_trop_tard', 'ferme_plan_rappel']);
+    expect(automatisations).toEqual(['ferme_plan_initialiser', 'ferme_plan_dimanche', 'ferme_plan_mercredi', 'ferme_plan_recalcul', 'ferme_plan_trop_tard', 'ferme_plan_rappel']);
     for (const a of modele.automation) expect((a.alias as string).toLowerCase().replaceAll(' ', '_')).toBe(a.id);
   });
 
@@ -118,7 +118,7 @@ describe('package HA du plan de la semaine', () => {
     expect(texte).toContain('"relance":true');
     expect(texte).toContain('"recalcul_vu":"{{ wait.completed }}"');
     expect(texte).not.toContain('ferme_plan_envoyer');
-    expect(texte).toContain("now().weekday() == (2 if type_plan == 'mercredi' else 6)");
+    expect(texte).toContain("now().weekday() == 2 if type_plan == 'mercredi' else now().weekday() == 6 if type_plan == 'dimanche' else now().weekday() not in [2, 6]");
   });
 
   it('« Recalculer » seulement si le plan manque, est en erreur, d\'un autre type ou trop vieux ; même heure limite ; action unique', () => {
@@ -137,6 +137,46 @@ describe('package HA du plan de la semaine', () => {
     expect(JSON.stringify(proposer)).toContain("type_plan | default('') == 'mercredi' and relance | default(false) != true");
     // Un vieux bouton touché pendant le recalcul n'est pas pris pour « trop tard ».
     expect(JSON.stringify(modele.automation.find((a) => a.id === 'ferme_plan_trop_tard'))).toContain("is_state('script.ferme_plan_recalculer', 'off')");
+  });
+
+  it('lot 25 : « Ferme plan recalcul » propose un recalcul en semaine ; jamais au rechargement ni au redémarrage de HA ; rien pendant « Recalculer »', () => {
+    const a = modele.automation.find((x) => x.id === 'ferme_plan_recalcul')!;
+    // Seulement des changements d'attributs du capteur du plan : ni heure, ni démarrage, ni rechargement.
+    expect((a.triggers as Objet[]).map((t) => [t.trigger, t.entity_id, t.attribute])).toEqual([
+      ['state', 'sensor.pont_otf_plan_semaine', 'calcule_le'], ['state', 'sensor.pont_otf_plan_semaine', 'recalcul_sans_proposition'],
+    ]);
+    const condition = (a.conditions as Objet[])[0]!.value_template as string;
+    // Capteur vide avant (redémarrage de HA, retour du broker) : rien.
+    expect(condition).toContain('trigger.from_state.attributes.calcule_le is not none');
+    expect(condition).toContain("is_state('script.ferme_plan_recalculer', 'off')");
+    const texte = JSON.stringify(a);
+    expect(texte).toContain("trigger.to_state.attributes.type | default('') == 'recalcul'");
+    expect(texte).toContain('"type_plan":"recalcul"');
+    // Ce qu'elle appelle : le script « proposer » (contrôles, puis Valider / Refuser) et une notification. Aucun envoi.
+    expect(noms(a)).toEqual(['logbook.log', 'script.turn_on']);
+    expect(texte).not.toContain('ferme_plan_envoyer');
+    expect(texte).not.toContain('button.');
+  });
+
+  it('lot 25 : la période dans le titre et la ligne météo ; la méthode copiée (elle manquait à la copie figée) ; clé unique par recalcul', () => {
+    const proposer = modele.script.ferme_plan_proposer!;
+    // Les variables du premier niveau du script (celles des notifications ont parfois le même nom).
+    const v = Object.assign({}, ...(proposer.sequence as Objet[]).map((o) => o.variables ?? {})) as Record<string, string>;
+    expect(JSON.stringify(proposer)).toContain("'methode': state_attr('sensor.pont_otf_plan_semaine', 'methode')");
+    expect(v.periode).toContain("'du ' ~ jour(plan.debut) ~ ' au ' ~ jour(plan.fin)");
+    expect(v.titre).toContain("'recalcul': 'plan recalculé'");
+    expect(v.titre).toContain('periode');
+    expect(v.ligne_meteo).toContain('periode');
+    expect(v.cle).toContain("if plan.type == 'recalcul'");
+    expect(v.bouton_recalculer).toContain('bon_jour');
+    expect(v.bon_jour).toContain('not in [2, 6]');
+    // Après « Recalculer », un recalcul sans proposition est dit ; l'attente du script finit sur un nouveau motif.
+    expect(v.motif).toContain("le recalcul n'a rien proposé");
+    expect(JSON.stringify(modele.script.ferme_plan_recalculer)).toContain('!= avant_refus');
+    // Toutes les listes de types acceptent le recalcul.
+    for (const s of [modele.script.ferme_plan_proposer, modele.script.ferme_plan_recalculer]) {
+      expect(JSON.stringify(s)).toContain('"options":["dimanche","mercredi","recalcul"]');
+    }
   });
 
   const prive = path.join(RACINE, 'prive', 'ha', 'ferme_plan_semaine.yaml');
