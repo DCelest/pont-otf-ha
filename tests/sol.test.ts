@@ -135,7 +135,8 @@ describe('historique de HA : liste blanche et jeton', () => {
       expect(h.message).not.toContain('ha-inventee');
     }
     const panne = await demande({ HA_URL: HA, HA_JETON: JETON }, async () => { throw new Error(`connexion refusée ${HA}`); });
-    expect([panne.statut, panne.message]).toEqual(['erreur', 'Home Assistant injoignable : arrosages inconnus.']);
+    // Lot 25 : la cause technique est dite (ici aucune : texte libre jamais repris, il contient l'adresse).
+    expect([panne.statut, panne.message]).toEqual(['erreur', 'Home Assistant injoignable (cause inconnue) : arrosages inconnus (npm run ha:tester pour vérifier).']);
   });
 
   it('SOURCE_HA_HISTORIQUE=faux : le faux fichier, sans réseau ni jeton', async () => {

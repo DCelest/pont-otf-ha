@@ -6,7 +6,9 @@
 // - le jeton HA_JETON est lu dans .env (rempli par le maraîcher : utilisateur HA NON administrateur), jamais affiché,
 //   jamais écrit ; absent ou refusé : les arrosages sont INCONNUS (jamais « aucun arrosage »), et c'est dit ;
 // - lu le dimanche seulement (calcul de 18 h et bouton « Recalculer »), sur les 7 jours d'avant : un appel par calcul ;
-// - SOURCE_HA_HISTORIQUE=faux (défaut) lit exemples/ha-historique-faux/history.json, sans réseau.
+// - SOURCE_HA_HISTORIQUE=faux (défaut) lit exemples/ha-historique-faux/history.json, sans réseau ;
+// - lot 25 : un échec dit sa cause technique (codes seulement) ; un jeton illisible est signalé sans appel. Le seul
+//   autre GET permis est celui de `npm run ha:tester` (src/sol/ha-tester.ts, /api/).
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -17,7 +19,62 @@ export const DELAI_HA_MS = 20_000;
 
 export type SourceHistorique = 'faux' | 'vrai';
 /** `lu` : historique reçu ; sinon, tous les arrosages de la période sont inconnus. */
-export type StatutHistorique = 'lu' | 'jeton_absent' | 'adresse_absente' | 'refuse' | 'erreur';
+export type StatutHistorique = 'lu' | 'jeton_absent' | 'jeton_illisible' | 'adresse_absente' | 'refuse' | 'erreur';
+
+/**
+ * Lot 25, NA : un jeton qui ne peut pas partir dans un en-tête HTTP (fetch échoue tout de suite, sans dire pourquoi).
+ * Rend le défaut en clair, jamais le jeton ; `null` si le jeton est lisible.
+ */
+export function defautJeton(jeton: string): string | null {
+  if (/^["']|["']$/.test(jeton)) return 'HA_JETON est entre guillemets dans .env : retirer les guillemets (Docker les garde tels quels)';
+  if (/\s/.test(jeton)) return 'HA_JETON contient un espace ou un retour à la ligne : le recopier sur une seule ligne';
+  if (!/^[\x21-\x7E]+$/.test(jeton)) return 'HA_JETON contient un caractère interdit (accent ou symbole) : le recopier depuis Home Assistant';
+  return null;
+}
+
+/** Codes réseau connus → explication courte. Le code est toujours redit entre parenthèses. */
+const CAUSES: Record<string, string> = {
+  ECONNREFUSED: "connexion refusée : rien n'écoute à cette adresse et à ce port (port 8123 ? Home Assistant arrêté ?)",
+  ENOTFOUND: 'nom de machine introuvable (adresse mal écrite ?)',
+  EAI_AGAIN: 'nom de machine introuvable pour le moment (DNS)',
+  ETIMEDOUT: 'pas de réponse à la connexion (adresse IP, pare-feu ?)',
+  UND_ERR_CONNECT_TIMEOUT: 'pas de réponse à la connexion (adresse IP, pare-feu ?)',
+  EHOSTUNREACH: 'machine injoignable sur le réseau',
+  ENETUNREACH: 'réseau injoignable',
+  ECONNRESET: "connexion coupée par l'autre côté (https vers un port http ?)",
+  UND_ERR_SOCKET: "connexion coupée par l'autre côté",
+  EPROTO: 'https vers un port http, ou l\'inverse',
+  ERR_SSL_WRONG_VERSION_NUMBER: 'https vers un port http, ou l\'inverse',
+  DEPTH_ZERO_SELF_SIGNED_CERT: 'certificat https refusé (certificat fait maison)',
+  SELF_SIGNED_CERT_IN_CHAIN: 'certificat https refusé (certificat fait maison)',
+  UNABLE_TO_VERIFY_LEAF_SIGNATURE: 'certificat https refusé',
+  CERT_HAS_EXPIRED: 'certificat https expiré',
+  ERR_TLS_CERT_ALTNAME_INVALID: "certificat https d'un autre nom",
+  UND_ERR_INVALID_ARG: 'requête refusée avant le départ (jeton ou adresse illisible)',
+  ERR_INVALID_CHAR: 'jeton illisible (caractère interdit dans l\'en-tête)',
+  ERR_INVALID_URL: 'adresse illisible',
+};
+
+/**
+ * Lot 25, NA : la cause technique d'un échec de `fetch`, faite seulement de codes connus ou de la forme d'un code :
+ * jamais le texte de l'erreur (il peut contenir l'adresse, voire le jeton).
+ */
+export function causeTechnique(err: unknown): string {
+  const objet = (v: unknown): Record<string, unknown> | null => (v !== null && typeof v === 'object' ? v as Record<string, unknown> : null);
+  const e = objet(err);
+  if (e?.name === 'AbortError' || e?.name === 'TimeoutError') return 'délai dépassé';
+  const message = typeof e?.message === 'string' ? e.message : '';
+  if (err instanceof TypeError && /invalid header value|invalid character|ByteString/i.test(message)) return CAUSES.ERR_INVALID_CHAR!.concat(' (ERR_INVALID_CHAR)');
+  // fetch : TypeError « fetch failed » ; la vraie cause est dans `cause` (parfois une AggregateError avec ses `errors`).
+  const pile = [e, objet(e?.cause), objet(objet(e?.cause)?.cause), ...(Array.isArray(objet(e?.cause)?.errors) ? (objet(e?.cause)!.errors as unknown[]).map(objet) : [])];
+  for (const x of pile) {
+    if (x && x.message === 'unexpected redirect') return "redirection refusée (HA_URL doit être l'adresse directe de Home Assistant)";
+    if (x && x.message === 'bad port') return 'port refusé par Node (port réservé : vérifier le port de HA_URL)';
+    const code = typeof x?.code === 'string' ? x.code : null;
+    if (code && /^[A-Z][A-Z0-9_]{1,40}$/.test(code)) return `${CAUSES[code] ?? 'erreur réseau'} (${code})`;
+  }
+  return 'cause inconnue';
+}
 /** Un changement d'état d'une vanne : l'état et son instant (ISO, UTC). */
 export type EtatHa = { etat: string; instant: string };
 export type Historique = {
@@ -146,6 +203,8 @@ export async function lireHistorique(d: DemandeHistorique): Promise<Historique> 
   const haUrl = (d.env.HA_URL ?? '').trim();
   const jeton = (d.env.HA_JETON ?? '').trim();
   if (!jeton) return sansLecture(d.source, 'jeton_absent', 'HA_JETON est vide dans .env : arrosages inconnus (jeton à créer par le maraîcher, utilisateur HA non administrateur).');
+  const defaut = defautJeton(jeton);
+  if (defaut) return sansLecture(d.source, 'jeton_illisible', `${defaut} : arrosages inconnus (npm run ha:tester pour vérifier).`);
   const url = haUrl ? adresseHistorique(haUrl, d.debut, d.fin, entites) : null;
   if (!url) return sansLecture(d.source, 'adresse_absente', 'HA_URL est vide ou illisible dans .env : arrosages inconnus.');
   if (!entites.length || !adresseHistoriquePermise(url, haUrl)) return sansLecture(d.source, 'erreur', 'Adresse de HA hors liste blanche : refusée, arrosages inconnus.');
@@ -156,12 +215,12 @@ export async function lireHistorique(d: DemandeHistorique): Promise<Historique> 
     let reponse: ReponseHa;
     try {
       reponse = await requete(url, { method: 'GET', headers: { Authorization: `Bearer ${jeton}`, Accept: 'application/json' }, signal: controleur.signal, redirect: 'error' });
-    } catch {
-      // Sans l'adresse ni le jeton.
-      return sansLecture(d.source, 'erreur', controleur.signal.aborted ? 'Home Assistant : délai dépassé, arrosages inconnus.' : 'Home Assistant injoignable : arrosages inconnus.');
+    } catch (err) {
+      // Lot 25, NA : la cause technique (codes seulement), sans l'adresse ni le jeton.
+      return sansLecture(d.source, 'erreur', controleur.signal.aborted ? 'Home Assistant : délai dépassé, arrosages inconnus.' : `Home Assistant injoignable (${causeTechnique(err)}) : arrosages inconnus (npm run ha:tester pour vérifier).`);
     }
     if (reponse.status === 401 || reponse.status === 403) {
-      return sansLecture(d.source, 'refuse', `Home Assistant a refusé le jeton (${reponse.status}) : arrosages inconnus. Vérifier HA_JETON dans .env.`);
+      return sansLecture(d.source, 'refuse', `Home Assistant a refusé le jeton (${reponse.status}) : arrosages inconnus. Vérifier HA_JETON dans .env (une seule ligne HA_JETON).`);
     }
     if (!reponse.ok) return sansLecture(d.source, 'erreur', `Home Assistant a répondu ${reponse.status} : arrosages inconnus.`);
     try {

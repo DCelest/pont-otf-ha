@@ -1,6 +1,6 @@
 {
   "name": "pont-otf-ha",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "Lit le plan de culture OTF, calcule Kc et besoin en eau par vanne, publie dans Home Assistant par MQTT. Ne commande jamais une vanne.",
   "type": "module",
@@ -20,7 +20,8 @@
     "cultures:generer": "node scripts/generer-cultures-reference.ts",
     "kc": "node src/kc/kc-cli.ts",
     "plan": "node src/plan/plan-cli.ts",
-    "bilan": "node src/sol/bilan-cli.ts"
+    "bilan": "node src/sol/bilan-cli.ts",
+    "ha:tester": "node src/sol/ha-tester-cli.ts"
   },
   "dependencies": {
     "mqtt": "^5.17.0",
