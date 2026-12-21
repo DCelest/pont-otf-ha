@@ -249,7 +249,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
   const part = e.solem.reglages.part_pluie_prevue;
   const seuils = e.solem.reglages.mercredi;
   const reference = e.type === 'mercredi' && e.reference && e.reference.semaine === semaine && e.reference.erreur === null ? e.reference : null;
-  if (e.type === 'mercredi' && !reference) alertes.push('Pas de plan du dimanche pour cette semaine : écart non calculé, rien à proposer.');
+  if (e.type === 'mercredi' && !reference) alertes.push('Pas de plan du dimanche pour cette semaine : écart non calculé.');
 
   // Version 2 (lot 24) : le bilan du même jour, sans erreur. Donné mais inutilisable : aucune vanne n'a de manque connu.
   const v2 = e.bilan !== undefined;
@@ -292,6 +292,8 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
     return sortie;
   };
 
+  // Mercredi : vannes proposées maintenant mais pas dans le plan du dimanche (lot 25, ND).
+  const nouvelles: string[] = [];
   const vannes = e.zones.vannes.map((v): VannePlan => {
     let raisonJour: RaisonJour | null = null;
     const js = jours.map((d): JourPlan => {
@@ -394,6 +396,11 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
         : (memesJours.length === jours.length ? besoinBrut(memesJours) : null);
       proposee.besoin_dimanche_mm = ancien;
       proposee.depasse = ancien === null ? null : ecartDepasse(ancien, besoin, seuils.ecart_pct, seuils.ecart_mm);
+      // Lot 25 (ND) : proposée ce mercredi, pas le dimanche (pas de durée de la semaine dans Solem) : à proposer, et dit.
+      if (avant?.situation !== 'proposee') {
+        proposee.depasse = true;
+        nouvelles.push(v.entite);
+      }
     }
     return proposee;
   });
@@ -428,7 +435,10 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
   // Recalcul (lot 25) : demandé par le maraîcher, proposé dès qu'il a un envoi, comme le dimanche.
   const a_proposer = e.type === 'mercredi' ? reference !== null && envois.length > 0 && depassent.length > 0 : envois.length > 0;
   if (e.type === 'mercredi' && reference) {
-    alertes.push(depassent.length ? `Écart au plan du dimanche au-delà de ${seuils.ecart_pct} % et ${seuils.ecart_mm} mm : ${depassent.map((v) => v.vanne).join(', ')}.` : 'Plan du dimanche maintenu (aucun écart au-delà des seuils).');
+    const ecarts = depassent.filter((v) => !nouvelles.includes(v.vanne));
+    if (ecarts.length) alertes.push(`Écart au plan du dimanche au-delà de ${seuils.ecart_pct} % et ${seuils.ecart_mm} mm : ${ecarts.map((v) => v.vanne).join(', ')}.`);
+    if (nouvelles.length) alertes.push(`Proposée ce mercredi, pas dans le plan du dimanche : ${nouvelles.join(', ')}.`);
+    if (!depassent.length) alertes.push('Plan du dimanche maintenu (aucun écart au-delà des seuils).');
   }
   return {
     type: e.type, semaine, debut: jours[0] ?? semaine, fin: jours.at(-1) ?? semaine, calcule_le: e.calculeLe.toISOString(), date_du_calcul: e.date,

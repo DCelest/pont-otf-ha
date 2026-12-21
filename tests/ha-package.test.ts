@@ -179,6 +179,23 @@ describe('package HA du plan de la semaine', () => {
     }
   });
 
+  it('lot 25 (ND) : filtre relu avant chaque appel à Solem ; stations filtrées marquées ; mercredi « maintenu » seulement si le dimanche a été validé', () => {
+    const envoyer = JSON.stringify(modele.script.ferme_plan_envoyer);
+    expect(envoyer).toContain('"filtre_inchange":"{{ states(\'input_text.ferme_plan_stations_autorisees\') | string | trim == filtre | string | trim }}"');
+    expect(envoyer).toContain('"value_template":"{{ actif and filtre_inchange }}"');
+    const proposer = modele.script.ferme_plan_proposer!;
+    const v = Object.assign({}, ...(proposer.sequence as Objet[]).map((o) => o.variables ?? {})) as Record<string, string>;
+    expect(v.lignes).toContain("('' if garde else ' [non envoyée : filtre]')");
+    expect(v.maintenu).toContain('and ref_validee');
+    expect(v.ref_validee).toContain("states('input_text.ferme_plan_dernier_valide')");
+    expect(v.a_proposer_ha).toContain('not ref_validee');
+    expect(v.raison).toContain('not a_proposer_ha');
+    expect(v.texte_court).toContain('ligne_validation');
+    // Écrit à « Valider » (à blanc compris), avant l'envoi.
+    expect(JSON.stringify(proposer)).toContain('"entity_id":"input_text.ferme_plan_dernier_valide"},"data":{"value":"{{ plan.calcule_le }}"}');
+    expect(modele.input_text.ferme_plan_dernier_valide).toMatchObject({ max: 100 });
+  });
+
   const prive = path.join(RACINE, 'prive', 'ha', 'ferme_plan_semaine.yaml');
   it.skipIf(!existsSync(prive))('version de la ferme : le modèle, au téléphone près', () => {
     const ferme = JSON.stringify(lire('prive', 'ha', 'ferme_plan_semaine.yaml')).replace(/notify\.mobile_app_[a-z0-9_]+/, 'notify.mobile_app_exemple');

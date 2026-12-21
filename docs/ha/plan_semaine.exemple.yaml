@@ -29,6 +29,11 @@ input_text:
   ferme_plan_dernier_envoi:
     name: "Plan d'arrosage : dernier plan envoyé"
     max: 100
+  # Lot 25 (ND) : calcule_le du dernier plan validé (à blanc compris). Le mercredi, « plan maintenu » seulement si le plan
+  # du dimanche comparé est celui-là ; sinon le plan corrigé est proposé en entier.
+  ferme_plan_dernier_valide:
+    name: "Plan d'arrosage : dernier plan validé (technique)"
+    max: 100
   # Écrit seulement quand un appel à Solem a réussi : sans lui, l'appel est déclaré en échec.
   ferme_plan_accuse:
     name: "Plan d'arrosage : accusé du dernier appel (technique)"
@@ -334,7 +339,11 @@ script:
             {{ now().weekday() == 2 if type_plan | default('') == 'mercredi'
                else now().weekday() == 6 if type_plan | default('') == 'dimanche'
                else now().weekday() not in [2, 6] }}
-          maintenu: "{{ plan.type == 'mercredi' and type_plan | default('') == 'mercredi' and not plan.erreur and plan.reference is not none and plan.a_proposer is false }}"
+          # Lot 25 (ND) : le plan du dimanche comparé par le pont est-il celui qui a été validé ? Sinon (refusé, sans réponse,
+          # absent), Solem n'a pas les durées de la semaine : le plan corrigé est proposé en entier, jamais « maintenu ».
+          ref_validee: "{{ plan.reference is mapping and states('input_text.ferme_plan_dernier_valide') == (plan.reference.calcule_le | default('') | string) }}"
+          a_proposer_ha: "{{ plan.a_proposer is true or (plan.type == 'mercredi' and not plan.erreur and not ref_validee and plan.envois | length > 0) }}"
+          maintenu: "{{ plan.type == 'mercredi' and type_plan | default('') == 'mercredi' and not plan.erreur and plan.reference is not none and plan.a_proposer is false and ref_validee }}"
           raison: >-
             {% if not is_state('sensor.pont_otf_etat', 'ok') %}état du pont : {{ states('sensor.pont_otf_etat') }}
             {% elif plan.calcule_le is none %}aucun plan reçu du pont
@@ -342,7 +351,7 @@ script:
             {% elif plan.type != type_plan | default('') %}le plan du pont est celui du {{ plan.type }}, pas celui du {{ type_plan | default('?') }}
             {% elif age_h < -0.1 or age_h >= 6 %}plan calculé il y a {{ age_h }} h (moins de 6 h demandé)
             {% elif maintenu %}plan maintenu, aucun écart au-delà des seuils
-            {% elif plan.a_proposer is not true or plan.envois | length == 0 %}rien à proposer (aucune station, ou pas de plan du dimanche)
+            {% elif not a_proposer_ha or plan.envois | length == 0 %}rien à proposer (aucune station)
             {% elif secondes < 60 %}trop tard pour répondre
             {% else %}ok
             {% endif %}
@@ -436,14 +445,20 @@ script:
             {% macro n(v) %}{{ (v | string | replace('.', ',')) if v is number else '?' }}{% endmacro %}
             {% set methode = {'bilan': ' (avec le bilan du sol)', 'brut': ' (sans bilan)'}.get(plan.methode | default('', true), '') %}
             {% if plan.meteo %}{{ (periode | capitalize) if periode else 'Période' }}{{ methode }} : ET0 {{ n(plan.meteo.et0_mm) }} mm, pluie prévue {{ n(plan.meteo.pluie_mm) }} mm (utile {{ n(plan.meteo.pluie_utile_mm) }}){% endif %}
+          ligne_validation: >-
+            {{ 'Plan du dimanche pas validé (ou absent) : plan corrigé proposé en entier' if plan.type == 'mercredi' and not ref_validee else '' }}
           ligne_filtre: >-
             {% if filtre in ['unknown', 'unavailable'] %}{{ '' if a_blanc else 'Filtre des stations pas réglé : rien ne partira' }}
             {% elif filtre | string | trim %}Filtre, seulement : {{ filtre }}
             {% endif %}
           # Chaque programme en clair. « nom » : avec le programme seulement si le programmateur en a plusieurs.
+          # Lot 25 (ND) : une station écartée par le filtre est marquée « non envoyée (filtre) », comme à l'envoi.
           lignes: >-
             {% set ns = namespace(l=[]) %}
+            {% set entrees = [] if filtre in ['unknown', 'unavailable'] else (filtre | string).split(',') | map('trim') | select('ne', '') | list %}
             {% for e in plan.envois %}
+              {% set id_court = e.interrupteur | string | replace('switch.', '') | replace('_arrosage_active', '') %}
+              {% set seul = plan.envois | selectattr('programme', 'eq', e.programme) | list | length == 1 %}
               {% set court = e.interrupteur | string | replace('switch.', '') | replace('_arrosage_active', '') | replace('_', ' ') | title %}
               {% set complet = court ~ ' « ' ~ e.programme ~ ' »' %}
               {% set plusieurs = plan.envois | selectattr('interrupteur', 'eq', e.interrupteur) | list | length > 1 %}
@@ -454,7 +469,9 @@ script:
               {% for s, m in e.durations.items() %}
                 {% set b = besoins.get(s) %}
                 {% set r = sols.get(s) %}
-                {% set d.l = d.l + ['st. ' ~ s ~ ' = ' ~ m ~ ' min' ~ (' (' ~ (b | string | replace('.', ',')) ~ ' mm' ~ ((', sol ' ~ r ~ ' %') if r is number else '') ~ ')' if b is number else '')] %}
+                {% set entree = e.programme ~ ':' ~ s %}
+                {% set garde = entrees | length == 0 or (id_court ~ '/' ~ entree) in entrees or (seul and entree in entrees) %}
+                {% set d.l = d.l + ['st. ' ~ s ~ ' = ' ~ m ~ ' min' ~ (' (' ~ (b | string | replace('.', ',')) ~ ' mm' ~ ((', sol ' ~ r ~ ' %') if r is number else '') ~ ')' if b is number else '') ~ ('' if garde else ' [non envoyée : filtre]')] %}
               {% endfor %}
               {% set ns.l = ns.l + [{'nom': complet if plusieurs else court, 'complet': complet, 'stations': d.l | join(', '), 'zero': e.durations.values() | select('ne', 0) | list | length == 0, 'actif': is_state(e.interrupteur, 'on')}] %}
             {% endfor %}
@@ -462,7 +479,7 @@ script:
       - variables:
           # Téléphone : une ligne par programme, pas de ligne vide ; le plus utile d'abord, car la fin peut être coupée.
           texte_court: >-
-            {% set ns = namespace(l=[ligne_meteo, ligne_filtre]) %}
+            {% set ns = namespace(l=[ligne_meteo, ligne_validation, ligne_filtre]) %}
             {% for p in lignes if p.actif and not p.zero %}{% set ns.l = ns.l + [p.nom ~ ' : ' ~ p.stations] %}{% endfor %}
             {% set zeros = lignes | selectattr('zero') | map(attribute='nom') | list %}
             {% set inactifs = lignes | rejectattr('actif') | map(attribute='nom') | list %}
@@ -473,7 +490,7 @@ script:
             {{ ns.l | select('ne', '') | join('\n') }}
           # Home Assistant : le texte complet, avec les noms exacts des programmes.
           detail: >-
-            {% set ns = namespace(l=['Du ' ~ plan.debut ~ ' au ' ~ plan.fin ~ ', minutes par départ.', ligne_meteo, ligne_filtre], p=[]) %}
+            {% set ns = namespace(l=['Du ' ~ plan.debut ~ ' au ' ~ plan.fin ~ ', minutes par départ.', ligne_meteo, ligne_validation, ligne_filtre], p=[]) %}
             {% for p in lignes %}{% set ns.p = ns.p + ['- ' ~ p.complet ~ ('' if p.actif else ' (programmateur pas actif : sera sauté)') ~ ' : ' ~ p.stations] %}{% endfor %}
             {% set ns.l = ns.l + [ns.p | join('\n')] %}
             {% if plan.alertes %}{% set ns.l = ns.l + ['Alertes : ' ~ plan.alertes | join(' / ')] %}{% endif %}
@@ -532,6 +549,11 @@ script:
               entity_id: input_datetime.ferme_plan_derniere_validation
             data:
               timestamp: "{{ now().timestamp() }}"
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ferme_plan_dernier_valide
+            data:
+              value: "{{ plan.calcule_le }}"
           - action: script.turn_on
             target:
               entity_id: script.ferme_plan_envoyer
@@ -813,9 +835,11 @@ script:
                           {% set d = namespace(l=[]) %}{% for s, m in repeat.item.durations.items() %}{% set d.l = d.l + ['st. ' ~ s ~ ' = ' ~ m ~ ' min'] %}{% endfor %}{{ d.l | join(', ') }}
                         # Relu juste avant l'envoi : le programmateur a pu être coupé entre-temps.
                         actif: "{{ is_state(repeat.item.interrupteur, 'on') }}"
+                        # Lot 25 (ND) : le filtre des stations, relu juste avant chaque appel : changé pendant l'envoi = arrêt.
+                        filtre_inchange: "{{ states('input_text.ferme_plan_stations_autorisees') | string | trim == filtre | string | trim }}"
                     - if:
                         - condition: template
-                          value_template: "{{ actif }}"
+                          value_template: "{{ actif and filtre_inchange }}"
                       then:
                         - action: script.turn_on
                           target:
@@ -841,7 +865,7 @@ script:
                             message: "{{ 'envoyé' if reussi else 'ÉCHEC (pas de confirmation)' }} : {{ repeat.item.nom }} : {{ durees }}"
                       else:
                         - variables:
-                            sautes: "{{ sautes + [repeat.item.nom ~ ' (programmateur plus actif)'] }}"
+                            sautes: "{{ sautes + [repeat.item.nom ~ (' (programmateur plus actif)' if not actif else ' (filtre des stations changé en cours d’envoi)')] }}"
               - variables:
                   titre_fin: "{{ \"ERREUR d'envoi du plan d'arrosage\" if echecs else \"Plan d'arrosage envoyé\" }}"
                   bilan: >-

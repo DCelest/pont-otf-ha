@@ -263,8 +263,18 @@ describe('recalcul du mercredi (FB : 20 % et 3 mm)', () => {
       expect(p.a_proposer).toBe(false);
       expect(p.reference).toBeNull();
       expect(vanne(p, 'valve.t_serre').besoin_dimanche_mm).toBeNull();
-      expect(p.alertes).toContain('Pas de plan du dimanche pour cette semaine : écart non calculé, rien à proposer.');
+      expect(p.alertes).toContain('Pas de plan du dimanche pour cette semaine : écart non calculé.');
     }
+  });
+
+  it('lot 25 (ND) : vanne sans proposition le dimanche, proposée le mercredi → à proposer, et dit', () => {
+    const ref = { ...dimanche, vannes: dimanche.vannes.map((v) => (v.vanne === 'valve.t_serre' ? { ...v, situation: 'sans_proposition' as const, duree_min: null, raison: 'et0_inconnue' as const } : v)) };
+    const p = mercredi(meteo(), ref);
+    expect(vanne(p, 'valve.t_serre').depasse).toBe(true);
+    expect(vanne(p, 'valve.t_champ').depasse).toBe(false);
+    expect(p.a_proposer).toBe(true);
+    expect(p.alertes).toContain('Proposée ce mercredi, pas dans le plan du dimanche : valve.t_serre.');
+    expect(p.alertes.some((a) => a.startsWith('Écart au plan du dimanche') || a.startsWith('Plan du dimanche maintenu'))).toBe(false);
   });
 });
 
