@@ -746,7 +746,7 @@ script:
       - variables:
           # Lot 26 (pont 0.5.0) : les heures de départ enchaînées partent avec les durées, dans le même appel, seulement si
           # elles existent et si la chaîne est complète : aucune station écartée par le filtre, aucun programme sauté sauf
-          # « programmateur inactif » (il laisse un trou, jamais un chevauchement), et « Valider » touché hors de la plage
+          # « programmateur inactif » (il garde son ancienne heure : dit à la fin), et « Valider » touché hors de la plage
           # d'arrosage de la chaîne (sinon un programme déjà passé ce matin pourrait repartir à sa nouvelle heure). '' = envoyées.
           heures_prevues: "{{ plan.envois | map(attribute='start_times') | map('default', [], true) | select | list | length > 0 }}"
           motif_heures: >-
@@ -910,7 +910,9 @@ script:
                   bilan: >-
                     {{ ((["ÉCHEC, à vérifier dans l'appli Solem : " ~ echecs | join(' ; ') ~ '.'] if echecs else [])
                         + ['Envoyé : ' ~ (faits | join(' ; ') if faits else 'rien') ~ '.']
-                        + (['Sauté : ' ~ sautes | join(' ; ') ~ '.'] if sautes else []) + fin_filtre + fin_heures) | join('\n') }}
+                        + (['Sauté : ' ~ sautes | join(' ; ') ~ '.'] if sautes else []) + fin_filtre + fin_heures
+                        + (["Heures de départ envoyées à une partie seulement des programmes : vérifier les heures dans l'appli Solem (un programme sauté garde son ancienne heure)."]
+                           if a_envoyer | selectattr('start_times') | list | length > 0 and (sautes or echecs) else [])) | join('\n') }}
       - action: logbook.log
         data:
           name: "Plan d'arrosage"

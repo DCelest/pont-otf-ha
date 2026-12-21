@@ -96,9 +96,12 @@ describe('enchaînement (réponses par défaut : ordre, marge 2 min, toujours en
   });
 
   it('plage où HA n\'envoie pas les heures : de la plus tôt des heures (anciennes ou nouvelles) à la plus tardive des fins', () => {
-    expect(calcul().plan!.fenetre).toEqual({ debut: '09:00', fin: '10:38' });
+    // 15 min avant la première heure : l'envoi après « Valider » doit finir avant le premier départ.
+    expect(calcul().plan!.fenetre).toEqual({ debut: '08:45', fin: '10:38' });
     // Début avancé à 06:30 : l'ancienne heure de Sud (10:00) reste dans la plage.
-    expect(calcul(solem((b) => (b.enchainement!.debut = '06:30'))).plan!.fenetre).toEqual({ debut: '06:30', fin: '10:00' });
+    expect(calcul(solem((b) => (b.enchainement!.debut = '06:30'))).plan!.fenetre).toEqual({ debut: '06:15', fin: '10:00' });
+    // Jamais avant minuit.
+    expect(calcul(solem((b) => (b.enchainement!.debut = '00:05'))).plan!.fenetre!.debut).toBe('00:00');
   });
 });
 
@@ -124,6 +127,14 @@ describe('programmes sautés', () => {
       ['enchaine', '09:00'], ['enchaine', '09:27'], ['sans_depart', null], ['enchaine', '09:54'],
     ]);
     expect(r.alertes).toEqual([]);
+  });
+
+  it('départs du jour déjà passés (recalcul le jour même à 09:40) : Nord, Drone 1 et Drone 2 sautés ; Sud à 09:00, déjà passé, mais son heure ne part pas (09:40 dans la plage)', () => {
+    const r = enchainer({ solem: solem(), envois: ENVOIS, jours: ['2027-06-14'], depuis: { date: '2027-06-14', heure: '09:40' } });
+    expect(r.plan!.programmes.map((p) => [p.statut, p.departs[0] ?? null])).toEqual([
+      ['sans_depart', null], ['enchaine', '09:00'], ['sans_depart', null], ['sans_depart', null],
+    ]);
+    expect(r.plan!.fenetre).toEqual({ debut: '08:45', fin: '10:00' });
   });
 
   it('programme sans heure déclarée : sauté', () => {
@@ -209,7 +220,7 @@ describe('deux départs par jour : chaque vague enchaînée à part (Q-GE6)', ()
       'switch.drone_2_arrosage_active|A': ['10:26', '13:27'],
     });
     expect(r.plan!.ligne).toBe('Heures : Nord 09:00 et 13:00, Sud 09:27, Drone 1 09:54, Drone 2 10:26 et 13:27 → fins 10:38 et 13:39');
-    expect(r.plan!.fenetre).toEqual({ debut: '09:00', fin: '14:00' });
+    expect(r.plan!.fenetre).toEqual({ debut: '08:45', fin: '14:00' });
   });
 });
 

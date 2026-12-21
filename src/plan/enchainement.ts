@@ -53,7 +53,7 @@ export type EnchainementPlan = {
   refus: string | null;
   /**
    * Plage où un changement d'heures pourrait faire arroser deux fois le même jour (de la plus tôt des heures, anciennes
-   * déclarées ou nouvelles, à la plus tardive des fins). HA n'envoie les heures que hors de cette plage. `null` : aucune heure.
+   * déclarées ou nouvelles, moins `AVANCE_PLAGE_MIN`, à la plus tardive des fins). HA n'envoie les heures que hors de cette plage. `null` : aucune heure.
    */
   fenetre: { debut: string; fin: string } | null;
   /** Une ligne courte pour la notification. */
@@ -69,6 +69,12 @@ export function minutes(h: string): number {
 export function heure(m: number): string {
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 }
+
+/**
+ * Relecture du lot 26 : la plage commence ce nombre de minutes avant la première heure. L'envoi après « Valider » peut
+ * durer plusieurs minutes (sauvegarde, puis jusqu'à 2 min par programme) : il doit finir avant le premier départ.
+ */
+export const AVANCE_PLAGE_MIN = 15;
 
 const memeProgramme = (a: RefProgramme, b: RefProgramme) => a.interrupteur === b.interrupteur && a.programme === b.programme;
 
@@ -182,7 +188,7 @@ export function enchainer(e: EntreeEnchainement): ResultatEnchainement {
     const debuts = enchaines.flatMap((p) => [...p.departs, ...trouver(p).departs.heures]).map(minutes);
     const finsTout = finVague.filter((f): f is number => f !== null);
     const declarees = enchaines.flatMap((p) => trouver(p).departs.heures).map(minutes);
-    fenetre = { debut: heure(Math.min(...debuts)), fin: heure(Math.max(...finsTout, ...declarees)) };
+    fenetre = { debut: heure(Math.max(0, Math.min(...debuts) - AVANCE_PLAGE_MIN)), fin: heure(Math.max(...finsTout, ...declarees)) };
     const fin = finsTout.length === 1 ? `fin ${heure(finsTout[0]!)}` : `fins ${finsTout.map(heure).join(' et ')}`;
     ligne = `Heures : ${enchaines.map((p) => `${nomCourt(p, reglages.ordre)} ${p.departs.join(' et ')}`).join(', ')} → ${fin}`;
     if (arret) ligne += ` ; ${arret.nom} et suivants inchangés`;

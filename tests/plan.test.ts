@@ -673,7 +673,7 @@ describe('lot 26 (GE) : heures de départ enchaînées dans le plan', () => {
       ['Champ', { 1: 0, 2: 14 }, ['09:12', '13:12']],
     ]);
     expect(p.enchainement).toMatchObject({
-      marge_min: 2, refus: null, vagues: ['09:00', '13:00'], fenetre: { debut: '09:00', fin: '13:26' },
+      marge_min: 2, refus: null, vagues: ['09:00', '13:00'], fenetre: { debut: '08:45', fin: '13:26' },
       ligne: 'Heures : T Serre 09:00 et 13:00, T Champ 09:12 et 13:12 → fins 09:26 et 13:26',
     });
     const charge = JSON.parse(messagesPlan(lireEnvironnement('dev'), p).etats.at(-1)!.charge) as PlanSemaine;

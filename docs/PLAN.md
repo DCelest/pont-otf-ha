@@ -45,7 +45,7 @@ Fini quand : `npm test` passe (un test vide), `vendor/` contient les trois dép�
 - **6b** (fait, lot 19, relecture) : Open-Meteo, ETM, besoin version 1, `config/solem.yaml`, durée par départ, plan le dimanche 18 h et le mercredi 7 h, `npm run plan`, capteurs `besoin_semaine`, `duree_proposee`, `plan_semaine`.
 - **6c** (fait, lot 20 ; essai à blanc à faire par le maraîcher) : package HA (dimanche 20 h, mercredi 7 h), modèle générique `docs/ha/` et version privée de la ferme, guide, bouton « Recalculer le plan », besoin 0 → 0 min.
 - **Lot 21** (fait, relecture) : besoin en mm et météo dans la notification, texte court, capteurs republiés après un redémarrage de HA, filtre « stations autorisées » pour le premier envoi réel (8b).
-- **GE** (session à part, après 6c) : enchaînement des programmateurs (heures de départ).
+- **GE** (fait, lot 26, version 0.5.0, relecture) : enchaînement des programmateurs (heures de départ), avec les réponses par défaut du § 10.4, à confirmer par le maraîcher.
 - **6d** (fait, lot 23, relecture) : reprise du moteur, historique HA (relu le dimanche sur 7 jours), journal `donnees/bilan/`, `config/sol.yaml`, manque et remplissage ; plan toujours en version 1.
 - **7** (relecture) : besoin version 2 (bilan), vérification.
 - **8b** : premier envoi réel sur une station.
