@@ -7,11 +7,13 @@
 import type { ResultatKc, VanneZones, Zones } from '../kc/calcul.ts';
 import type { Meteo } from '../meteo/client.ts';
 import { addDaysToDateKey } from '../repris/dates.ts';
-import { besoinBrut, dureeParDepart, ecartDepasse, ET0_MAX_MM, ET0_MIN_MM, ETM_ALERTE_MM, etmDuJour, pluieUtilePrevue, type RaisonJour } from './besoin.ts';
-import { arroseLe, departsDansLaPeriode, heuresRestantes, type Depuis } from './departs.ts';
+import { BESOIN_NUL_MM, besoinBrut, dureeParDepart, ecartDepasse, ET0_MAX_MM, ET0_MIN_MM, ETM_ALERTE_MM, etmDuJour, pluieUtilePrevue, type RaisonJour } from './besoin.ts';
+import { arroseLe, departsDansLaPeriode, heuresRestantes, jourSemaine, type Depuis, type JourSemaine } from './departs.ts';
 import { arrosagesProposes, besoinBilan, manqueDeDepart, solDuBilan, verifier, type Depart, type JourProjete } from './bilan-v2.ts';
 import { jeuDuSol, type BilanSol, type BilanVanne } from '../sol/calcul.ts';
 import type { ProgrammeSolem, Solem } from './solem.ts';
+import { codesJours, joursLisibles, trierJours, type JoursStation } from './frequence.ts';
+import { choisirJours, type ProgrammePont, type ResultatChoix } from './jours-pont.ts';
 import { cleProgramme, enchainer, type EnchainementPlan } from './enchainement.ts';
 
 /**
@@ -41,6 +43,14 @@ export type RaisonSansProposition =
   | 'intensite_inconnue'
   /** Version 2 : manque de départ inconnu (bilan inconnu, en erreur ou absent) ; le besoin version 1 est donné pour information. */
   | 'manque_inconnu'
+  /** Lot 27b (jours choisis par le pont) : système sans réglage de fréquence dans solem.yaml. */
+  | 'frequence_inconnue'
+  /** Lot 27b : une autre station de ce programme est inconnue ; complet ou rien. */
+  | 'programme_incomplet'
+  /** Lot 27b : programme exclu de la chaîne, jamais touché. */
+  | 'exclu_de_la_chaine'
+  /** Lot 27b : la chaîne ne tient pas dans la journée. */
+  | 'chaine_trop_longue'
   | 'plan_en_erreur';
 
 export type JourPlan = {
@@ -95,6 +105,11 @@ export type VannePlan = {
   drainage_prevu_mm: number | null;
   /** Le manque prévu dépasse la RAW au moins un jour : alerte « plan juste » (le plan ne change pas tout seul). */
   plan_juste: boolean | null;
+  /** Lot 27b : durée max d'un arrosage (min) et si le sol la limite ; absent si les jours sont déclarés. */
+  plafond_min?: number | null;
+  plafond_du_sol?: boolean | null;
+  /** Lot 27b : jours demandés par chaque règle (dose, sol, écart) pour cette station. */
+  frequence?: JoursStation | null;
 };
 
 export type Envoi = {
@@ -113,6 +128,14 @@ export type Envoi = {
    * change pas les heures de ce programme.
    */
   start_times: string[];
+  /** Lot 27b, seulement si le pont choisit les jours : du lundi au dimanche ; vide : jours de Solem inchangés (0 min partout). */
+  jours?: JourSemaine[];
+  /** Les mêmes, forme attendue par `set_program_schedule` (`mon` … `sun`). Pas envoyés avant la session 27d. */
+  weekdays?: string[];
+  /** « lun, jeu, sam », pour la notification. */
+  jours_texte?: string;
+  /** Pourquoi ce nombre de jours. */
+  pourquoi_jours?: string | null;
 };
 
 /** Météo de la période visée (lot 21, IA), en plein air ; `null` si un seul jour est inconnu. */
@@ -161,6 +184,8 @@ export type PlanSemaine = {
   recalcul_sans_proposition?: RecalculRefuse | null;
   /** Lot 26 : l'enchaînement des programmateurs (`null` : pas réglé dans solem.yaml, ou plan d'avant la 0.5.0). */
   enchainement?: EnchainementPlan | null;
+  /** Lot 27b : `pont` : le pont a choisi les jours ; ce plan est publié à part (`envois_pont`) et jamais envoyé avant la session 27d. */
+  choix_jours?: 'declare' | 'pont';
   vannes: VannePlan[];
 };
 
@@ -191,6 +216,8 @@ export function joursVises(type: TypePlan, date: string, depuisDemain = false): 
  * un départ aujourd'hui après `heure`. Des jours d'arrosage inconnus comptent comme « peut-être » (jour gardé).
  */
 export function departsDuJourPasses(solem: Solem, date: string, heure: string): boolean {
+  // Lot 27b : jours choisis par le pont : le jour compte encore si la chaîne n'a pas commencé (jamais un changement au milieu).
+  if (solem.choix_jours === 'pont') return heure >= solem.enchainement!.debut![0]!;
   return !solem.programmes.some((p) => !p.observation_seulement && arroseLe(p.departs.jours, date) !== false && heuresRestantes(p.departs, date, { date, heure }).length > 0);
 }
 
@@ -219,6 +246,19 @@ export function meteoDesJours(meteo: Meteo, jours: string[], part_prevue: number
   };
 }
 
+/**
+ * Lot 27b (docs/PROPOSITION-7.md § 4.5) : les jours déjà choisis par le pont pour cette semaine, par programme. Réunion
+ * de tous les plans de la semaine : un jour ajouté le mercredi reste le jeudi, jamais un jour n'est retiré.
+ */
+export function joursDeLaSemaine(plans: PlanSemaine[], semaine: string): Map<string, JourSemaine[]> {
+  const sortie = new Map<string, JourSemaine[]>();
+  for (const p of plans) {
+    if (p.semaine !== semaine || p.erreur !== null || p.choix_jours !== 'pont') continue;
+    for (const x of p.envois) if (x.jours?.length) sortie.set(cleProgramme(x), trierJours([...(sortie.get(cleProgramme(x)) ?? []), ...x.jours]));
+  }
+  return sortie;
+}
+
 export type EntreePlan = {
   type: TypePlan;
   date: string;
@@ -241,6 +281,8 @@ export type EntreePlan = {
    * départs du jour déjà passés ne comptent pas. Absente (ou plan du dimanche) : tous comptent.
    */
   heure?: string | null;
+  /** Lot 27b, mercredi et recalcul : les autres plans de la même semaine, mêmes sources, pour garder leurs jours. */
+  plansDeLaSemaine?: PlanSemaine[];
 };
 
 export function calculerPlan(e: EntreePlan): PlanSemaine {
@@ -298,9 +340,10 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
     return sortie;
   };
 
+  const pontChoisit = e.solem.choix_jours === 'pont';
   // Mercredi : vannes proposées maintenant mais pas dans le plan du dimanche (lot 25, ND).
   const nouvelles: string[] = [];
-  const vannes = e.zones.vannes.map((v): VannePlan => {
+  const preparations = e.zones.vannes.map((v) => {
     let raisonJour: RaisonJour | null = null;
     const js = jours.map((d): JourPlan => {
       const vj = resultats.get(d)?.vannes.find((x) => x.entite === v.entite);
@@ -360,45 +403,118 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
     };
     // Raison d'un besoin inconnu : un jour de la période inconnu d'abord, sinon le manque de départ (version 2).
     const raisonBesoin = (): RaisonSansProposition => (besoinV1 === null ? (raisonJour ?? 'kc_inconnu') : 'manque_inconnu');
+    /** Ce qui empêche de proposer cette station (`null` : rien). Lot 27b : bloque alors tout le programme. */
+    const blocage: RaisonSansProposition | null = besoin === null ? raisonBesoin()
+      : !aucuneCulture && intensite === null ? 'intensite_inconnue'
+      : pontChoisit && besoin > BESOIN_NUL_MM && !e.solem.frequence!.systemes[systeme] ? 'frequence_inconnue' : null;
+    return { v, js, besoin, aucuneCulture, sol, ecart, depart, bv, systeme, intensite, lien, base, blocage };
+  });
+  type Preparation = (typeof preparations)[number];
+
+  /** Vérification (version 2) : la période rejouée avec ces arrosages. `null` : sol inconnu. */
+  const rejouer = (x: Preparation, departs: ProgrammeSolem['departs'], duree: number) => {
+    const drBilan = x.bv?.manque_mm ?? null;
+    if (!v2 || !x.sol || !x.ecart || drBilan === null || x.depart?.dr_mm == null) return null;
+    const semaineP: JourProjete[] = x.js.map((j) => ({ date: j.date, etm_mm: j.etm_mm, pluie_mm: j.pluie_mm, abri: x.v.type === 'serre' }));
+    return verifier(drBilan, x.sol, x.ecart, semaineP, arrosagesProposes(departs, jours, duree, x.intensite ?? 0, depuis), jeu!);
+  };
+
+  // Lot 27b : le pont choisit les jours des programmes de la chaîne, puis chaque programme est calculé comme s'il les déclarait.
+  let choix: ResultatChoix | null = null;
+  let solemEffectif = e.solem;
+  if (pontChoisit) {
+    const { ordre, debut, marge_min, heure_limite } = e.solem.enchainement!;
+    const heureDebut = debut![0]!;
+    const gardes = e.type === 'dimanche' ? new Map<string, JourSemaine[]>() : joursDeLaSemaine(e.plansDeLaSemaine ?? [], semaine);
+    const prepDe = (entite: string) => preparations.find((x) => x.v.entite === entite)!;
+    const programmes = ordre.map((r): ProgrammePont => {
+      const p = e.solem.programmes.find((x) => cleProgramme(x) === cleProgramme(r))!;
+      const preps = p.stations.map((s) => ({ s, x: prepDe(s.vanne) }));
+      return {
+        cle: cleProgramme(p), nom: `${nomLisible(p.interrupteur)} « ${p.programme} »`, serre: preps.every(({ x }) => x.v.type === 'serre'),
+        minutes_min: p.minutes_min!, minutes_max: p.minutes_max!, jours_gardes: gardes.get(cleProgramme(p)) ?? null,
+        stations: preps.map(({ s, x }) => ({
+          station: s.station, besoin_mm: x.blocage ? null : x.besoin, intensite_mm_h: x.intensite, systeme: x.systeme,
+          // Besoin connu : tous les jours sont connus. Un besoin inconnu bloque le programme avant de s'en servir.
+          etm_mm: somme(x.js.map((j) => j.etm_mm)) ?? Infinity, marge_sol_mm: x.sol ? x.sol.raw_mm - x.sol.cible_mm : null,
+        })),
+      };
+    });
+    choix = choisirJours({
+      programmes, dates: jours, frequence: e.solem.frequence!, debut: heureDebut, marge_min, heure_limite,
+      joursAuDela: (cle, js, durees) => e.solem.programmes.find((p) => cleProgramme(p) === cle)!.stations.reduce((n, s) => {
+        try {
+          return n + (rejouer(prepDe(s.vanne), { heures: [heureDebut], jours: js }, durees.get(s.station) ?? 0)?.jours_au_dela_raw?.length ?? 0);
+        } catch {
+          return n; // refus du moteur : dit plus bas, à la vérification du plan
+        }
+      }, 0),
+    });
+    alertes.push(...choix.alertes);
+    solemEffectif = {
+      ...e.solem,
+      programmes: e.solem.programmes.map((p) => {
+        const etat = choix!.etats.get(cleProgramme(p));
+        return etat ? { ...p, departs: { heures: [heureDebut], jours: etat.jours.length ? etat.jours : 'tous' as const } } : p;
+      }),
+    };
+    for (const p of solemEffectif.programmes) for (const s of p.stations) parVanne.set(s.vanne, { p, station: s.station });
+  }
+
+  const vannes = preparations.map((x): VannePlan => {
+    const { v, js, besoin, aucuneCulture, sol, intensite, base, blocage } = x;
+    const lien = parVanne.get(v.entite);
     const sans = (raison: RaisonSansProposition): VannePlan => ({ ...base, raison });
     if (!lien) return sans('absente_de_solem');
-    const departs = departsDansLaPeriode(lien.p.departs, jours, depuis);
+    const etat = choix?.etats.get(cleProgramme(lien.p)) ?? null;
+    if (choix && !lien.p.observation_seulement) {
+      if (!etat) return sans('exclu_de_la_chaine');
+      Object.assign(base, { plafond_min: etat.plafonds.get(lien.station)?.minutes ?? null, plafond_du_sol: etat.plafonds.get(lien.station)?.sol ?? null, frequence: etat.frequences.get(lien.station) ?? null });
+      if (blocage) return sans(blocage);
+      if (etat.statut === 'incomplet') return sans('programme_incomplet');
+      if (etat.statut === 'refuse') return sans('chaine_trop_longue');
+      if (etat.statut === 'sans_depart') return sans('aucun_depart_dans_la_periode');
+    }
+    // À 0 min sans jours choisis : aucun départ compté.
+    const departs = etat && !etat.jours.length ? 0 : departsDansLaPeriode(lien.p.departs, jours, depuis);
     base.departs = departs;
-    if (lien.p.observation_seulement) return { ...base, situation: 'observation', raison: besoin === null ? raisonBesoin() : null };
-    if (besoin === null) return sans(raisonBesoin());
+    if (lien.p.observation_seulement) return { ...base, situation: 'observation', raison: besoin === null ? blocage : null };
+    if (besoin === null) return sans(blocage ?? 'kc_inconnu');
     if (lien.p.departs.heures.length === 0) return sans('programme_sans_depart');
     if (departs === null) return sans('jours_de_depart_inconnus');
-    if (departs === 0) return sans('aucun_depart_dans_la_periode');
+    if (departs === 0 && etat?.statut !== 'a_zero') return sans('aucun_depart_dans_la_periode');
     if (!aucuneCulture && intensite === null) return sans('intensite_inconnue');
+    const plafond = base.plafond_min ?? lien.p.minutes_max ?? 0;
     const d = dureeParDepart({
-      besoin_mm: besoin, intensite_mm_h: intensite ?? 1, departs,
-      minutes_min: lien.p.minutes_min ?? 0, minutes_max: lien.p.minutes_max ?? 0, aucune_culture: aucuneCulture,
+      besoin_mm: besoin, intensite_mm_h: intensite ?? 1, departs: Math.max(departs, 1),
+      minutes_min: lien.p.minutes_min ?? 0, minutes_max: plafond, aucune_culture: aucuneCulture,
     });
     if (d.non_couvert_mm !== null) {
-      alertes.push(`${v.entite} : besoin non couvert, ${d.non_couvert_mm.toFixed(1)} mm (plafond de ${lien.p.minutes_max} min par départ).`);
+      alertes.push(`${v.entite} : besoin non couvert, ${d.non_couvert_mm.toFixed(1)} mm (plafond de ${plafond} min par départ${base.plafond_du_sol ? ", au-delà l'eau resterait en surface" : ''}).`);
     }
     const proposee: VannePlan = { ...base, situation: 'proposee', duree_min: d.minutes, non_couvert_mm: d.non_couvert_mm };
     // Vérification (version 2) : la période rejouée avec les arrosages proposés.
-    const drBilan = bv?.manque_mm ?? null;
-    if (v2 && sol && ecart && drBilan !== null && depart?.dr_mm != null) {
-      try {
-        const semaineP: JourProjete[] = js.map((j) => ({ date: j.date, etm_mm: j.etm_mm, pluie_mm: j.pluie_mm, abri: v.type === 'serre' }));
-        const ver = verifier(drBilan, sol, ecart, semaineP, arrosagesProposes(lien.p.departs, jours, d.minutes, intensite ?? 0, depuis), jeu!);
+    try {
+      const ver = rejouer(x, lien.p.departs, d.minutes);
+      if (ver && sol) {
         Object.assign(proposee, ver, { plan_juste: ver.jours_au_dela_raw === null ? null : ver.jours_au_dela_raw.length > 0 });
         if (ver.jours_au_dela_raw?.length) {
           alertes.push(`${v.entite} : plan juste, manque prévu au-delà de la RAW (${mmLisible(sol.raw_mm)} mm) le ${ver.jours_au_dela_raw.join(', ')} (au plus ${mmLisible(ver.manque_max_prevu_mm ?? 0)} mm).`);
         }
-      } catch (err) {
-        alertes.push(`${v.entite} : vérification refusée par le moteur (${err instanceof Error ? err.message : 'erreur inconnue'}).`);
       }
+    } catch (err) {
+      alertes.push(`${v.entite} : vérification refusée par le moteur (${err instanceof Error ? err.message : 'erreur inconnue'}).`);
     }
     if (reference) {
-      const avant = reference.vannes.find((x) => x.vanne === v.entite);
+      const avant = reference.vannes.find((y) => y.vanne === v.entite);
+      // Lot 27b : les jours du dimanche (`null` : jours déclarés, les mêmes départs qu'aujourd'hui).
+      const joursAvant = etat && reference.choix_jours === 'pont' ? (reference.envois.find((y) => cleProgramme(y) === cleProgramme(lien.p))?.jours ?? []) : null;
+      const departsAvant = joursAvant ? jours.filter((d) => joursAvant.includes(jourSemaine(d))).length : departs;
       const memesJours = avant?.jours.filter((j) => jours.includes(j.date)) ?? [];
       // Version 2 : ce que les durées du dimanche apportent sur les jours restants, comparé au nouveau besoin.
       // Version 1 : le besoin brut des mêmes jours d'après la prévision du dimanche (inchangé).
       const ancien = v2
-        ? (avant?.situation === 'proposee' && avant.duree_min !== null && avant.intensite_mm_h !== null ? (avant.duree_min * avant.intensite_mm_h * departs) / 60 : null)
+        ? (avant?.situation === 'proposee' && avant.duree_min !== null && avant.intensite_mm_h !== null ? (avant.duree_min * avant.intensite_mm_h * departsAvant) / 60 : null)
         : (memesJours.length === jours.length ? besoinBrut(memesJours) : null);
       proposee.besoin_dimanche_mm = ancien;
       proposee.depasse = ancien === null ? null : ecartDepasse(ancien, besoin, seuils.ecart_pct, seuils.ecart_mm);
@@ -407,6 +523,8 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
         proposee.depasse = true;
         nouvelles.push(v.entite);
       }
+      // Lot 27b : des jours différents de ceux du dimanche (jour ajouté, ou dimanche en jours déclarés) : à proposer.
+      if (etat && trierJours(etat.jours).join() !== trierJours(joursAvant ?? []).join()) proposee.depasse = true;
     }
     return proposee;
   });
@@ -430,14 +548,21 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
     }
     if (Object.keys(durations).length) envois.push({ interrupteur: p.interrupteur, programme: p.programme, durations, besoins_mm, remplissages_pct, manques_mm, start_times: [] });
   }
-  // Lot 26 (GE) : heures de départ enchaînées, d'après les durées proposées.
-  const ench = enchainer({ solem: e.solem, envois, jours, depuis });
+  // Lot 27b : les jours choisis, avec chaque programme.
+  if (choix) {
+    for (const x of envois) {
+      const etat = choix.etats.get(cleProgramme(x))!;
+      Object.assign(x, { jours: etat.jours, weekdays: codesJours(etat.jours), jours_texte: joursLisibles(etat.jours), pourquoi_jours: etat.pourquoi });
+    }
+  }
+  // Lot 26 (GE) : heures de départ enchaînées, d'après les durées proposées. Chaîne refusée (lot 27b) : aucune heure, déjà dit.
+  const ench = choix?.refus ? { plan: null, startTimes: new Map<string, string[]>(), alertes: [] } : enchainer({ solem: solemEffectif, envois, jours, depuis, toutOuRien: choix !== null });
   for (const x of envois) x.start_times = ench.startTimes.get(cleProgramme(x)) ?? [];
   alertes.push(...ench.alertes);
   const stations = envois.reduce((n, x) => n + Object.keys(x.durations).length, 0);
   const resume = envois.length
-    ? envois.map((x) => `${nomLisible(x.interrupteur)} « ${x.programme} » : ${Object.entries(x.durations).map(([s, m]) => `st. ${s} ${m} min (${mmLisible(x.besoins_mm[s]!)} mm)`).join(', ')}`).join(' ; ')
-    : 'Aucune station proposée.';
+    ? envois.map((x) => `${nomLisible(x.interrupteur)} « ${x.programme} » : ${x.jours_texte ? `${x.jours_texte} : ` : ''}${Object.entries(x.durations).map(([s, m]) => `st. ${s} ${m} min (${mmLisible(x.besoins_mm[s]!)} mm)`).join(', ')}`).join(' ; ')
+    : choix?.refus ? `Aucune station proposée : ${choix.refus}.` : 'Aucune station proposée.';
   // 0 min reste dans Solem jusqu'au prochain plan validé : le maraîcher doit le voir avant de valider.
   const aZero = vannes.filter((v) => v.situation === 'proposee' && v.duree_min === 0 && !v.jours.every((j) => j.aucune_culture));
   if (aZero.length) alertes.push(`Besoin 0 mm, 0 min proposé malgré des cultures (plus d'arrosage par ce programme jusqu'au prochain plan validé) : ${aZero.map((v) => v.vanne).join(', ')}.`);
@@ -457,7 +582,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
     observation: vannes.filter((v) => v.situation === 'observation').map((v) => ({ vanne: v.vanne, besoin_mm: v.besoin_mm })),
     sans_proposition: vannes.filter((v) => v.situation === 'sans_proposition').map((v) => ({ vanne: v.vanne, raison: v.raison ?? 'kc_inconnu' })),
     alertes, resume, a_proposer, reference: reference ? { calcule_le: reference.calcule_le } : null, erreur: null, origine: null,
-    enchainement: ench.plan, vannes,
+    enchainement: ench.plan, choix_jours: e.solem.choix_jours, vannes,
   };
 }
 

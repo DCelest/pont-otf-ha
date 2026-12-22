@@ -3,6 +3,7 @@
 // Le vrai fichier est privé (non suivi) ; le modèle suivi est config/solem.exemple.yaml (valeurs inventées).
 import { isValidDateKey } from '../repris/dates.ts';
 import { estObjet } from '../zones/commun.ts';
+import type { FrequenceSysteme, ReglagesFrequence } from './frequence.ts';
 import { JOURS_SEMAINE, type Departs, type JourSemaine, type JoursDepart } from './departs.ts';
 
 /** Contrôle de forme de HA (§ 4.4) : une durée entre 0 et 240 min. Le pont ne propose jamais plus. */
@@ -13,6 +14,8 @@ export type ProgrammeSolem = {
   interrupteur: string;
   programme: string;
   departs: Departs;
+  /** Lot 27b : vrai si « departs » n'est pas écrit (permis seulement avec `choix_jours: pont`). */
+  departs_absents?: boolean;
   /** `null` seulement pour un programme en observation. */
   minutes_min: number | null;
   minutes_max: number | null;
@@ -47,6 +50,13 @@ export type Solem = {
   programmes: ProgrammeSolem[];
   /** `null` : pas d'enchaînement (bloc absent, `actif: false`, ou mal écrit : avertissement), les heures ne changent pas. */
   enchainement: ReglagesEnchainement | null;
+  /**
+   * Lot 27b (docs/PROPOSITION-7.md § 4) : qui choisit les jours d'arrosage. `declare` (ou absent) : le maraîcher, dans
+   * « departs », comme avant. `pont` : le pont, pour les programmes de la chaîne (`enchainement.ordre`).
+   */
+  choix_jours: 'declare' | 'pont';
+  /** Réglages de fréquence ; `null` en `declare`. */
+  frequence: ReglagesFrequence | null;
 };
 
 export type ValidationSolem = { solem: Solem | null; erreurs: string[]; avertissements: string[] };
@@ -103,6 +113,9 @@ export function validerSolem(brut: unknown, vannesConnues: string[]): Validation
     erreurs.push('« programmes » doit être une liste non vide.');
     return { solem: null, erreurs, avertissements };
   }
+  const choix = brut.choix_jours ?? 'declare';
+  if (choix !== 'declare' && choix !== 'pont') erreurs.push('« choix_jours » vaut pont ou declare.');
+  const pont = choix === 'pont';
   const programmes: ProgrammeSolem[] = [];
   const vuesVannes = new Set<string>();
   const vusProgrammes = new Set<string>();
@@ -127,12 +140,14 @@ export function validerSolem(brut: unknown, vannesConnues: string[]): Validation
 
     const d = p.departs;
     let departs: Departs | null = null;
-    if (!estObjet(d) || !Array.isArray(d.heures) || !d.heures.every((h) => typeof h === 'string' && HEURE.test(h))) {
+    const departsAbsents = pont && (d === undefined || d === null);
+    if (departsAbsents) departs = { heures: [], jours: 'tous' };
+    else if (!estObjet(d) || !Array.isArray(d.heures) || !d.heures.every((h) => typeof h === 'string' && HEURE.test(h))) {
       erreurs.push(`${lieu} : « departs: { heures: ["09:00", …], jours: … } » attendu (heures HH:MM, liste vide permise).`);
     } else {
       const jours = lireJours(d.jours, lieu, erreurs, avertissements);
       if (jours !== null) departs = { heures: [...new Set(d.heures as string[])].sort(), jours };
-      if (d.heures.length === 0) avertissements.push(`${lieu} : aucune heure de départ, pas de proposition (programme sans départ).`);
+      if (d.heures.length === 0 && !pont) avertissements.push(`${lieu} : aucune heure de départ, pas de proposition (programme sans départ).`);
     }
 
     const min = p.minutes_min ?? null;
@@ -167,6 +182,7 @@ export function validerSolem(brut: unknown, vannesConnues: string[]): Validation
         interrupteur, programme: nom, departs,
         minutes_min: typeof min === 'number' ? min : null, minutes_max: typeof max === 'number' ? max : null,
         ouverture_max_min: typeof ouverture === 'number' ? ouverture : null, observation_seulement: observation, stations,
+        ...(departsAbsents ? { departs_absents: true } : {}),
       });
     }
   });
@@ -175,8 +191,48 @@ export function validerSolem(brut: unknown, vannesConnues: string[]): Validation
   if (erreurs.length || !reglages) return { solem: null, erreurs, avertissements };
   // Lot 26 : un enchaînement mal écrit ne bloque pas le plan des durées ; il est coupé et dit (alerte du plan).
   const ench = lireEnchainement(brut.enchainement, programmes);
+  // Lot 27b : quand le pont choisit les jours, les heures vont avec. Un réglage manquant ou faux bloque le plan : revenir
+  // sans le dire aux jours déclarés serait pire.
+  if (pont) {
+    erreurs.push(...ench.erreurs.map((x) => `« enchainement » : ${x}.`));
+    if (!ench.reglages && !ench.erreurs.length) erreurs.push('« choix_jours: pont » demande un bloc « enchainement » actif (ordre, debut, heure_limite).');
+    if (ench.reglages) {
+      const { ordre, exclus, debut } = ench.reglages;
+      if (debut?.length !== 1) erreurs.push('« choix_jours: pont » demande une seule heure dans « enchainement: debut » (par exemple "09:00").');
+      const cites = new Set([...ordre, ...exclus].map(cleRef));
+      for (const p of programmes) if (!p.observation_seulement && !cites.has(cleRef(p))) erreurs.push(`${nomRef(p)} n'est ni dans « ordre » ni dans « exclus ».`);
+    }
+    const f = lireFrequence(brut.frequence);
+    erreurs.push(...f.erreurs);
+    if (erreurs.length || !f.reglages) return { solem: null, erreurs, avertissements };
+    return { solem: { reglages, programmes, enchainement: ench.reglages, choix_jours: 'pont', frequence: f.reglages }, erreurs, avertissements };
+  }
   if (ench.erreurs.length) avertissements.push(`Enchaînement des programmateurs désactivé, heures de départ non proposées : ${ench.erreurs.join(' ; ')}.`);
-  return { solem: { reglages, programmes, enchainement: ench.erreurs.length ? null : ench.reglages }, erreurs, avertissements };
+  return { solem: { reglages, programmes, enchainement: ench.erreurs.length ? null : ench.reglages, choix_jours: 'declare', frequence: null }, erreurs, avertissements };
+}
+
+/** Le bloc `frequence` (lot 27b), obligatoire avec `choix_jours: pont`. */
+export function lireFrequence(v: unknown): { reglages: ReglagesFrequence | null; erreurs: string[] } {
+  const erreurs: string[] = [];
+  if (!estObjet(v)) return { reglages: null, erreurs: ['« choix_jours: pont » demande un bloc « frequence » (voir config/solem.exemple.yaml).'] };
+  const interdits: unknown = v.jours_interdits ?? [];
+  if (!Array.isArray(interdits) || !interdits.every((j) => typeof j === 'string' && (JOURS_SEMAINE as readonly string[]).includes(j))) {
+    erreurs.push('« frequence: jours_interdits » doit être une liste de jours (lundi … dimanche), vide si aucun.');
+  } else if (new Set(interdits).size === 7) erreurs.push('« frequence: jours_interdits » : au moins un jour doit rester permis.');
+  if (!nombre(v.infiltration_mm_h, 0, 100)) erreurs.push('« frequence: infiltration_mm_h » doit être un nombre de 0 à 100 (mm/h).');
+  if (!nombre(v.eau_en_surface_mm, 0.1, 50)) erreurs.push('« frequence: eau_en_surface_mm » doit être un nombre de 0,1 à 50 (mm).');
+  const systemes: Record<string, FrequenceSysteme> = {};
+  if (!estObjet(v.systemes) || Object.keys(v.systemes).length === 0) erreurs.push('« frequence: systemes » doit donner au moins un système d\'arrosage.');
+  else {
+    for (const [nom, s] of Object.entries(v.systemes)) {
+      const max = estObjet(s) ? (s.dose_max_mm ?? null) : null;
+      if (!estObjet(s) || !entier(s.ecart_max_jours, 1, 7) || !nombre(s.dose_min_mm, 0, 40) || !(max === null || nombre(max, 1, 40)) || (max !== null && max < s.dose_min_mm)) {
+        erreurs.push(`« frequence: systemes: ${nom} » : ecart_max_jours (1 à 7), dose_min_mm (0 à 40) et dose_max_mm (vide, ou 1 à 40, au moins la dose mini).`);
+      } else systemes[nom] = { ecart_max_jours: s.ecart_max_jours, dose_min_mm: s.dose_min_mm, dose_max_mm: max as number | null };
+    }
+  }
+  if (erreurs.length) return { reglages: null, erreurs };
+  return { reglages: { jours_interdits: [...new Set(interdits as JourSemaine[])], infiltration_mm_h: v.infiltration_mm_h as number, eau_en_surface_mm: v.eau_en_surface_mm as number, systemes }, erreurs };
 }
 
 const nomRef = (r: RefProgramme) => `${r.interrupteur} « ${r.programme} »`;

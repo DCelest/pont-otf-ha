@@ -91,6 +91,8 @@ export type EntreeEnchainement = {
   envois: Array<RefProgramme & { durations: Record<string, number> }>;
   jours: string[];
   depuis: Depuis | null;
+  /** Lot 27b (jours choisis par le pont) : une durée inconnue et aucune heure n'est proposée pour toute la chaîne (PROPOSITION-7 § 4.3). */
+  toutOuRien?: boolean;
 };
 
 export type ResultatEnchainement = {
@@ -138,6 +140,10 @@ export function enchainer(e: EntreeEnchainement): ResultatEnchainement {
         : `durée inconnue pour ${inconnues.length > 1 ? 'les stations' : 'la station'} ${inconnues.join(', ')} (pas de proposition : Solem garde l'ancienne)`;
       arret = { nom, motif };
       programmes.push({ ...base, statut: 'arret', motif });
+      if (e.toutOuRien) {
+        refus ??= `${nom} n'est pas proposé (${motif}), il garde ses anciens jours et heures`;
+        continue;
+      }
       const declarees = p.departs.heures.join(', ');
       alertes.push(`Enchaînement arrêté avant ${nom} : ${motif}. ${nom} et les suivants gardent leurs heures${declarees ? ` (${nom} déclaré à ${declarees})` : ''} : vérifier qu'elles ne tombent pas pendant la chaîne.`);
       continue;

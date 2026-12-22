@@ -143,7 +143,7 @@ export function arrosagesDesJours(e: EntreeArrosages): Record<string, ArrosagesJ
     for (const d of e.jours) {
       const { debut, fin } = bornesDuJour(d);
       const masque = etats.some((x, k) => ETATS_INCONNUS.has(x.etat) && x.t < fin && (etats[k + 1]?.t ?? finFenetre) > debut);
-      if (masque && sortie[d]!.connus) sortie[d] = { ...sortie[d]!, connus: false, raison: 'indisponible ce jour-là (départs inconnus : vanne absente de solem.yaml)' };
+      if (masque && sortie[d]!.connus) sortie[d] = { ...sortie[d]!, connus: false, raison: 'indisponible ce jour-là (départs inconnus : pas déclarés dans solem.yaml)' };
     }
   }
   return sortie;

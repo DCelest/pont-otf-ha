@@ -1,0 +1,209 @@
+// Choix des jours d'arrosage de toute la chaîne de jour (lot 27b, docs/PROPOSITION-7.md § 2.1, § 4.3 et § 4.5).
+// La règle par station est dans frequence.ts ; ici : le nombre de jours du programme, la journée qui doit suffire, la
+// vérification du sol, et les jours gardés en cours de semaine. Fonction pure : elle propose, elle n'envoie rien.
+//
+// - Programme complet ou rien : une station inconnue et tout le programme est « incomplet » (§ 4.3).
+// - Journée trop courte : un jour de plus au plein champ, puis aux serres, et on recalcule. Tous les jours permis déjà
+//   pris et toujours trop long : aucun jour ni heure proposé.
+// - Sol : s'il reste des jours au-delà de l'eau facile, un jour de plus est essayé, gardé seulement s'il en enlève.
+// - En cours de semaine (mercredi, recalcul) : mêmes jours ; un seul jour ajouté, seulement si une durée est au plafond
+//   et le besoin non couvert. Jamais un jour retiré.
+import { BESOIN_NUL_MM, dureeParDepart } from './besoin.ts';
+import { jourSemaine, type JourSemaine } from './departs.ts';
+import { heure, minutes } from './enchainement.ts';
+import { joursPermis, joursStation, plafondStation, trierJours, type JoursStation, type ReglagesFrequence, type RegleJours } from './frequence.ts';
+
+export type StationPont = {
+  station: number;
+  /** `null` : inconnu, le programme entier est bloqué. */
+  besoin_mm: number | null;
+  intensite_mm_h: number | null;
+  systeme: string;
+  /** Consommation de la période (mm). */
+  etm_mm: number;
+  /** RAW − cible (mm) ; `null` sans bilan. */
+  marge_sol_mm: number | null;
+};
+export type ProgrammePont = {
+  cle: string;
+  nom: string;
+  /** Toutes ses vannes sont sous serre (l'ordre d'ajout des jours en dépend). */
+  serre: boolean;
+  minutes_min: number;
+  minutes_max: number;
+  stations: StationPont[];
+  /** Jours déjà choisis pour cette semaine (mercredi, recalcul) ; `null` : à choisir. */
+  jours_gardes: JourSemaine[] | null;
+};
+
+export type StatutJours =
+  | 'propose'
+  /** Aucun besoin : 0 min partout, les jours ne changent pas. */
+  | 'a_zero'
+  /** Une station au moins est inconnue : rien pour ce programme. */
+  | 'incomplet'
+  /** Plus aucun jour d'arrosage dans la période. */
+  | 'sans_depart'
+  /** La chaîne ne tient pas dans la journée. */
+  | 'refuse';
+
+export type EtatProgramme = {
+  statut: StatutJours;
+  /** Du lundi au dimanche ; vide : jours de Solem inchangés. */
+  jours: JourSemaine[];
+  /** Durée max d'un arrosage par station (min), et vrai si c'est le sol qui limite. */
+  plafonds: Map<number, { minutes: number; sol: boolean }>;
+  frequences: Map<number, JoursStation>;
+  /** Pourquoi ce nombre de jours, en quelques mots. */
+  pourquoi: string | null;
+};
+
+export type EntreeChoix = {
+  /** Dans l'ordre de la chaîne. */
+  programmes: ProgrammePont[];
+  dates: string[];
+  frequence: ReglagesFrequence;
+  debut: string;
+  marge_min: number;
+  heure_limite: string | null;
+  /** Nombre de jours où une station du programme passerait au-delà de l'eau facile avec ces jours et ces durées. */
+  joursAuDela: (cle: string, jours: JourSemaine[], durees: Map<number, number>) => number;
+};
+export type ResultatChoix = { etats: Map<string, EtatProgramme>; refus: string | null; alertes: string[] };
+
+const REGLES: Record<RegleJours, string> = { dose: 'dose max par arrosage', sol: 'réserve du sol', ecart: 'écart max entre deux arrosages', dose_min: 'dose mini par arrosage' };
+
+export function choisirJours(e: EntreeChoix): ResultatChoix {
+  const permis = joursPermis(e.dates, e.frequence.jours_interdits);
+  const etats = new Map<string, EtatProgramme>();
+  const alertes: string[] = [];
+  const nbDeparts = (jours: JourSemaine[]) => e.dates.filter((d) => jours.includes(jourSemaine(d))).length;
+
+  /** Durées par station avec ces jours ; `nonCouvert` : au moins une au plafond sans couvrir le besoin. */
+  const calculer = (p: ProgrammePont, etat: EtatProgramme, jours: JourSemaine[]) => {
+    const durees = new Map<number, number>();
+    let nonCouvert = false;
+    for (const s of p.stations) {
+      const plafond = etat.plafonds.get(s.station);
+      if (!plafond) {
+        durees.set(s.station, 0);
+        continue;
+      }
+      const d = dureeParDepart({ besoin_mm: s.besoin_mm!, intensite_mm_h: s.intensite_mm_h!, departs: nbDeparts(jours), minutes_min: p.minutes_min, minutes_max: plafond.minutes, aucune_culture: false });
+      durees.set(s.station, d.minutes);
+      nonCouvert ||= d.non_couvert_mm !== null;
+    }
+    return { durees, nonCouvert, total: [...durees.values()].reduce((a, b) => a + b, 0) };
+  };
+
+  const enCours = new Set<string>();
+  for (const p of e.programmes) {
+    const etat: EtatProgramme = { statut: 'propose', jours: [], plafonds: new Map(), frequences: new Map(), pourquoi: null };
+    etats.set(p.cle, etat);
+    const actives = p.stations.filter((s) => s.besoin_mm === null || s.besoin_mm > BESOIN_NUL_MM);
+    if (actives.some((s) => s.besoin_mm === null || s.intensite_mm_h === null || !e.frequence.systemes[s.systeme])) {
+      etat.statut = 'incomplet';
+      continue;
+    }
+    for (const s of actives) {
+      const f = e.frequence.systemes[s.systeme]!;
+      const plafond = plafondStation(s.intensite_mm_h!, p.minutes_max, e.frequence, f);
+      etat.plafonds.set(s.station, plafond);
+      etat.frequences.set(s.station, joursStation({
+        besoin_mm: s.besoin_mm!, dose_max_mm: (plafond.minutes * s.intensite_mm_h!) / 60, etm_mm: s.etm_mm, marge_sol_mm: s.marge_sol_mm, jours: e.dates.length, systeme: f,
+      }));
+    }
+    if (p.jours_gardes?.length) {
+      etat.jours = trierJours(p.jours_gardes);
+      etat.pourquoi = 'jours du plan de la semaine';
+      if (!actives.length) etat.statut = 'a_zero';
+      else if (nbDeparts(etat.jours) === 0) etat.statut = 'sans_depart';
+      else if (calculer(p, etat, etat.jours).nonCouvert) {
+        const ajout = permis.find((j) => !etat.jours.includes(j));
+        if (ajout) {
+          etat.jours = trierJours([...etat.jours, ajout]);
+          etat.pourquoi = `jours du plan de la semaine, plus ${ajout} (durée au plafond, besoin non couvert)`;
+          alertes.push(`${p.nom} : ${ajout} ajouté aux jours de la semaine (durée au plafond, besoin non couvert).`);
+        }
+      }
+      continue;
+    }
+    if (!actives.length) {
+      etat.statut = 'a_zero';
+      continue;
+    }
+    if (!permis.length) {
+      etat.statut = 'sans_depart';
+      continue;
+    }
+    // La station la plus exigeante décide.
+    const [station, f] = [...etat.frequences].reduce((a, b) => (b[1].retenu > a[1].retenu ? b : a));
+    etat.jours = trierJours(permis.slice(0, f.retenu));
+    etat.pourquoi = `${REGLES[f.regle]} (st. ${station})`;
+    enCours.add(p.cle);
+  }
+
+  const proposes = () => e.programmes.filter((p) => etats.get(p.cle)!.statut === 'propose');
+  /** Fin de la chaîne (minutes depuis minuit) : chaque programme garde la même heure toute la semaine. */
+  const fin = () => {
+    const totaux = proposes().map((p) => calculer(p, etats.get(p.cle)!, etats.get(p.cle)!.jours).total).filter((t) => t > 0);
+    return minutes(e.debut) + totaux.reduce((a, b) => a + b, 0) + e.marge_min * Math.max(0, totaux.length - 1);
+  };
+  const tropLong = () => {
+    const f = fin();
+    return f >= 24 * 60 || (e.heure_limite !== null && f > minutes(e.heure_limite));
+  };
+  const unDePlus = (p: ProgrammePont): JourSemaine[] | null => {
+    const { jours } = etats.get(p.cle)!;
+    const ajout = permis.find((j) => !jours.includes(j));
+    return ajout ? trierJours([...jours, ajout]) : null;
+  };
+
+  // La journée doit suffire (point 5) : plein champ, puis serres, en alternant.
+  let serre = false;
+  while (tropLong()) {
+    const groupe = (s: boolean) => proposes().filter((p) => enCours.has(p.cle) && p.serre === s && unDePlus(p) !== null);
+    let choisis = groupe(serre);
+    if (!choisis.length) {
+      serre = !serre;
+      choisis = groupe(serre);
+    }
+    if (!choisis.length) break;
+    for (const p of choisis) {
+      const etat = etats.get(p.cle)!;
+      etat.jours = unDePlus(p)!;
+      etat.pourquoi = "journée trop courte avec moins de jours";
+    }
+    serre = !serre;
+  }
+  if (tropLong()) {
+    const f = fin();
+    const quand = f >= 24 * 60 ? 'après minuit' : `à ${heure(f)}, après l'heure limite ${e.heure_limite}`;
+    const refus = `la chaîne de jour finirait ${quand}, ${enCours.size ? 'même en arrosant tous les jours permis' : 'avec les jours déjà choisis pour la semaine'}`;
+    for (const etat of etats.values()) if (etat.statut === 'propose' || etat.statut === 'a_zero') Object.assign(etat, { statut: 'refuse', jours: [], pourquoi: null });
+    alertes.push(`Jours et heures non proposés : ${refus}. Solem garde ses programmes.`);
+    return { etats, refus, alertes };
+  }
+
+  // Vérification du sol (point 6) : un jour de plus, gardé s'il enlève des jours au-delà de l'eau facile.
+  for (const p of proposes()) {
+    if (!enCours.has(p.cle)) continue;
+    const etat = etats.get(p.cle)!;
+    const avant = e.joursAuDela(p.cle, etat.jours, calculer(p, etat, etat.jours).durees);
+    const plus = avant > 0 ? unDePlus(p) : null;
+    if (!plus) continue;
+    const anciens = etat.jours;
+    etat.jours = plus;
+    if (!tropLong() && e.joursAuDela(p.cle, plus, calculer(p, etat, plus).durees) < avant) etat.pourquoi = "un jour de plus pour rester dans l'eau facile du sol";
+    else etat.jours = anciens;
+  }
+
+  // Un programme qui arrose un jour où un programme placé avant lui n'arrose pas : la pompe s'arrête (jamais de chevauchement).
+  const chaine = proposes();
+  for (const [i, p] of chaine.entries()) {
+    const jours = etats.get(p.cle)!.jours;
+    const avant = chaine.slice(0, i).find((q) => jours.some((j) => !etats.get(q.cle)!.jours.includes(j)));
+    if (avant) alertes.push(`Pour information : certains jours, ${p.nom} arrose sans ${avant.nom}, placé avant lui : la pompe s'arrête ou part plus tard ces jours-là (jamais deux programmes ensemble).`);
+  }
+  return { etats, refus: null, alertes };
+}

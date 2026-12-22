@@ -5,12 +5,14 @@
 # Pour chaque programme :
 # - interrupteur : l'entité switch.…_arrosage_active du programmateur (cible de set_program_schedule) ;
 # - programme : le nom EXACT dans l'appli Solem (majuscules et fautes comprises) ;
-# - departs : heures de départ et jours, déclarés par le maraîcher (HA ne les lit pas).
+# - departs : heures de départ et jours, déclarés par le maraîcher (HA ne les lit pas). Avec « choix_jours: pont », le plan
+#   ne s'en sert plus ; les garder tant que Solem tourne avec (le bilan du sol y regarde si une vanne était indisponible) ;
 #     jours: tous                                  → chaque jour
 #     jours: { tous_les: 3, depuis: 2027-06-15 }   → un jour sur 3, à compter d'un jour où il arrose
 #     jours: [lundi, jeudi]                        → ces jours-là
 #   heures: [] (aucune) → pas de proposition (« programme sans départ »).
-# - minutes_min / minutes_max : plancher et plafond de la durée par départ (1 à 240). Le plancher ne sert que
+# - minutes_min / minutes_max : plancher et plafond de la durée par départ (1 à 240). Le plafond est un simple garde-fou, à
+#   changer librement : avec « choix_jours: pont », un besoin plus grand donne un jour de plus. Le plancher ne sert que
 #   si le besoin est plus grand que 0 ; besoin 0 (pluie suffisante) ou vanne sans culture : 0 min ;
 # - observation_seulement: true → besoin publié, aucune durée proposée (vergers au départ, Q-E) ;
 # - stations : une ligne par vanne, avec le numéro de station du programmateur.
@@ -20,6 +22,12 @@ reglages:
   mercredi:                  # recalcul du mercredi (FB) : nouvelle proposition si l'écart dépasse les deux seuils
     ecart_pct: 20
     ecart_mm: 3
+
+# Lot 27b (docs/PROPOSITION-7.md § 2 et § 4) : qui choisit les jours d'arrosage.
+# - declare (ou ligne absente) : le maraîcher, dans « departs » ;
+# - pont : le pont choisit jours, heures et durées des programmes de « enchainement: ordre ». Il faut alors « debut » (une
+#   seule heure) et le bloc « frequence » plus bas. Ce plan est montré, jamais envoyé pour le moment (envoi : session 27d).
+choix_jours: declare
 
 programmes:
   - interrupteur: switch.programmateur_a_arrosage_active
@@ -70,3 +78,18 @@ enchainement:
   debut:                     # vide : les heures du premier programme (ici 09:00 et 13:00, deux vagues)
   marge_min: 2
   heure_limite: "20:00"
+
+# Lot 27b : fréquence d'arrosage, lue seulement avec « choix_jours: pont ». Un programme prend le nombre de jours de sa
+# station la plus exigeante ; les jours sont fixes (1 : lun ; 2 : lun, jeu ; 3 : + sam ; 4 : + mar ; 5 : + ven ; 6 : + mer ; 7).
+frequence:
+  jours_interdits: []        # par exemple [dimanche]
+  infiltration_mm_h: 7.5     # vitesse à laquelle le sol absorbe : limon argileux 5 à 10 mm/h (FAO, Training Manual 5, tableau 7)
+  eau_en_surface_mm: 5       # eau tolérée avant les flaques : hypothèse, à régler par un essai
+  systemes:
+    # ecart_max_jours : jours au plus entre deux arrosages ; dose_min_mm : pas d'arrosage plus petit (sinon moins de jours) ;
+    # dose_max_mm : vide = calculée, eau_en_surface / (1 - infiltration / intensité) ; un chiffre la remplace (essai des flaques).
+    pendulaire: { ecart_max_jours: 2, dose_min_mm: 3, dose_max_mm: }
+    aspersion: { ecart_max_jours: 3, dose_min_mm: 5, dose_max_mm: }
+    micro_aspersion: { ecart_max_jours: 3, dose_min_mm: 3, dose_max_mm: }
+    goutte_planche: { ecart_max_jours: 2, dose_min_mm: 2, dose_max_mm: }
+    goutte_verger: { ecart_max_jours: 7, dose_min_mm: 5, dose_max_mm: }

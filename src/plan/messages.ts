@@ -49,6 +49,8 @@ function etatVannePlan(env: Environnement, plan: PlanSemaine, v: VannePlan): Mes
     jours_au_dela_raw: v.jours_au_dela_raw,
     drainage_prevu_mm: arrondi(v.drainage_prevu_mm, 1),
     plan_juste: v.plan_juste,
+    // Lot 27b : jours choisis par le pont (absents si les jours sont déclarés).
+    ...(v.frequence !== undefined ? { frequence: v.frequence, plafond_min: v.plafond_min ?? null, plafond_du_sol: v.plafond_du_sol ?? null } : {}),
     manque_prevu_mm: v.manque_prevu_mm?.map((m) => arrondi(m, 1)) ?? null,
     programme: v.programme,
     interrupteur: v.interrupteur,
@@ -68,14 +70,21 @@ function etatVannePlan(env: Environnement, plan: PlanSemaine, v: VannePlan): Mes
   return { sujet: sujetPlanVanne(env, nomVanne(v.vanne)), charge: JSON.stringify(charge), retain: true };
 }
 
-/** Le capteur commun : tout le plan sauf le détail par vanne (déjà dans les capteurs de vanne). */
+/**
+ * Le capteur commun : tout le plan sauf le détail par vanne (déjà dans les capteurs de vanne).
+ * Lot 27b : un plan dont le pont a choisi les jours est publié dans `envois_pont`, avec `envois` vide. Un package HA d'avant
+ * ce lot n'y trouve « rien à proposer » : il ne peut pas envoyer des durées sans leurs jours (PROPOSITION-7 § 7).
+ */
 export function etatPlanSemaine(env: Environnement, plan: PlanSemaine): Message {
   const { vannes, ...reste } = plan;
   const { meteo } = reste;
+  const pont = plan.choix_jours === 'pont';
+  const envois = reste.envois.map((x) => ({ ...x, besoins_mm: Object.fromEntries(Object.entries(x.besoins_mm).map(([s, v]) => [s, arrondi(v, 1)])) }));
   const charge = {
     ...reste,
     meteo: meteo && { et0_mm: arrondi(meteo.et0_mm, 1), pluie_mm: arrondi(meteo.pluie_mm, 1), pluie_utile_mm: arrondi(meteo.pluie_utile_mm, 1) },
-    envois: reste.envois.map((x) => ({ ...x, besoins_mm: Object.fromEntries(Object.entries(x.besoins_mm).map(([s, v]) => [s, arrondi(v, 1)])) })),
+    envois: pont ? [] : envois,
+    ...(pont ? { envois_pont: envois } : {}),
     observation: reste.observation.map((o) => ({ ...o, besoin_mm: arrondi(o.besoin_mm, 1) })),
     vannes: vannes.length,
   };

@@ -55,7 +55,7 @@ export function besoinBrut(jours: Array<{ etm_mm: number | null; pluie_utile_mm:
 }
 
 /** En dessous, un besoin est un reste d'arrondi de la machine, pas de l'eau. */
-const BESOIN_NUL_MM = 1e-9;
+export const BESOIN_NUL_MM = 1e-9;
 
 export type EntreeDuree = {
   besoin_mm: number;

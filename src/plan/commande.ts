@@ -112,6 +112,21 @@ function lireReference(racine: string, sources: { otf: string; meteo: string; en
   }
 }
 
+/**
+ * Lot 27b : les plans gardés dans donnees/ (dimanche, mercredi, recalcul), mêmes sources : leurs jours d'arrosage sont
+ * gardés jusqu'au dimanche (`joursDeLaSemaine` écarte ceux d'une autre semaine).
+ */
+function lirePlansGardes(racine: string, sources: { otf: string; meteo: string; environnement: string }): PlanSemaine[] {
+  return (['dimanche', 'mercredi', 'recalcul'] as const).flatMap((t) => {
+    try {
+      const p = JSON.parse(readFileSync(fichierPlan(racine, t), 'utf8')) as PlanSemaine;
+      return Array.isArray(p.envois) && p.source_otf === sources.otf && p.source_meteo === sources.meteo && p.environnement === sources.environnement ? [p] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
 /** Écriture atomique de donnees/plan-<type>.json (le mercredi relit celui du dimanche). Faux si impossible. */
 export function ecrirePlan(racine: string, plan: PlanSemaine): boolean {
   return ecrireJson(fichierPlan(racine, plan.type), plan);
@@ -250,6 +265,7 @@ export async function preparerPlanDetail(d: DemandePlan): Promise<{ plan: PlanSe
     const resultat = calculerPlan({
       type: d.type, date, calculeLe: maintenant, zones: config.zones, solem: v.solem, meteo, reference,
       heure: heureDuCalcul(date, maintenant),
+      ...(d.type !== 'dimanche' ? { plansDeLaSemaine: lirePlansGardes(d.racine, { otf: source, meteo: sourceMeteo, environnement: environnement.nom }) } : {}),
       ...(d.bilan ? { bilan } : {}),
       kcDuJour: lu.kcDuJour,
       sources: { otf: source, environnement: environnement.nom },
@@ -275,6 +291,12 @@ export function lignesPlan(plan: PlanSemaine, detail: boolean): string[] {
   const lignes = [`Plan de la semaine (${plan.type}, ${plan.debut} → ${plan.fin}${plan.origine ? `, demandé par : ${QUI[plan.origine]}` : ''}, météo ${plan.source_meteo ?? '?'}, ${plan.methode === 'bilan' ? 'avec le bilan du sol' : 'sans bilan'}) : ${plan.erreur ? 'non calculé' : `${plan.stations} station(s) proposée(s), ${plan.sans_proposition.length} sans proposition, ${plan.observation.length} en observation`}.`];
   if (plan.erreur) lignes.push(`Plan non calculé : ${plan.erreur}`);
   else lignes.push(`Résumé : ${plan.resume}`);
+  // Lot 27b : les jours choisis par le pont, avec la raison.
+  if (!plan.erreur && plan.choix_jours === 'pont') {
+    lignes.push('Jours choisis par le pont (proposés seulement, jamais envoyés à Solem pour le moment) :');
+    for (const x of plan.envois) lignes.push(`  ${x.interrupteur} « ${x.programme} » : ${x.jours_texte || '0 min partout, jours inchangés'}${x.pourquoi_jours ? ` (${x.pourquoi_jours})` : ''}`);
+    if (!plan.envois.length) lignes.push('  aucun programme proposé');
+  }
   // Lot 26 (GE) : les heures de départ enchaînées, et ce qui n'est pas enchaîné (détail).
   if (!plan.erreur && plan.enchainement) {
     lignes.push(`Enchaînement (marge ${plan.enchainement.marge_min} min) : ${plan.enchainement.ligne}.`);
@@ -291,7 +313,8 @@ export function lignesPlan(plan: PlanSemaine, detail: boolean): string[] {
       // Lot 24 : en version 2, le manque de départ, la cible et la version 1 (pour comparer), puis la vérification.
       const sol = v.methode === 'bilan' && v.manque_depart_mm !== null ? ` [bilan : manque de départ ${mm(v.manque_depart_mm)}, sol ${v.remplissage_depart_pct === null ? '?' : Math.round(v.remplissage_depart_pct)} %, cible ${mm(v.cible_mm)} ; version 1 : ${mm(v.besoin_brut_mm)}]` : '';
       const ver = v.manque_max_prevu_mm !== null ? ` ; manque prévu au plus ${mm(v.manque_max_prevu_mm)} (RAW ${mm(v.raw_mm)})${v.plan_juste ? ', plan juste' : ''}` : '';
-      if (v.situation === 'proposee') lignes.push(`  ${v.vanne} : besoin ${mm(v.besoin_mm)}${sol} → ${v.duree_min} min par départ${ou}${ver}${v.besoin_dimanche_mm !== null ? ` ; dimanche ${mm(v.besoin_dimanche_mm)}${v.depasse ? ', écart au-delà des seuils' : ''}` : ''}`);
+      const freq = v.frequence ? ` ; jours demandés : dose ${v.frequence.dose}, sol ${v.frequence.sol ?? '?'}, écart ${v.frequence.ecart} → ${v.frequence.retenu} ; ${v.plafond_min} min au plus par arrosage${v.plafond_du_sol ? ' (sol)' : ''}` : '';
+      if (v.situation === 'proposee') lignes.push(`  ${v.vanne} : besoin ${mm(v.besoin_mm)}${sol} → ${v.duree_min} min par départ${ou}${ver}${freq}${v.besoin_dimanche_mm !== null ? ` ; dimanche ${mm(v.besoin_dimanche_mm)}${v.depasse ? ', écart au-delà des seuils' : ''}` : ''}`);
       else if (v.situation === 'observation') lignes.push(`  ${v.vanne} : observation, besoin ${mm(v.besoin_mm)}${v.raison ? ` (${v.raison})` : ''}${ou}`);
       else if (v.raison === 'manque_inconnu') lignes.push(`  ${v.vanne} : sans proposition (${v.raison_manque ?? 'manque inconnu'}) ; version 1, pour information : ${mm(v.besoin_brut_mm)}`);
       else lignes.push(`  ${v.vanne} : sans proposition (${v.raison}), besoin ${mm(v.besoin_mm)}`);

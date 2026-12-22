@@ -116,7 +116,7 @@ export async function preparerBilanSol(d: DemandeBilan): Promise<BilanSol> {
       const p = programme(vz.entite);
       arrosages.set(vz.entite, arrosagesDesJours({
         etats: historique.vannes[vz.entite], nonLu: historique.statut === 'lu' ? null : (historique.message ?? 'historique de HA non lu'), jours: relus,
-        ouvertureMaxMin: p?.ouverture_max_min ?? sol.ouverture_max_min, indisponibleMaxMin: sol.indisponible_max_min, departs: p?.departs ?? null,
+        ouvertureMaxMin: p?.ouverture_max_min ?? sol.ouverture_max_min, indisponibleMaxMin: sol.indisponible_max_min, departs: p && !p.departs_absents ? p.departs : null,
         intensite: (jour) => zones.systemes[systemeDuJour(vz.entite, vz.systeme, jour)] ?? null,
       }));
     }
