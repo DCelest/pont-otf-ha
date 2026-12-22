@@ -50,7 +50,7 @@ export function construireBrouillon(
       `    jardins_otf: [${jardin === null ? '' : q(jardin)}]`,
       `    systeme: ${v.systeme}`,
     );
-    if (v.type === 'verger') l.push(`    kc_fixe: ${v.kcFixe ?? 'null'}`, `    surface_m2: ${v.surfaceM2 ?? 'null'}`);
+    if (v.type === 'verger') l.push(`    kc_fixe: ${v.kcFixe ?? 'null'}`, `    surface_m2: ${v.surfaceM2 ?? 'null'}`, "    surface_lignes_m2: null   # lignes d'arbres seulement (m²), sans la prairie : à remplir pour arroser ce verger la nuit");
     const trouve = plan.jardins.find((j) => j.nom === jardin);
     if (trouve) {
       const planches = trouve.planches.length ? trouve.planches.map(q).join(', ') : 'aucune';

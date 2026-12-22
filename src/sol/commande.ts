@@ -18,6 +18,7 @@ import { addDaysToDateKey, isValidDateKey } from '../repris/dates.ts';
 import { bornesDuJour } from '../repris/moteur/moteur-hydrique.mjs';
 import type { Appel } from '../zones/commandes.ts';
 import { lireYaml } from '../zones/commun.ts';
+import { intensiteVanne } from '../zones/intensite.ts';
 import { arrosagesDesJours, type ArrosagesJour } from './arrosages.ts';
 import { bilanEnErreur, calculerBilanSol, jeuDuSol, type BilanSol } from './calcul.ts';
 import { validerSol } from './config.ts';
@@ -117,7 +118,7 @@ export async function preparerBilanSol(d: DemandeBilan): Promise<BilanSol> {
       arrosages.set(vz.entite, arrosagesDesJours({
         etats: historique.vannes[vz.entite], nonLu: historique.statut === 'lu' ? null : (historique.message ?? 'historique de HA non lu'), jours: relus,
         ouvertureMaxMin: p?.ouverture_max_min ?? sol.ouverture_max_min, indisponibleMaxMin: sol.indisponible_max_min, departs: p && !p.departs_absents ? p.departs : null,
-        intensite: (jour) => zones.systemes[systemeDuJour(vz.entite, vz.systeme, jour)] ?? null,
+        intensite: (jour) => intensiteVanne(vz, zones.systemes[systemeDuJour(vz.entite, vz.systeme, jour)] ?? null),
       }));
     }
     const lu_le = d.maintenant.toISOString();
@@ -129,7 +130,7 @@ export async function preparerBilanSol(d: DemandeBilan): Promise<BilanSol> {
         const systeme = systemeDuJour(vz.entite, vz.systeme, jour);
         vannes[vz.entite] = {
           type: vz.type, kc: vj?.kc ?? null, k_abri: vj?.kAbri ?? 1, aucune_culture: vj?.aucuneCulture ?? false, systeme,
-          intensite_mm_h: zones.systemes[systeme] ?? null, arrosages: arrosages.get(vz.entite)![jour]!,
+          intensite_mm_h: intensiteVanne(vz, zones.systemes[systeme] ?? null), arrosages: arrosages.get(vz.entite)![jour]!,
         };
       }
       return {

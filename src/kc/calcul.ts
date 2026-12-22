@@ -17,6 +17,8 @@ export type VanneZones = {
   exceptions?: ExceptionZones[] | null;
   kc_fixe?: number | null;
   surface_m2?: number | null;
+  /** Lot 27c, verger : surface des lignes d'arbres (m²), sans la prairie ; `null` ou absente : inconnue. */
+  surface_lignes_m2?: number | null;
 };
 /** `config/zones.yaml`, déjà vérifié par validerZones. */
 export type Zones = {

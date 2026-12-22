@@ -43,7 +43,8 @@ vannes:
     type: verger
     jardins_otf: []               # pas dans OTF
     kc_fixe: 0.7
-    surface_m2: 100
+    surface_m2: 100               # toute la bande, prairie comprise : l'intensité de goutte_verger se rapporte à elle
+    surface_lignes_m2: 40         # lignes d'arbres seulement (longueur × largeur), ce qu'on nourrit ; null = inconnue, pas de durée la nuit
     systeme: goutte_verger
 
 # Jardins OTF qu'aucune vanne n'arrose.

@@ -45,6 +45,8 @@ export type StatutJours =
   | 'a_zero'
   /** Une station au moins est inconnue : rien pour ce programme. */
   | 'incomplet'
+  /** Chaîne de nuit (lot 27c) : un autre programme de la chaîne est incomplet, rien pour toute la chaîne. */
+  | 'chaine_incomplete'
   /** Plus aucun jour d'arrosage dans la période. */
   | 'sans_depart'
   /** La chaîne ne tient pas dans la journée. */
@@ -52,7 +54,7 @@ export type StatutJours =
 
 export type EtatProgramme = {
   statut: StatutJours;
-  /** Du lundi au dimanche ; vide : jours de Solem inchangés. */
+  /** Du lundi au dimanche ; vide : jours de Solem inchangés. Chaîne de nuit : le jour du SOIR (nuit.ts). */
   jours: JourSemaine[];
   /** Durée max d'un arrosage par station (min), et vrai si c'est le sol qui limite. */
   plafonds: Map<number, { minutes: number; sol: boolean }>;
@@ -74,7 +76,40 @@ export type EntreeChoix = {
 };
 export type ResultatChoix = { etats: Map<string, EtatProgramme>; refus: string | null; alertes: string[] };
 
-const REGLES: Record<RegleJours, string> = { dose: 'dose max par arrosage', sol: 'réserve du sol', ecart: 'écart max entre deux arrosages', dose_min: 'dose mini par arrosage' };
+export const REGLES: Record<RegleJours, string> = { dose: 'dose max par arrosage', sol: 'réserve du sol', ecart: 'écart max entre deux arrosages', dose_min: 'dose mini par arrosage' };
+
+/** Ce qu'on sait d'un programme avant de choisir ses jours : complet ou non, durée max et jours demandés par station. `longueur` : jours de la période. */
+export function evaluerProgramme(p: ProgrammePont, frequence: ReglagesFrequence, longueur: number): EtatProgramme {
+  const etat: EtatProgramme = { statut: 'propose', jours: [], plafonds: new Map(), frequences: new Map(), pourquoi: null };
+  const actives = p.stations.filter((s) => s.besoin_mm === null || s.besoin_mm > BESOIN_NUL_MM);
+  if (actives.some((s) => s.besoin_mm === null || s.intensite_mm_h === null || !frequence.systemes[s.systeme])) return { ...etat, statut: 'incomplet' };
+  for (const s of actives) {
+    const f = frequence.systemes[s.systeme]!;
+    const plafond = plafondStation(s.intensite_mm_h!, p.minutes_max, frequence, f);
+    etat.plafonds.set(s.station, plafond);
+    etat.frequences.set(s.station, joursStation({
+      besoin_mm: s.besoin_mm!, dose_max_mm: (plafond.minutes * s.intensite_mm_h!) / 60, etm_mm: s.etm_mm, marge_sol_mm: s.marge_sol_mm, jours: longueur, systeme: f,
+    }));
+  }
+  return etat;
+}
+
+/** Durées par station pour ce nombre de départs (au moins 1) ; `nonCouvert` : au moins une au plafond sans couvrir le besoin. */
+export function dureesDuProgramme(p: ProgrammePont, etat: EtatProgramme, departs: number): { durees: Map<number, number>; nonCouvert: boolean; total: number } {
+  const durees = new Map<number, number>();
+  let nonCouvert = false;
+  for (const s of p.stations) {
+    const plafond = etat.plafonds.get(s.station);
+    if (!plafond) {
+      durees.set(s.station, 0);
+      continue;
+    }
+    const d = dureeParDepart({ besoin_mm: s.besoin_mm!, intensite_mm_h: s.intensite_mm_h!, departs, minutes_min: Math.min(p.minutes_min, plafond.minutes), minutes_max: plafond.minutes, aucune_culture: false });
+    durees.set(s.station, d.minutes);
+    nonCouvert ||= d.non_couvert_mm !== null;
+  }
+  return { durees, nonCouvert, total: [...durees.values()].reduce((a, b) => a + b, 0) };
+}
 
 export function choisirJours(e: EntreeChoix): ResultatChoix {
   const permis = joursPermis(e.dates, e.frequence.jours_interdits);
@@ -82,40 +117,14 @@ export function choisirJours(e: EntreeChoix): ResultatChoix {
   const alertes: string[] = [];
   const nbDeparts = (jours: JourSemaine[]) => e.dates.filter((d) => jours.includes(jourSemaine(d))).length;
 
-  /** Durées par station avec ces jours ; `nonCouvert` : au moins une au plafond sans couvrir le besoin. */
-  const calculer = (p: ProgrammePont, etat: EtatProgramme, jours: JourSemaine[]) => {
-    const durees = new Map<number, number>();
-    let nonCouvert = false;
-    for (const s of p.stations) {
-      const plafond = etat.plafonds.get(s.station);
-      if (!plafond) {
-        durees.set(s.station, 0);
-        continue;
-      }
-      const d = dureeParDepart({ besoin_mm: s.besoin_mm!, intensite_mm_h: s.intensite_mm_h!, departs: nbDeparts(jours), minutes_min: Math.min(p.minutes_min, plafond.minutes), minutes_max: plafond.minutes, aucune_culture: false });
-      durees.set(s.station, d.minutes);
-      nonCouvert ||= d.non_couvert_mm !== null;
-    }
-    return { durees, nonCouvert, total: [...durees.values()].reduce((a, b) => a + b, 0) };
-  };
+  const calculer = (p: ProgrammePont, etat: EtatProgramme, jours: JourSemaine[]) => dureesDuProgramme(p, etat, nbDeparts(jours));
 
   const enCours = new Set<string>();
   for (const p of e.programmes) {
-    const etat: EtatProgramme = { statut: 'propose', jours: [], plafonds: new Map(), frequences: new Map(), pourquoi: null };
+    const etat = evaluerProgramme(p, e.frequence, e.dates.length);
     etats.set(p.cle, etat);
-    const actives = p.stations.filter((s) => s.besoin_mm === null || s.besoin_mm > BESOIN_NUL_MM);
-    if (actives.some((s) => s.besoin_mm === null || s.intensite_mm_h === null || !e.frequence.systemes[s.systeme])) {
-      etat.statut = 'incomplet';
-      continue;
-    }
-    for (const s of actives) {
-      const f = e.frequence.systemes[s.systeme]!;
-      const plafond = plafondStation(s.intensite_mm_h!, p.minutes_max, e.frequence, f);
-      etat.plafonds.set(s.station, plafond);
-      etat.frequences.set(s.station, joursStation({
-        besoin_mm: s.besoin_mm!, dose_max_mm: (plafond.minutes * s.intensite_mm_h!) / 60, etm_mm: s.etm_mm, marge_sol_mm: s.marge_sol_mm, jours: e.dates.length, systeme: f,
-      }));
-    }
+    if (etat.statut === 'incomplet') continue;
+    const actives = [...etat.plafonds.keys()];
     const gardes = (p.jours_gardes ?? []).filter((j) => !e.frequence.jours_interdits.includes(j));
     if (p.jours_gardes && gardes.length < p.jours_gardes.length) alertes.push(`${p.nom} : jour devenu interdit, retiré des jours de la semaine.`);
     if (gardes.length) {

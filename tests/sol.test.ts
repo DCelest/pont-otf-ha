@@ -435,8 +435,8 @@ describe('bilan sur le faux plan (dev)', () => {
     expect(par['valve.exemple_serre_1']!.manque_mm).not.toBeNull();
     // Serre : 2 × 6 min par jour à 14 mm/h (pendulaire) = 2,8 mm/j sur 7 jours.
     proche(par['valve.exemple_serre_1']!.arrosage_7j_mm, 19.6);
-    // Verger : 90 min à 4 mm/h (goutte à goutte) le dimanche = 6 mm.
-    proche(par['valve.exemple_verger_1']!.arrosage_7j_mm, 6);
+    // Verger : 90 min à 4 mm/h sur 100 m², ramenés aux 40 m² de lignes d'arbres : 10 mm/h (lot 27c).
+    proche(par['valve.exemple_verger_1']!.arrosage_7j_mm, 15);
     expect(par['valve.exemple_champ_2']!.manque_mm).toBeNull();
     expect(par['valve.exemple_champ_2']!.raison_inconnu).toMatchObject({ code: 'apport_inconnu', date: '2027-06-10', detail: 'indisponible au départ de 09:30' });
     expect(lignesBilan(b, true).some((l) => l.includes('valve.exemple_champ_2 : manque inconnu (arrosage inconnu le 2027-06-10, indisponible au départ de 09:30)'))).toBe(true);

@@ -113,7 +113,7 @@ export function validerZones(zones: unknown, { plan, entitesConnues }: Contexte)
     }
     const entite = typeof v.entite === 'string' ? v.entite : '';
     const ou = entite || `Vanne n° ${i + 1}`;
-    clesPermises(v, ['entite', 'programmateur', 'type', 'jardins_otf', 'systeme', 'exceptions', 'kc_fixe', 'surface_m2'], ou);
+    clesPermises(v, ['entite', 'programmateur', 'type', 'jardins_otf', 'systeme', 'exceptions', 'kc_fixe', 'surface_m2', 'surface_lignes_m2'], ou);
     if (!entite) erreurs.push(`${ou} : « entite » manque.`);
     else if (!entitesConnues.includes(entite)) erreurs.push(`${ou} : vanne inconnue (absente de la liste des vannes).`);
     if (entite && vues.has(entite)) erreurs.push(`${ou} : vanne écrite deux fois.`);
@@ -150,8 +150,15 @@ export function validerZones(zones: unknown, { plan, entitesConnues }: Contexte)
       if (surface === null || surface === undefined) {
         if (sansJardin) avertissements.push(`${ou} : surface_m2 inconnue.`);
       } else if (typeof surface !== 'number' || surface <= 0) erreurs.push(`${ou} : surface_m2 doit être un nombre plus grand que 0, ou null.`);
-    } else if (v.kc_fixe !== undefined || v.surface_m2 !== undefined) {
-      erreurs.push(`${ou} : kc_fixe et surface_m2 sont réservés aux vergers.`);
+      // Lot 27c : les lignes d'arbres, sans la prairie. L'intensité du système se rapporte à surface_m2 : il faut les deux.
+      const lignes = v.surface_lignes_m2;
+      if (lignes !== null && lignes !== undefined) {
+        if (typeof lignes !== 'number' || lignes <= 0) erreurs.push(`${ou} : surface_lignes_m2 doit être un nombre plus grand que 0, ou null.`);
+        else if (typeof surface !== 'number') erreurs.push(`${ou} : surface_lignes_m2 demande aussi surface_m2 (toute la bande, prairie comprise).`);
+        else if (lignes > surface) erreurs.push(`${ou} : surface_lignes_m2 plus grande que surface_m2.`);
+      }
+    } else if (v.kc_fixe !== undefined || v.surface_m2 !== undefined || v.surface_lignes_m2 !== undefined) {
+      erreurs.push(`${ou} : kc_fixe, surface_m2 et surface_lignes_m2 sont réservés aux vergers.`);
     }
 
     verifierExceptions(v.exceptions, jardins, ou);

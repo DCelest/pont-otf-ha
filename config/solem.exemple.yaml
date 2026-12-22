@@ -78,6 +78,18 @@ enchainement:
   debut:                     # vide : les heures du premier programme (ici 09:00 et 13:00, deux vagues)
   marge_min: 2
   heure_limite: "20:00"
+  # Lot 27c (docs/PROPOSITION-7.md § 3.2), seulement avec « choix_jours: pont » : chaîne de nuit des vergers, à la suite, les
+  # mêmes nuits pour tous. Elle commence après « heure_limite » et finit avant « debut » du jour. Une nuit porte le nom de son
+  # soir ; un départ après minuit est écrit le lendemain dans Solem. Jamais la nuit de dimanche à lundi, ni celle d'un
+  # changement d'heure ; un jour interdit prend aussi la nuit de la veille. Pour s'en servir : enlever les « # » ci-dessous,
+  # sortir ces programmes de « exclus », y remplacer « observation_seulement » par « minutes_min », régler « minutes_max »
+  # (garde-fou, par exemple 150) et donner « surface_lignes_m2 » dans zones.yaml. En « declare », ce bloc est ignoré.
+  #nuit:
+  #  debut: "22:00"
+  #  fin: "05:30"             # fin d'arrosage au plus tard
+  #  marge_min: 0
+  #  ordre:
+  #    - { interrupteur: switch.programmateur_b_arrosage_active, programme: "Programme B" }
 
 # Lot 27b : fréquence d'arrosage, lue seulement avec « choix_jours: pont ». Un programme prend le nombre de jours de sa
 # station la plus exigeante ; les jours sont fixes (1 : lun ; 2 : lun, jeu ; 3 : + sam ; 4 : + mar ; 5 : + ven ; 6 : + mer ; 7).

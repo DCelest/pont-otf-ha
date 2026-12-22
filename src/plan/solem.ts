@@ -44,7 +44,11 @@ export type ReglagesEnchainement = {
   debut: string[] | null;
   /** Fin d'arrosage au plus tard (Q-GE4) ; `null` : seul le passage de minuit est refusé. */
   heure_limite: string | null;
+  /** Lot 27c : la chaîne de nuit des vergers (seulement avec `choix_jours: pont`) ; absente : pas de chaîne de nuit. */
+  nuit?: ReglagesNuit;
 };
+/** Lot 27c (docs/PROPOSITION-7.md § 3.2) : programmes de nuit, à la suite, entre `debut` (le soir) et `fin` (le matin). */
+export type ReglagesNuit = { ordre: RefProgramme[]; debut: string; fin: string; marge_min: number };
 export type Solem = {
   reglages: ReglagesPlan;
   programmes: ProgrammeSolem[];
@@ -189,18 +193,29 @@ export function validerSolem(brut: unknown, vannesConnues: string[]): Validation
   const absentes = vannesConnues.filter((v) => !vuesVannes.has(v));
   if (absentes.length) avertissements.push(`Vannes de zones.yaml absentes de solem.yaml (pas de proposition) : ${absentes.join(', ')}.`);
   if (erreurs.length || !reglages) return { solem: null, erreurs, avertissements };
+  // Lot 27c : sans « choix_jours: pont », les programmes de nuit restent en observation, comme avant (retour en arrière en une ligne).
+  let blocEnchainement: unknown = brut.enchainement;
+  if (!pont && refsDeNuit(blocEnchainement).length) {
+    const { nuit: _nuit, exclus, ...reste } = blocEnchainement as Record<string, unknown>;
+    blocEnchainement = { ...reste, exclus: [...(Array.isArray(exclus) ? (exclus as unknown[]) : []), ...refsDeNuit(brut.enchainement)] };
+    const deNuit = new Set(refsDeNuit(brut.enchainement).map(cleRef));
+    const touches = programmes.filter((p) => deNuit.has(cleRef(p)) && !p.observation_seulement);
+    for (const p of touches) p.observation_seulement = true;
+    if (touches.length) avertissements.push(`Chaîne de nuit ignorée sans « choix_jours: pont » : ${touches.map(nomRef).join(', ')} en observation.`);
+  }
   // Lot 26 : un enchaînement mal écrit ne bloque pas le plan des durées ; il est coupé et dit (alerte du plan).
-  const ench = lireEnchainement(brut.enchainement, programmes);
+  const ench = lireEnchainement(blocEnchainement, programmes);
   // Lot 27b : quand le pont choisit les jours, les heures vont avec. Un réglage manquant ou faux bloque le plan : revenir
   // sans le dire aux jours déclarés serait pire.
   if (pont) {
     erreurs.push(...ench.erreurs.map((x) => `« enchainement » : ${x}.`));
     if (!ench.reglages && !ench.erreurs.length) erreurs.push('« choix_jours: pont » demande un bloc « enchainement » actif (ordre, debut, heure_limite).');
     if (ench.reglages) {
-      const { ordre, exclus, debut } = ench.reglages;
+      const { ordre, exclus, debut, nuit } = ench.reglages;
       if (debut?.length !== 1) erreurs.push('« choix_jours: pont » demande une seule heure dans « enchainement: debut » (par exemple "09:00").');
-      const cites = new Set([...ordre, ...exclus].map(cleRef));
-      for (const p of programmes) if (!p.observation_seulement && !cites.has(cleRef(p))) erreurs.push(`${nomRef(p)} n'est ni dans « ordre » ni dans « exclus ».`);
+      const cites = new Set([...ordre, ...exclus, ...(nuit?.ordre ?? [])].map(cleRef));
+      for (const p of programmes) if (!p.observation_seulement && !cites.has(cleRef(p))) erreurs.push(`${nomRef(p)} n'est ni dans « ordre » ni dans « exclus » (ni dans « nuit: ordre »).`);
+      if (nuit && debut?.length === 1) erreurs.push(...controleCroise(nuit, debut[0]!, ench.reglages.heure_limite));
     }
     const f = lireFrequence(brut.frequence);
     erreurs.push(...f.erreurs);
@@ -269,12 +284,13 @@ export function lireEnchainement(v: unknown, programmes: ProgrammeSolem[]): { re
   if (!Array.isArray(v.ordre) || v.ordre.length === 0) erreurs.push('« ordre » doit nommer au moins un programme');
   const ordre = lireRefs(v.ordre, 'ordre', programmes, erreurs);
   const exclus = lireRefs(v.exclus, 'exclus', programmes, erreurs);
+  const nuit = lireNuit(v.nuit, programmes, erreurs);
   const vus = new Set<string>();
-  for (const r of [...ordre, ...exclus]) {
-    if (vus.has(cleRef(r))) erreurs.push(`${nomRef(r)} est cité deux fois (ordre ou exclus)`);
+  for (const r of [...ordre, ...exclus, ...(nuit?.ordre ?? [])]) {
+    if (vus.has(cleRef(r))) erreurs.push(`${nomRef(r)} est cité deux fois (ordre, exclus ou nuit)`);
     vus.add(cleRef(r));
   }
-  for (const r of ordre) {
+  for (const r of [...ordre, ...(nuit?.ordre ?? [])]) {
     if (programmes.find((p) => cleRef(p) === cleRef(r))!.observation_seulement) erreurs.push(`${nomRef(r)} est en observation (durées inconnues du pont) : le mettre dans « exclus »`);
   }
   // Un programme qui a des heures de départ et qu'on a oublié pourrait tomber au milieu de la chaîne : il faut choisir.
@@ -295,5 +311,44 @@ export function lireEnchainement(v: unknown, programmes: ProgrammeSolem[]): { re
     erreurs.push(`« debut » vide et ${nomRef(ordre[0]!)} n'a pas d'heure de départ : donner « debut »`);
   }
   if (erreurs.length) return { reglages: null, erreurs };
-  return { reglages: { ordre, exclus, marge_min: marge as number, debut, heure_limite: limite as string | null }, erreurs };
+  return { reglages: { ordre, exclus, marge_min: marge as number, debut, heure_limite: limite as string | null, ...(nuit ? { nuit } : {}) }, erreurs };
+}
+
+/** Les programmes nommés dans « nuit: ordre », même si le reste du bloc est faux ou coupé (lecture tolérante). */
+function refsDeNuit(v: unknown): RefProgramme[] {
+  const nuit = estObjet(v) ? v.nuit : undefined;
+  const ordre: unknown = estObjet(nuit) ? nuit.ordre : undefined;
+  return Array.isArray(ordre) ? ordre.filter((r: unknown): r is RefProgramme => estObjet(r) && typeof r.interrupteur === 'string' && typeof r.programme === 'string') : [];
+}
+
+/** Le bloc `enchainement: nuit` (lot 27c). Absent : pas de chaîne de nuit. */
+function lireNuit(v: unknown, programmes: ProgrammeSolem[], erreurs: string[]): ReglagesNuit | null {
+  if (v === undefined || v === null) return null;
+  if (!estObjet(v)) {
+    erreurs.push('« nuit » est mal formé');
+    return null;
+  }
+  const avant = erreurs.length;
+  for (const k of Object.keys(v)) if (!['ordre', 'debut', 'fin', 'marge_min'].includes(k)) erreurs.push(`« nuit » : réglage inconnu « ${k} » (permis : ordre, debut, fin, marge_min)`);
+  if (!Array.isArray(v.ordre) || v.ordre.length === 0) erreurs.push('« nuit: ordre » doit nommer au moins un programme');
+  const ordre = lireRefs(v.ordre, 'nuit: ordre', programmes, erreurs);
+  for (const h of ['debut', 'fin'] as const) if (typeof v[h] !== 'string' || !HEURE.test(v[h])) erreurs.push(`« nuit: ${h} » doit être une heure HH:MM`);
+  const marge = v.marge_min ?? 2;
+  if (!entier(marge, 0, 60)) erreurs.push('« nuit: marge_min » doit être un nombre de minutes entier de 0 à 60');
+  if (erreurs.length > avant) return null;
+  return { ordre, debut: v.debut as string, fin: v.fin as string, marge_min: marge as number };
+}
+
+/**
+ * Lot 27c (§ 3.2) : la nuit commence après la journée et finit avant elle. Pompe commune, et un même programmateur a un
+ * programme dans chaque chaîne : jamais les deux ensemble. Les heures HH:MM se comparent comme du texte.
+ */
+function controleCroise(nuit: ReglagesNuit, debutJour: string, limiteJour: string | null): string[] {
+  const erreurs: string[] = [];
+  if (limiteJour === null) erreurs.push('« enchainement: nuit » demande une « heure_limite » pour la chaîne de jour.');
+  else if (nuit.debut < limiteJour) erreurs.push(`« nuit: debut » (${nuit.debut}) doit venir après « heure_limite » de la chaîne de jour (${limiteJour}).`);
+  // Fin plus tôt que le début : le lendemain matin. Sinon la nuit finit avant minuit, et rien ne touche la journée.
+  if (nuit.fin === nuit.debut) erreurs.push('« nuit: fin » est égale à « nuit: debut ».');
+  else if (nuit.fin < nuit.debut && nuit.fin > debutJour) erreurs.push(`« nuit: fin » (${nuit.fin}) doit venir avant « debut » de la chaîne de jour (${debutJour}).`);
+  return erreurs;
 }
