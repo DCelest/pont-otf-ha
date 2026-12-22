@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cheminConfig } from '../kc/commande.ts';
 import type { Zones } from '../kc/calcul.ts';
-import { lireSource } from '../otf/source.ts';
+import { lireSource, type Source } from '../otf/source.ts';
 import type { Message } from '../publication/messages.ts';
 import { sujetDiscoveryReglage, sujetReglage, sujetReglageSet, type Environnement } from '../publication/sujets.ts';
 import { estObjet, lireYaml } from '../zones/commun.ts';
@@ -54,6 +54,22 @@ function lire(c: Pick<Contexte, 'racine' | 'env' | 'environnement'>): Lu {
   } catch {
     return { memoire, application: null, base: null, erreur: erreur ?? 'config/solem.yaml ou config/zones.yaml illisible : aucun réglage possible depuis Home Assistant.' };
   }
+}
+
+/**
+ * Les zones avec les réglages de HA par-dessus, pour le passage de 02 h 30 (mêmes systèmes et mêmes Kc que le plan). Réglages
+ * abîmés ou solem.yaml en erreur : les zones du fichier, et `message` le dit ; le plan, lui, est refusé.
+ */
+export function zonesReglees(c: Pick<Contexte, 'racine' | 'environnement'>, source: Source, zones: Zones): { zones: Zones; message: string | null } {
+  try {
+    const memoire = lireMemoire(c.racine, c.environnement.nom);
+    if (!Object.keys(memoire.valeurs).length) return { zones, message: null };
+    const a = appliquerReglages(memoire, lireYaml(cheminConfig(c.racine, undefined, 'solem', source)).toJS() as unknown, zones);
+    if (a.definitions.length) return { zones: a.zones, message: null };
+  } catch {
+    // dit ci-dessous
+  }
+  return { zones, message: 'Réglages faits dans Home Assistant non appliqués au Kc du jour (réglages ou config/solem.yaml illisibles) : ceux des fichiers servent.' };
 }
 
 /** Le capteur « Réglages » : ce que le pont interdit maintenant, et ses alertes. */

@@ -14,6 +14,9 @@ type Contexte = {
   entitesConnues: string[];
 };
 
+/** Durée de levée la plus longue acceptée, dans le fichier comme depuis Home Assistant. */
+export const JOURS_LEVEE_MAX = 90;
+
 const q = (v: string) => `« ${v} »`;
 
 export function validerZones(zones: unknown, { plan, entitesConnues }: Contexte): Bilan {
@@ -58,11 +61,11 @@ export function validerZones(zones: unknown, { plan, entitesConnues }: Contexte)
   // Lot 28 : système pendant la levée des semis directs.
   const semis = zones.semis_direct;
   if (semis !== undefined && semis !== null) {
-    if (!estObjet(semis)) erreurs.push('semis_direct : écrire { systeme: micro_aspersion, jours: 21, types: [plein_champ] }.');
+    if (!estObjet(semis)) erreurs.push('semis_direct : écrire { systeme: micro_aspersion, jours: 14, types: [plein_champ] }.');
     else {
       clesPermises(semis, ['systeme', 'jours', 'types'], 'semis_direct');
       verifierSysteme(semis.systeme, 'semis_direct');
-      if (typeof semis.jours !== 'number' || !Number.isInteger(semis.jours) || semis.jours < 1 || semis.jours > 90) erreurs.push('semis_direct : « jours » doit être un nombre entier de 1 à 90.');
+      if (semis.jours !== undefined && (typeof semis.jours !== 'number' || !Number.isInteger(semis.jours) || semis.jours < 1 || semis.jours > JOURS_LEVEE_MAX)) erreurs.push(`semis_direct : « jours » doit être un nombre entier de 1 à ${JOURS_LEVEE_MAX} (absent : 14).`);
       if (!Array.isArray(semis.types) || !semis.types.every((t) => t === 'serre' || t === 'plein_champ')) erreurs.push('semis_direct : « types » doit être une liste de serre et plein_champ (vide : seulement à la main).');
     }
   }

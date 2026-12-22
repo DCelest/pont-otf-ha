@@ -7,6 +7,7 @@ import { calculerKc, type ResultatKc, type Zones } from '../kc/calcul.ts';
 import { aujourdhui } from '../kc/commande.ts';
 import { chargerConfigKc } from '../kc/config.ts';
 import type { Especes } from '../kc/especes.ts';
+import { zonesReglees } from '../reglages/gestion.ts';
 import type { RequeteFetch } from '../otf/client.ts';
 import { ErreurOtf } from '../otf/erreurs.ts';
 import { lireCache, lireEtRanger, type PlanOtf } from '../otf/lecture.ts';
@@ -124,6 +125,7 @@ export async function preparerPassage(d: DemandePassage): Promise<Passage> {
   const discovery = discoveryCommune(env);
   const etat: EtatPont = { etat: 'erreur', derniere_lecture: null, calcule_le: instant.toISOString(), date_du_kc: date, saison: null, source: null, message: null };
   const messages: string[] = [];
+  const informations: string[] = [];
   let plan: PlanOtf | undefined;
   let zones: Zones | undefined;
   let especes: Especes | undefined;
@@ -159,7 +161,9 @@ export async function preparerPassage(d: DemandePassage): Promise<Passage> {
 
       // Un jardin sans vanne (futur jardin) n'empêche pas de publier : il part dans les alertes.
       const config = chargerConfigKc(d.racine, source, plan, (m) => messages.push(m));
-      zones = config.zones;
+      const reglees = zonesReglees({ racine: d.racine, environnement: env }, source, config.zones);
+      zones = reglees.zones;
+      if (reglees.message) informations.push(reglees.message);
       especes = config.especes;
       resultat = calculerKc(plan, zones, especes, config.methodes, date);
       // La boucle qui abandonne (plus d'essai) le dit : `erreur`, même si les Kc du dernier plan sont republiés.
@@ -175,10 +179,11 @@ export async function preparerPassage(d: DemandePassage): Promise<Passage> {
   const actuelles = resultat?.vannes.map((v) => nomVanne(v.entite)) ?? [];
   const retirees = actuelles.length ? lireVannesPubliees(fichierVannes(d.racine, env)).filter((v) => !actuelles.includes(v)) : [];
 
+  if (retirees.length) informations.push(`Capteurs retirés de Home Assistant (vanne absente de zones.yaml) : ${retirees.join(', ')}.`);
   const alertes = construireAlertes({
     date,
     messages,
-    ...(retirees.length ? { informations: [`Capteurs retirés de Home Assistant (vanne absente de zones.yaml) : ${retirees.join(', ')}.`] } : {}),
+    ...(informations.length ? { informations } : {}),
     saison: etat.saison,
     ...(plan ? { plan } : {}),
     ...(zones ? { zones } : {}),

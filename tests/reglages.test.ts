@@ -9,6 +9,7 @@ import type { PlanSemaine } from '../src/plan/calcul.ts';
 import { choisirPlanAPublier, ecrirePlan, fichierPlanPublie, preparerPlan } from '../src/plan/commande.ts';
 import { messagesPlan } from '../src/plan/messages.ts';
 import { commandePont } from '../src/publication/commande.ts';
+import { preparerPassage } from '../src/publication/passage.ts';
 import { lireEnvironnement, sujetPermis, sujetReglageSet } from '../src/publication/sujets.ts';
 import { etatMqtt, lireValeur, type Definition } from '../src/reglages/definitions.ts';
 import { creerGestion, type Gestion } from '../src/reglages/gestion.ts';
@@ -236,6 +237,42 @@ describe('écarts, durées max, ordre, surfaces (8c)', () => {
     sans.vannes.find((v) => v.type === 'verger')!.surface_lignes_m2 = null;
     const c = banc(solemPont(), sans);
     expect(etatMqtt(c.un(id), c.montre(id))).toBe('None');
+  });
+});
+
+describe('levée des semis directs (suite du lot 29)', () => {
+  const avecSemis = () => ({ ...structuredClone(ZONES), semis_direct: { systeme: 'micro_aspersion', types: ['plein_champ'] } }) as Zones;
+  it('durée : montrée seulement avec le bloc « semis_direct », 14 par défaut, posée dans les zones', () => {
+    expect(banc(solemPont()).un('semis_jours')).toBeUndefined();
+    const b = banc(solemPont(), avecSemis());
+    expect(b.un('semis_jours')).toMatchObject({ fichier: 14, min: 1, max: 90 });
+    for (const v of ['0', '91', '10.5']) expect(b.mettre('semis_jours', v).refus).not.toBeNull();
+    expect(b.mettre('semis_jours', '10').refus).toBeNull();
+    expect(b.appliquer().zones.semis_direct!.jours).toBe(10);
+    expect(sujetPermis(prod, discoveryReglage(prod, b.un('semis_jours')).sujet)).toBe(true);
+  });
+  it('le plan et le passage de 02 h 30 comptent avec la durée réglée dans HA', async () => {
+    const d = racine();
+    const f = path.join(d, 'config', 'zones.exemple.yaml');
+    writeFileSync(f, readFileSync(f, 'utf8').replace('#semis_direct:', 'semis_direct:'));
+    const zones = parse(readFileSync(f, 'utf8')) as Zones;
+    const systeme = async () => {
+      const p = await preparerPassage({ racine: d, env: ENV, environnement: dev, memoire: { jetonRefuse: false }, date: '2027-06-10' });
+      const plan = await preparerPlan({ racine: d, env: ENV, type: 'dimanche', date: '2027-06-13', lecture: 'charger' });
+      expect(plan.erreur).toBeNull();
+      return p.resultat!.vannes.find((v) => v.entite === 'valve.exemple_champ_1')!.systeme;
+    };
+    // Courge semée la semaine du 24 mai : le 10 juin est le jour 17.
+    expect(await systeme()).toBe('aspersion');
+    const b = banc(SOLEM, zones);
+    b.mettre('semis_jours', '21');
+    ecrireMemoire(d, 'dev', b.memoire());
+    expect(await systeme()).toBe('micro_aspersion');
+    // Réglages abîmés : les fichiers servent, et c'est dit.
+    writeFileSync(fichierReglages(d, 'dev'), '{');
+    const p = await preparerPassage({ racine: d, env: ENV, environnement: dev, memoire: { jetonRefuse: false }, date: '2027-06-10' });
+    expect(p.resultat!.vannes.find((v) => v.entite === 'valve.exemple_champ_1')!.systeme).toBe('aspersion');
+    expect(JSON.stringify(p.alertes)).toContain('non appliqués au Kc du jour');
   });
 });
 

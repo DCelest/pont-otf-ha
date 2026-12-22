@@ -64,6 +64,12 @@ describe('semis direct lu dans OTF', () => {
     const v = vanne('2027-03-10', zones({ ...SEMIS, types: ['serre'] }), SERRE);
     expect([v.systeme, v.semisDirect!.planches]).toEqual(['micro_aspersion', [`${v.planches.find((p) => p.planche === null)!.jardin} (jardin entier)`]]);
   });
+  it('« jours » absent : 14 jours, jour 0 compté', () => {
+    const z = zones({ systeme: 'micro_aspersion', types: ['plein_champ'] });
+    // Courge semée la semaine du 24 mai.
+    expect(vanne('2027-06-06', z).semisDirect).toMatchObject({ jusqu_au: '2027-06-06' });
+    expect(vanne('2027-06-07', z).semisDirect).toBeUndefined();
+  });
   it('sans le bloc : rien ne change ; le Kc ne change jamais', () => {
     expect(vanne('2027-04-19', zones(null))).toMatchObject({ systeme: 'aspersion', kc: vanne('2027-04-19').kc });
   });

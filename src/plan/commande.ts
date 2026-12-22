@@ -269,6 +269,8 @@ export async function preparerPlanDetail(d: DemandePlan): Promise<{ plan: PlanSe
     const v = appliquerReglages(lireMemoire(d.racine, environnement.nom), lireYaml(fichierSolem).toJS(), config.zones);
     lu.solem = v.solem;
     lu.zones = v.zones;
+    // La levée, le type d'arrosage et les engrais verts réglés dans HA changent aussi le calcul de chaque jour.
+    lu.kcDuJour = (jour) => calculerKc(plan, v.zones, config.especes, config.methodes, jour);
     if (!v.solem) throw new Error(`${nomSolem} a ${v.erreurs.length} erreur(s) : ${v.erreurs.join(' ; ')}`);
 
     const meteo = await lireMeteo({ source: sourceMeteo, env: d.env, racine: d.racine, maintenant, ...(d.fetchMeteo ? { fetchImpl: d.fetchMeteo } : {}) }).catch((e: unknown) => {

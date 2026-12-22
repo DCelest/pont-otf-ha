@@ -8,8 +8,10 @@
 import { addDaysToDateKey } from '../repris/dates.ts';
 import type { PlancheJour, VanneZones } from './calcul.ts';
 
-/** Bloc `semis_direct` de zones.yaml ; absent : rien n'est déduit. */
-export type ReglagesSemis = { systeme: string; jours: number; types: Array<'serre' | 'plein_champ'> };
+/** Durée de la levée si « jours » n'est pas écrit : réponse du maraîcher, 22/12/2026 (avant : 21, une hypothèse). */
+export const JOURS_LEVEE_DEFAUT = 14;
+/** Bloc `semis_direct` de zones.yaml ; absent : rien n'est déduit. `jours` : réglable aussi depuis Home Assistant. */
+export type ReglagesSemis = { systeme: string; jours?: number; types: Array<'serre' | 'plein_champ'> };
 /** `semis_direct` d'une vanne : le secours à la main. Hors des dates, ou absent : automatique. */
 export type SemisManuel = 'auto' | 'oui' | 'non' | { du: string; au: string };
 /** Pourquoi la vanne est comptée dans le système des semis ; `jusqu_au` : dernier jour compris, `null` sans fin. */
@@ -26,7 +28,7 @@ export function semisDeLaVanne(v: VanneZones, planches: PlancheJour[], reglages:
   let fin: string | null = null;
   for (const p of planches) {
     if (p.origineSysteme === 'serie' || p.origineSysteme === 'reprise') continue;
-    const fins = p.cultures.flatMap((c) => (c.semisLe && c.reference !== 'engrais_vert' ? [addDaysToDateKey(c.semisLe, reglages.jours - 1)] : [])).filter((f) => date <= f);
+    const fins = p.cultures.flatMap((c) => (c.semisLe && c.reference !== 'engrais_vert' ? [addDaysToDateKey(c.semisLe, (reglages.jours ?? JOURS_LEVEE_DEFAUT) - 1)] : [])).filter((f) => date <= f);
     if (!fins.length) continue;
     noms.push(p.planche === null ? `${p.jardin} (jardin entier)` : `${p.jardin} planche ${p.planche}`);
     for (const f of fins) if (fin === null || f > fin) fin = f;

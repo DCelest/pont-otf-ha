@@ -3,8 +3,10 @@
 // Ce qui dit OÙ va l'eau (interrupteurs, programmes, stations, intensités) n'est jamais réglable ici.
 // Identifiants fixés au lot 29 : ne plus les changer (HA garde les entités par `unique_id`).
 import type { Zones } from '../kc/calcul.ts';
+import { JOURS_LEVEE_DEFAUT } from '../kc/semis.ts';
 import { ORDRE_JOURS, trierJours } from '../plan/frequence.ts';
 import { MINUTES_MAX_PERMIS, type RefProgramme, type Solem } from '../plan/solem.ts';
+import { JOURS_LEVEE_MAX } from '../zones/valider.ts';
 
 export type Genre = 'time' | 'switch' | 'number' | 'select';
 export type Valeur = string | number | boolean;
@@ -48,6 +50,8 @@ const morceau = (texte: string) => texte.normalize('NFD').replace(/[\u0300-\u036
 const MARGE_OUVERTURE_MIN = 5;
 /** Sans `ouverture_max_min` dans le programme, celle de sol.yaml sert : 240 dans son modèle. */
 const OUVERTURE_DEFAUT_MIN = 240;
+
+const RELIT = 'le bilan du sol relit aussi ses derniers jours avec ce réglage';
 
 /** `solem` : le fichier seul, déjà vérifié. */
 export function definitions(solem: Solem, zones: Zones): Definition[] {
@@ -133,8 +137,14 @@ function toutes(solem: Solem, zones: Zones): Definition[] {
     const nom = v.entite.replace(/^valve\./, '');
     sortie.push({
       id: `surface_lignes_${morceau(nom)}`, genre: 'number', nom: `Surface des lignes : ${nom}`, icone: 'mdi:tree-outline', fichier: v.surface_lignes_m2 ?? null, min: 0.5, max: v.surface_m2, pas: 0.5, unite: 'm²',
-      raison_max: 'toute la bande, prairie comprise : « surface_m2 » de zones.yaml', note: "le bilan du sol relit aussi ses derniers jours avec cette surface",
+      raison_max: 'toute la bande, prairie comprise : « surface_m2 » de zones.yaml', note: 'le bilan du sol relit aussi ses derniers jours avec cette surface',
       poser: (c, x) => { c.zones.vannes.find((y) => y.entite === v.entite)!.surface_lignes_m2 = x as number; },
+    });
+  }
+  if (zones.semis_direct) {
+    sortie.push({
+      id: 'semis_jours', genre: 'number', nom: 'Levée des semis directs : durée', icone: 'mdi:sprout', fichier: zones.semis_direct.jours ?? JOURS_LEVEE_DEFAUT, min: 1, max: JOURS_LEVEE_MAX, unite: 'j', note: RELIT,
+      poser: (c, v) => { c.zones.semis_direct!.jours = v as number; },
     });
   }
   return sortie;

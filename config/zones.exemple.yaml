@@ -15,12 +15,13 @@ systemes:                 # intensité en mm/h sur la surface arrosée (null = i
 
 # Lot 28 : micro-aspersion pendant la levée des semis directs. Le pont les lit dans OTF (tâche « Semis direct » de la série).
 # Une seule planche en levée suffit : toute la station est alors calculée dans ce système (intensité, durée max du sol, écart).
-# - systeme : un nom de « systemes » ci-dessus ; - jours : durée de la levée, à compter du lundi de la semaine de semis ;
+# - systeme : un nom de « systemes » ci-dessus ; - jours : durée de la levée, à compter du lundi de la semaine de semis
+#   (14 si absent ; réglable aussi dans Home Assistant) ;
 # - types : où le déduire (plein_champ, serre) ; liste vide : seulement à la main.
 # Ne comptent pas : les engrais verts, et une série dont l'arrosage est noté dans OTF (« Irrigation » : il prime).
 # À la main, sur une vanne : « semis_direct: oui », « non », ou { du: 2027-04-19, au: 2027-05-09 } (mieux que « oui », qui ne
 # s'arrête pas et compte aussi pour les 7 jours relus). Bloc absent : rien n'est déduit. Pour s'en servir, enlever les « # » :
-#semis_direct: { systeme: micro_aspersion, jours: 21, types: [plein_champ] }
+#semis_direct: { systeme: micro_aspersion, jours: 14, types: [plein_champ] }
 
 vannes:
   - entite: valve.exemple_serre_1
