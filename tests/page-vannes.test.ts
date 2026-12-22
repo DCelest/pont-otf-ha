@@ -84,6 +84,24 @@ describe('où va l’eau', () => {
     expect(apres.repere_vannes).not.toBe(avant.repere_vannes);
     expect(apres.interdictions).not.toBe(avant.interdictions);
   });
+  it('un fichier changé à la main (sans la page, sans version) est vu aussi : l’ancien plan est refusé tout de suite', async () => {
+    const d = await ferme();
+    rmSync(path.join(d, 'donnees', 'config'), { recursive: true });
+    const messages: string[] = [];
+    const g = creerGestion({ racine: d, env: ENV, environnement: lireEnvironnement('dev'), maintenant: () => JEUDI, ecrire: () => {}, veilleMs: 10 });
+    g.brancher((m) => messages.push((JSON.parse(m.find((x) => x.sujet === 'pont-otf-dev/reglages')!.charge) as { repere_vannes: string }).repere_vannes));
+    await new Promise((r) => setTimeout(r, 60));
+    expect(messages).toEqual([]);
+    const f = path.join(d, 'config', 'solem.exemple.yaml');
+    const doc = parseDocument(readFileSync(f, 'utf8'));
+    doc.setIn(['programmes', 1, 'stations', 1, 'station'], 7);
+    const avant = repereVannes(parse(readFileSync(f, 'utf8')), parse(readFileSync(path.join(d, 'config', 'zones.exemple.yaml'), 'utf8')));
+    writeFileSync(f, doc.toString());
+    await expect.poll(() => messages.length).toBeGreaterThan(0);
+    g.fermer();
+    expect(messages.at(-1)).toMatch(/^v/);
+    expect(messages.at(-1)).not.toBe(avant);
+  });
 });
 
 describe('une vanne', () => {

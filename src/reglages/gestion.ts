@@ -11,13 +11,13 @@ import type { Message } from '../publication/messages.ts';
 import { sujetDiscoveryReglage, sujetReglage, sujetReglageSet, type Environnement } from '../publication/sujets.ts';
 import { estObjet, lireYaml } from '../zones/commun.ts';
 import { texteCompare } from '../zones/destination.ts';
-import { alerteOrigine, annuler, dossierActif, dossierDepot, enregistrer, lireActuelle, lirePointeur, lireVersion, modifierYaml, versions } from './depot.ts';
+import { alerteOrigine, annuler, dossierActif, dossierDepot, empreinte, enregistrer, lireActuelle, lirePointeur, lireVersion, modifierYaml, versions } from './depot.ts';
 import { appliquerReglages, ecrireMemoire, fichierReglages, lireMemoire, memoireVide, mettreDeCote, nomRevenir, recevoir, ReglagesAbimes, verser, type Application, type Memoire } from './memoire.ts';
 import { lisible, type Definition, type Genre } from './definitions.ts';
 import { discoveryReglage, discoveryReglages, discoveryRevenir, etatReglage, ID_REVENIR, listeReglages, messageReglages, type EtatReglages } from './messages.ts';
 
 export const ECART_ECRITURE_MS = 1000;
-/** Session 9d : la page écrit dans donnees/config/ sans prévenir le pont ; il regarde à cet intervalle si la version a changé. */
+/** Session 9d : la page, ou un éditeur de fichiers, change les réglages sans prévenir le pont ; il relit les deux fichiers en service à cet intervalle. */
 export const VEILLE_MS = 5000;
 
 export type Gestion = {
@@ -144,11 +144,13 @@ export function creerGestion(c: Contexte): Gestion {
   let minuteur: NodeJS.Timeout | null = null;
   let derniere = -Infinity;
 
-  const versionActive = (): string | null => {
+  const versionActive = (): string => {
     try {
-      return lirePointeur(dossierDepot(c.racine))?.version ?? null;
+      const source = lireSource(c.env.SOURCE_OTF);
+      const fichiers = (['solem', 'zones'] as const).map((n) => empreinte(readFileSync(cheminConfig(c.racine, undefined, n, source), 'utf8')));
+      return [lirePointeur(dossierDepot(c.racine))?.version ?? '', ...fichiers].join(' ');
     } catch {
-      return 'abîmé';
+      return 'illisible';
     }
   };
   let vue = versionActive();

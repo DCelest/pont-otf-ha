@@ -4,12 +4,13 @@
 - **« Vannes et zones » se modifie** : nom de la vanne dans HA, lieu, type d'arrosage, débit mesuré, levée, jardins arrosés, planches à part (cases à cocher, un seul choix pour toutes), vergers. Ajouter une vanne ; en retirer une qui n'est dans aucun programme.
 - **Un jardin n'a qu'une place** : le cocher sur une vanne l'enlève de l'autre, avec ses planches à part. Décoché : « sans vanne », ses planches à part sont oubliées (c'est dit).
 - **Quand l'eau change de place** (vanne, station, programme ou jardin), « Vérifier » le redit en toutes lettres, avant et après. Puis :
-  - Home Assistant **refuse le plan d'avant** ; le pont voit un changement fait dans la page en 5 secondes ;
+  - Home Assistant **refuse le plan d'avant** ; le pont voit un changement, fait dans la page ou dans un fichier, en 5 secondes ;
   - Home Assistant **revient au mode à blanc**, et le rallume si on l'éteint, jusqu'au premier « Valider » avec les nouvelles vannes.
 - **Vaut aussi pour les fichiers** : changer une vanne dans `config/zones.yaml` ou une station dans `config/solem.yaml` a le même effet.
 - **À la mise à jour** : l'image du pont d'abord, puis le package. Le plan déjà proposé est refusé une fois : le recalculer. Le mode à blanc est imposé jusqu'au premier « Valider ». Le nouveau package avec un pont plus ancien reste toujours à blanc.
 - Pas dans la page : stations, programmes, ordre et nuit (9e), liste des vannes lue dans HA (le nom se tape), débit mesuré d'une planche.
-- **Jamais essayé dans un vrai Home Assistant.** Relecture pas finie.
+- **Le mercredi**, une vanne qui a changé de station depuis dimanche est toujours reproposée. Un plan qui a seulement servi à confirmer les vannes (à blanc) ne compte pas comme « validé ».
+- **Jamais essayé dans un vrai Home Assistant.** Relu : 2 bloquants corrigés (corrections non relues).
 
 ## 0.14.0 (décembre 2026) : modifier dans la page « Réglages »
 - **Quatre écrans se modifient** : la semaine, les types d'arrosage (débits), le sol, la saison (type par jardin, levée, engrais verts, vergers). « Vérifier » montre l'effet sur les minutes, puis « Enregistrer » crée une version, avec le nom de la personne.

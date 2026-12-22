@@ -392,7 +392,8 @@ script:
                else now().weekday() not in [2, 6] }}
           # Lot 25 (ND) : le plan du dimanche comparé par le pont est-il celui qui a été validé ? Sinon (refusé, sans réponse,
           # absent), Solem n'a pas les durées de la semaine : le plan corrigé est proposé en entier, jamais « maintenu ».
-          ref_validee: "{{ plan.reference is mapping and (plan.reference.calcule_le | default('') | string | trim) not in ['', 'None'] and states('input_text.ferme_plan_dernier_valide') == (plan.reference.calcule_le | string) }}"
+          # Session 9d : une vanne a changé de place depuis, ou n'est pas encore confirmée : les durées de Solem ne sont plus au bon endroit.
+          ref_validee: "{{ plan.reference is mapping and (plan.reference.calcule_le | default('') | string | trim) not in ['', 'None'] and states('input_text.ferme_plan_dernier_valide') == (plan.reference.calcule_le | string) and states('input_text.ferme_plan_vannes_confirmees') == state_attr('sensor.pont_otf_reglages', 'repere_vannes') | string }}"
           # Lot 29 : heure limite, nuit, jours ou plage interdits changés depuis le calcul (texte du plan et du pont comparés à
           # l'identique). Pont illisible : changé aussi, au moindre doute. Plan sans ce texte (pont d'avant 0.10.0) : pas de contrôle.
           interdiction_changee: "{{ plan.interdictions is not none and state_attr('sensor.pont_otf_reglages', 'interdictions') != plan.interdictions }}"
@@ -642,10 +643,11 @@ script:
               entity_id: input_datetime.ferme_plan_derniere_validation
             data:
               timestamp: "{{ now().timestamp() }}"
-          # Lot 29 : un plan qui va être refusé (interdiction changée) ne compte pas comme validé le mercredi.
+          # Lot 29 : un plan qui va être refusé (interdiction changée) ne compte pas comme validé le mercredi. Session 9d : ni celui qui
+          # confirme les vannes, toujours à blanc (ce bloc passe avant leur confirmation).
           - if:
               - condition: template
-                value_template: "{{ plan.interdictions is none or state_attr('sensor.pont_otf_reglages', 'interdictions') == plan.interdictions }}"
+                value_template: "{{ (plan.interdictions is none or state_attr('sensor.pont_otf_reglages', 'interdictions') == plan.interdictions) and states('input_text.ferme_plan_vannes_confirmees') == state_attr('sensor.pont_otf_reglages', 'repere_vannes') | string }}"
             then:
               - action: input_text.set_value
                 target:

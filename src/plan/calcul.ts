@@ -416,6 +416,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
   };
   // Mercredi : vannes proposées maintenant mais pas dans le plan du dimanche (lot 25, ND).
   const nouvelles: string[] = [];
+  const deplacees: string[] = [];
   const preparations = e.zones.vannes.map((v) => {
     let raisonJour: RaisonJour | null = null;
     const js = jours.map((d): JourPlan => {
@@ -668,6 +669,11 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
         proposee.depasse = true;
         nouvelles.push(v.entite);
       }
+      // Session 9d : la vanne n'est plus sur la même station : ses minutes du dimanche sont dans Solem, mais pour une autre vanne.
+      if (avant && (avant.interrupteur !== lien.p.interrupteur || avant.programme !== lien.p.programme || avant.station !== lien.station)) {
+        proposee.depasse = true;
+        if (avant.situation === 'proposee') deplacees.push(v.entite);
+      }
       // Lot 27b : des jours différents de ceux du dimanche (jour ajouté, ou dimanche en jours déclarés) : à proposer.
       if (etat && trierJours(etat.jours).join() !== trierJours(joursAvant ?? []).join()) proposee.depasse = true;
     }
@@ -747,9 +753,10 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
   const changes = e.changesDepuisDimanche ?? [];
   const a_proposer = e.type === 'mercredi' ? reference !== null && envois.length > 0 && (depassent.length > 0 || changes.length > 0) : envois.length > 0;
   if (e.type === 'mercredi' && reference) {
-    const ecarts = depassent.filter((v) => !nouvelles.includes(v.vanne));
+    const ecarts = depassent.filter((v) => !nouvelles.includes(v.vanne) && !deplacees.includes(v.vanne));
     if (ecarts.length) alertes.push(`Écart au plan du dimanche au-delà de ${seuils.ecart_pct} % et ${seuils.ecart_mm} mm : ${ecarts.map((v) => v.vanne).join(', ')}.`);
     if (nouvelles.length) alertes.push(`Proposée ce mercredi, pas dans le plan du dimanche : ${nouvelles.join(', ')}.`);
+    if (deplacees.length) alertes.push(`Station changée depuis le plan du dimanche : ${deplacees.join(', ')}.`);
     // Lot 29 : les durées du dimanche ont été calculées avec d'autres réglages.
     if (changes.length) alertes.push(`Réglages changés depuis le plan du dimanche : ${changes.join(' ; ')}.`);
     if (!depassent.length && !changes.length) alertes.push('Plan du dimanche maintenu (aucun écart au-delà des seuils).');

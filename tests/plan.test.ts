@@ -257,6 +257,14 @@ describe('recalcul du mercredi (FB : 20 % et 3 mm)', () => {
     expect(vanne(faible, 'valve.t_serre').depasse).toBe(false);
   });
 
+  it('session 9d : station changée depuis dimanche, mêmes minutes : à proposer, jamais « maintenu »', () => {
+    const ref = { ...dimanche, vannes: dimanche.vannes.map((v) => (v.vanne === 'valve.t_serre' ? { ...v, station: 9 } : v)) };
+    const p = mercredi(meteo(), ref);
+    expect([p.a_proposer, vanne(p, 'valve.t_serre').depasse, vanne(p, 'valve.t_champ').depasse]).toEqual([true, true, false]);
+    expect(p.alertes).toContain('Station changée depuis le plan du dimanche : valve.t_serre.');
+    expect(p.alertes.join()).not.toContain('maintenu');
+  });
+
   it('pas de plan du dimanche, ou celui d\'une autre semaine, ou en erreur : rien à proposer, alerte', () => {
     for (const ref of [null, { ...dimanche, semaine: '2027-06-07' }, { ...dimanche, erreur: 'x' }]) {
       const p = mercredi(meteo((d) => (d >= '2027-06-16' ? { et0_mm: 7 } : {})), ref);

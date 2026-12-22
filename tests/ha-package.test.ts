@@ -314,6 +314,15 @@ describe('package HA du plan de la semaine', () => {
       expect(JSON.stringify(a.conditions)).toContain("'repere_vannes') is not none and states('input_text.ferme_plan_vannes_confirmees') != ");
       expect((a.actions as Objet[]).map((x) => x.action)).toEqual(['input_boolean.turn_on', 'persistent_notification.create']);
     });
+    it('mercredi « maintenu » et « dernier validé » : seulement avec des vannes déjà confirmées', () => {
+      const v = Object.assign({}, ...(modele.script.ferme_plan_proposer!.sequence as Objet[]).map((o) => o.variables ?? {})) as Record<string, string>;
+      expect(v.ref_validee).toContain(`and ${OK}`);
+      const si = objets(modele.script.ferme_plan_proposer).filter((o) => o.if && JSON.stringify(o.then ?? '').includes('ferme_plan_dernier_valide')).at(-1)!;
+      expect(JSON.stringify(si.if)).toContain(`and ${OK}`);
+      // Écrit avant la confirmation : le plan qui confirme les vannes ne compte pas.
+      const texte = JSON.stringify(modele.script.ferme_plan_proposer);
+      expect(texte.indexOf('"entity_id":"input_text.ferme_plan_dernier_valide"')).toBeLessThan(texte.indexOf('"entity_id":"input_text.ferme_plan_vannes_confirmees"'));
+    });
     it('confirmées à « Valider » seulement, si le plan porte le texte du pont d\'aujourd\'hui', () => {
       const ecrit = objets(modele).filter((o) => o.action === 'input_text.set_value' && JSON.stringify(o).includes('ferme_plan_vannes_confirmees'));
       expect(ecrit).toHaveLength(1);
