@@ -114,7 +114,7 @@ Container Manager → Projet `pont-otf-ha` → **Arrêter**. Home Assistant et l
 5. Appuyer sur le bouton. Dans les 2 minutes : `Bouton « Recalculer le plan » : calcul demandé` puis `Plan envoyé` dans le journal, et le capteur **Plan de la semaine** a un nombre. Il est inconnu ? Lire son attribut `erreur`.
 6. Ensuite seulement : poser le package de Home Assistant (guide `docs/ha/PLAN-SEMAINE.md` du dépôt), à blanc.
 
-Le plan est calculé le dimanche à 18 h et le mercredi à 7 h. Au printemps et à l'automne, remettre à jour les heures et les jours de départ dans `config/solem.yaml`, puis redémarrer le projet.
+Le plan est calculé le dimanche à 18 h et le mercredi à 7 h (réglable depuis la 0.20.0 : écran « Home Assistant » de la page, ou `heures_plan` dans `config/solem.yaml`). Au printemps et à l'automne, remettre à jour les heures et les jours de départ dans `config/solem.yaml`, puis redémarrer le projet.
 
 ## N. Passer à la 0.3.0 (bilan du sol)
 À faire **avant** de recréer le projet. Sans ces réglages, le plan continue ; seul le bilan du sol est « inconnu » ou « en erreur », et le dit.

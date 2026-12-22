@@ -1,6 +1,7 @@
 // config/solem.yaml : correspondance vanne → (programmateur, programme, station) et départs déclarés (lot 19, GC ;
 // docs/PROPOSITION-6.md § 4.2). Le pont lit ce fichier pour bâtir le plan ; il n'envoie rien à Solem.
 // Le vrai fichier est privé (non suivi) ; le modèle suivi est config/solem.exemple.yaml (valeurs inventées).
+import { estTelephone, lireHeuresPlan, type HeuresPlan } from './heures-plan.ts';
 import { isValidDateKey } from '../repris/dates.ts';
 import { estObjet } from '../zones/commun.ts';
 import type { FrequenceSysteme, ReglagesFrequence } from './frequence.ts';
@@ -42,6 +43,10 @@ export type ReglagesPlan = {
   mercredi: { ecart_pct: number; ecart_mm: number };
   /** 0.16.0 : alerte si la culture au Kc le plus haut reçoit moins que cette part de son besoin (%). Absent : 80. 0 : jamais d'alerte. */
   kc_max_part_min_pct?: number;
+  /** Session 9h : heures du calcul et de la proposition (heures-plan.ts). Absent : dimanche 18 h et 20 h, mercredi 7 h. Lu à part, ne change aucune durée. */
+  heures_plan?: Partial<HeuresPlan>;
+  /** Session 9h : `notify.mobile_app_…`, seulement pour préparer le package Home Assistant. */
+  telephone?: string;
 };
 /** Un programme désigné par son programmateur et son nom exact dans Solem. */
 export type RefProgramme = { interrupteur: string; programme: string };
@@ -131,6 +136,13 @@ export function validerSolem(brut: unknown, vannesConnues: string[]): Validation
     const part = r.kc_max_part_min_pct;
     if (part !== undefined && !entier(part, 0, 100)) erreurs.push('« reglages: kc_max_part_min_pct » : un nombre entier de 0 à 100 (absent : 80).');
     reglages = { part_pluie_prevue: r.part_pluie_prevue, mercredi: { ecart_pct: m.ecart_pct, ecart_mm: m.ecart_mm }, ...(entier(part, 0, 100) ? { kc_max_part_min_pct: part } : {}) };
+    // Un horaire ou un téléphone mal écrit n'arrête pas le plan : il est dit, et les heures d'origine servent.
+    const { raison } = lireHeuresPlan(brut);
+    const bloc = r.heures_plan;
+    if (!raison && estObjet(bloc)) reglages.heures_plan = bloc as Partial<HeuresPlan>;
+    if (estTelephone(r.telephone)) reglages.telephone = r.telephone;
+    if (raison) avertissements.push(`« reglages: heures_plan » : ${raison}. Les heures d'origine servent (dimanche 18:00 et 20:00, mercredi 07:00).`);
+    if (r.telephone !== undefined && r.telephone !== null && !estTelephone(r.telephone)) avertissements.push('« reglages: telephone » : un nom comme notify.mobile_app_… est attendu.');
   }
 
   if (!Array.isArray(brut.programmes) || brut.programmes.length === 0) {

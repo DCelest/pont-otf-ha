@@ -367,6 +367,8 @@ export type OptionsPlan = {
   bilan?: boolean;
   /** Tests seulement : remplace Home Assistant (historique des vannes). */
   fetchHa?: RequeteHa;
+  /** Session 9h : dernière tentative du dimanche, en minutes après le calcul ; absent : 105. */
+  limiteDimancheMin?: number;
   /** Lot 25 : qui a demandé le calcul ; `rendez_vous` si absent. */
   origine?: OrigineCalcul;
 };
@@ -396,7 +398,7 @@ export function choisirPlanAPublier(racine: string, env: Environnement, plan: Pl
 export const REPRISES_METEO_MIN = [10, 20, 40, 60] as const;
 /**
  * Dernière tentative permise, en minutes après le rendez-vous : dimanche 18 h + 105 = 19 h 45 (HA propose à 20 h),
- * mercredi 7 h + 120 = 9 h. Le changement d'heure tombe la nuit : jamais entre ces heures. Recalcul (lot 25) : jamais
+ * mercredi 7 h + 120 = 9 h. Autres heures réglées (9h) : un quart d'heure avant la proposition du dimanche. Le changement d'heure tombe la nuit : jamais entre ces heures. Recalcul (lot 25) : jamais
  * de nouvelle tentative (il vient du bouton ou de la commande).
  */
 export const LIMITE_REPRISES_MIN: Record<TypePlan, number> = { dimanche: 105, mercredi: 120, recalcul: 0 };
@@ -405,11 +407,11 @@ export const LIMITE_REPRISES_MIN: Record<TypePlan, number> = { dimanche: 105, me
  * La prochaine tentative après un échec à `maintenant` : la première heure prévue encore à venir, repoussée si
  * Open-Meteo demande d'attendre (`Retry-After`) ; `null` si elle tomberait après la limite (4 nouvelles tentatives au plus).
  */
-export function prochaineTentative(rendezVous: Date, type: TypePlan, maintenant: number, attenteS: number | null): Date | null {
+export function prochaineTentative(rendezVous: Date, type: TypePlan, maintenant: number, attenteS: number | null, limiteMin = LIMITE_REPRISES_MIN[type]): Date | null {
   const prevue = REPRISES_METEO_MIN.map((m) => rendezVous.getTime() + m * 60_000).find((t) => t > maintenant);
   if (prevue === undefined) return null;
   const t = Math.max(prevue, attenteS === null ? 0 : maintenant + attenteS * 1000);
-  return t <= rendezVous.getTime() + LIMITE_REPRISES_MIN[type] * 60_000 ? new Date(t) : null;
+  return t <= rendezVous.getTime() + limiteMin * 60_000 ? new Date(t) : null;
 }
 
 const heureCourte = (d: Date) => d.toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' });
@@ -431,6 +433,7 @@ export function typeDuCalcul(instant: Date): TypePlan {
 export async function tachePlan(appel: Appel, environnement: Environnement, reglages: ReglagesMqtt | null, rendezVous: Date, options: OptionsPlan = {}): Promise<void> {
   // Le type et les jours visés suivent le rendez-vous, pas l'heure où la tâche part vraiment.
   const type = typeDuCalcul(rendezVous);
+  const limiteMin = type === 'dimanche' ? (options.limiteDimancheMin ?? LIMITE_REPRISES_MIN.dimanche) : LIMITE_REPRISES_MIN[type];
   const horloge = options.horloge ?? { maintenant: () => Date.now(), dormir: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
   // Lot 24 : le bilan du sol est calculé avant le plan, avec ce que le plan a lu (besoin version 2).
   const demandeBilan = (lu: EntreesBilan): DemandeBilan => ({
@@ -444,10 +447,10 @@ export async function tachePlan(appel: Appel, environnement: Environnement, regl
   });
   let { plan, cause, lu, bilan: bilanDuPlan } = await calculer();
   for (let tentative = 1; options.reprises && pannePassagere(cause); tentative += 1) {
-    const suivante = prochaineTentative(rendezVous, type, horloge.maintenant(), cause.attenteS);
+    const suivante = prochaineTentative(rendezVous, type, horloge.maintenant(), cause.attenteS, limiteMin);
     if (!suivante) {
       if (tentative > 1) appel.ecrire(`Plan toujours non calculé après ${tentative} tentatives : le capteur reste en erreur.`);
-      else appel.ecrire(`${cause.message} Pas de nouvelle tentative : trop tard (limite ${heureCourte(new Date(rendezVous.getTime() + LIMITE_REPRISES_MIN[type] * 60_000))}).`);
+      else appel.ecrire(`${cause.message} Pas de nouvelle tentative : trop tard (limite ${heureCourte(new Date(rendezVous.getTime() + limiteMin * 60_000))}).`);
       break;
     }
     const attente = cause.attenteS !== null ? ` (Open-Meteo demande d'attendre ${cause.attenteS} s)` : '';
@@ -461,7 +464,7 @@ export async function tachePlan(appel: Appel, environnement: Environnement, regl
     const reste = suivante.getTime() - horloge.maintenant();
     if (reste > 0) await horloge.dormir(reste);
     // PC sorti de veille après la limite : pas de tentative en retard.
-    const limite = rendezVous.getTime() + LIMITE_REPRISES_MIN[type] * 60_000;
+    const limite = rendezVous.getTime() + limiteMin * 60_000;
     if (horloge.maintenant() > limite) {
       appel.ecrire(`Réveil après ${heureCourte(new Date(limite))} : pas de nouvelle tentative, le capteur reste en erreur.`);
       break;

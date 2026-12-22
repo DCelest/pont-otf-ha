@@ -9,6 +9,7 @@ import type { Zones } from '../kc/calcul.ts';
 import { lireSource, type Source } from '../otf/source.ts';
 import type { Message } from '../publication/messages.ts';
 import { sujetDiscoveryReglage, sujetReglage, sujetReglageSet, type Environnement } from '../publication/sujets.ts';
+import { lireHeuresPlan } from '../plan/heures-plan.ts';
 import { estObjet, lireYaml } from '../zones/commun.ts';
 import { texteCompare } from '../zones/destination.ts';
 import { alerteOrigine, annuler, dossierActif, dossierDepot, empreinte, enregistrer, lireActuelle, lirePointeur, lireVersion, modifierYaml, versions } from './depot.ts';
@@ -111,8 +112,10 @@ function capteur(c: Pick<Contexte, 'racine' | 'env' | 'environnement'>, lu: Lu, 
   } catch {
     // Rangement abîmé : `lu.erreur` le dit déjà.
   }
+  const heures = lu.base ? lireHeuresPlan(lu.base.solem).heures : null;
   return messageReglages(c.environnement, {
-    nombre: liste?.length ?? null, interdictions: lu.memoire && lu.application ? texteCompare(lu.application) : null, repere_vannes: lu.memoire ? (lu.application?.repere ?? null) : null, reglages: liste ?? [],
+    nombre: liste?.length ?? null, interdictions: lu.memoire && lu.application ? texteCompare(lu.application) : null, repere_vannes: lu.memoire ? (lu.application?.repere ?? null) : null,
+    heure_dimanche: heures?.proposition_dimanche ?? null, heure_mercredi: heures?.mercredi ?? null, reglages: liste ?? [],
     alertes: [...(lu.erreur ? [lu.erreur] : []), ...(origine ? [origine] : []), ...(lu.application?.alertes ?? []), ...(lu.erreur ? [] : (lu.application?.erreurs ?? []))], dernier_refus: refus,
   });
 }

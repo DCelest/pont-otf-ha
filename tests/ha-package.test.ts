@@ -28,7 +28,7 @@ describe('package HA du plan de la semaine', () => {
     const cles = [modele.input_boolean, modele.input_datetime, modele.input_text, modele.script].flatMap((o) => Object.keys(o));
     const automatisations = modele.automation.map((a) => a.id as string);
     expect([...cles, ...automatisations].filter((c) => !c.startsWith('ferme_'))).toEqual([]);
-    expect(automatisations).toEqual(['ferme_plan_initialiser', 'ferme_plan_vannes', 'ferme_plan_dimanche', 'ferme_plan_mercredi', 'ferme_plan_recalcul', 'ferme_plan_trop_tard', 'ferme_plan_rappel']);
+    expect(automatisations).toEqual(['ferme_plan_initialiser', 'ferme_plan_vannes', 'ferme_plan_heures', 'ferme_plan_dimanche', 'ferme_plan_mercredi', 'ferme_plan_recalcul', 'ferme_plan_trop_tard', 'ferme_plan_rappel']);
     for (const a of modele.automation) expect((a.alias as string).toLowerCase().replaceAll(' ', '_')).toBe(a.id);
   });
 
@@ -54,6 +54,18 @@ describe('package HA du plan de la semaine', () => {
     expect(envoi[0]!.data).toMatchObject({ schedule_type: 'weekly', water_budget: 100 });
     // Aucune erreur masquée : l'accusé n'est écrit qu'après un appel réussi.
     expect(objets(modele).some((o) => 'continue_on_error' in o)).toBe(false);
+  });
+
+  it('9h : les heures de proposition suivent celles du pont, gardées dans HA ; rien n\'est proposé ni envoyé par cette copie', () => {
+    const a = (id: string) => modele.automation.find((x) => x.id === id)!;
+    expect(['dimanche', 'mercredi'].map((j) => (a(`ferme_plan_${j}`).triggers as Objet[]).map((t) => [t.trigger, t.at]))).toEqual([[['time', 'input_datetime.ferme_plan_heure_dimanche']], [['time', 'input_datetime.ferme_plan_heure_mercredi']]]);
+    const h = a('ferme_plan_heures');
+    expect(noms(h)).toEqual(['input_datetime.set_datetime']);
+    expect((objets(h).find((o) => 'for_each' in o)!.for_each as Objet[]).map((x) => [x.entite, x.attribut, x.defaut])).toEqual([
+      ['input_datetime.ferme_plan_heure_dimanche', 'heure_dimanche', '20:00'], ['input_datetime.ferme_plan_heure_mercredi', 'heure_mercredi', '07:00'],
+    ]);
+    const messages = readFileSync(path.join(RACINE, 'src', 'reglages', 'messages.ts'), 'utf8');
+    for (const x of ['heure_dimanche', 'heure_mercredi']) expect(messages).toContain(`${x}: string | null`);
   });
 
   it('le bilan lu à la fin du script est défini à son premier niveau (portée des variables de HA)', () => {

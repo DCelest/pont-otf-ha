@@ -1,7 +1,7 @@
 # Application Home Assistant d'ESSAI (sessions 9b et 9c) : la page « Réglages » du pont, sur une copie. Le pont n'y tourne pas.
 # Aucun port, aucun jeton, aucun accès à l'API de Home Assistant ni du Supervisor, aucun service MQTT.
 name: Pont OTF (essai de la page)
-version: "0.19.0"
+version: "0.20.0"
 slug: pont_otf_ha
 description: "Page Réglages du pont OTF, sur une copie. N'arrose rien, n'envoie rien."
 arch: [amd64, aarch64]

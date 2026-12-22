@@ -1,4 +1,4 @@
-# Essayer la page « Réglages » dans Home Assistant (sessions 9b à 9g)
+# Essayer la page « Réglages » dans Home Assistant (sessions 9b à 9h)
 
 L'application d'essai ne fait que servir la page : ni MQTT, ni OTF, ni Solem, aucun mot de passe. Ce qu'on y change change **sa copie** des réglages, pas l'arrosage. **Le pont reste dans son conteneur** ; ne pas l'arrêter.
 But de l'essai : savoir si la page s'ouvre bien dans HA, sur le téléphone et à distance, et si les écrans qui modifient sont clairs.
@@ -57,6 +57,11 @@ L'accueil propose l'**assistant de départ**. Compter environ une heure, l'appli
   - **Sans Kc**, en haut : choisir la culture la plus proche. Sinon la vanne qui l'arrose n'a pas de durée proposée. Il faut le plan OTF pour les voir ; dans l'application d'essai, « Ajouter une culture ».
   - **Ressemblances à valider** : ouvrir, décocher « Encore à valider » si tu es d'accord. Le Kc ne change pas.
   - **Méthodes notées dans OTF** : dire ce que veut dire chaque nom (« Aspersion », « Paille »…). « pas réglée » : le pont la signale et n'en tient pas compte.
+- **Home Assistant** : heures du calcul et de la proposition, téléphone, fichiers.
+  - Poser d'abord le package de la 0.20.0 : un package plus ancien lit toujours à 20 h et 7 h, et peut ne plus rien proposer.
+  - Changer les heures un autre jour que dimanche ou mercredi, sinon la proposition du jour peut sauter.
+  - Télécharger le package et le tableau sur un ordinateur, puis les poser (`PLAN-SEMAINE.md`, `CARTE-IRRIGATION.md`). La page ne les pose pas elle-même.
+  - Dans l'application d'essai, changer les heures ne change rien au pont qui arrose.
 - L'effet est un calcul d'essai : sans pluie, ET0 de 5 mm par jour, une hypothèse. Dans l'application d'essai il n'y a pas de plan OTF : ni cultures, ni jours, seulement les minutes pour apporter 10 mm.
 - Avec `reglages: exemple`, la page montre l'effet mais n'enregistre rien. Avec `ferme` (copie importée), elle enregistre dans la copie.
 - Sur le PC, enregistrer demande la migration (`docs/MISE-EN-SERVICE.md`, § P). Ne pas modifier depuis le PC et dans HA en même temps.

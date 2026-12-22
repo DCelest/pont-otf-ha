@@ -6,13 +6,15 @@ Fichier à poser : `plan_semaine.exemple.yaml` (modèle), ou la version privée 
 ## Ce que fait le package
 | Quand | Quoi |
 | --- | --- |
-| Dimanche 20 h | Contrôle le plan du pont (calculé à 18 h), le propose sur le téléphone : **Valider** / **Refuser**. Attente jusqu'au lundi 8 h. |
-| Mercredi 7 h | Attend le recalcul du pont sans erreur (jusqu'à 9 h 05 au plus : le pont retente jusqu'à 9 h si Open-Meteo est en panne). Écart au-delà des seuils : propose « plan corrigé (mercredi → dimanche) », attente jusqu'à 20 h. Sinon : une ligne « plan maintenu » dans le journal de bord. |
+| Dimanche 20 h (réglable) | Contrôle le plan du pont (calculé à 18 h au départ), le propose sur le téléphone : **Valider** / **Refuser**. Attente jusqu'au lundi 8 h. |
+| Mercredi 7 h (réglable) | Attend le recalcul du pont sans erreur (jusqu'à 9 h 05 au plus : le pont retente jusqu'à 9 h si Open-Meteo est en panne). Écart au-delà des seuils : propose « plan corrigé (mercredi → dimanche) », attente jusqu'à 20 h. Sinon : une ligne « plan maintenu » dans le journal de bord. |
 | Un autre jour (lundi, mardi, jeudi, vendredi, samedi) | Pont 0.4.1 : le bouton **Recalculer le plan** du pont calcule les **jours restants de la semaine en cours**, du jour même (ou du lendemain si les départs du jour sont passés) au dimanche. L'automatisation « Ferme plan recalcul » le propose aussitôt (« plan recalculé, du 22/12 au 27/12 »), attente jusqu'au lendemain 8 h. Recalcul sans proposition (prévision trop courte, Open-Meteo en panne…) : le plan valide reste, une notification « recalcul sans proposition » dit pourquoi. |
 | Après Valider | À blanc : « aurait envoyé : … ». En réel : une sauvegarde Solem des programmateurs concernés, puis un envoi par programme. |
 | Refuser ou sans réponse | Rien n'est envoyé. Solem garde ses durées. |
 | Plan absent, en erreur ou trop vieux | La notification « pas de proposition » porte un bouton **Recalculer** (le dimanche, ou le mercredi pour le plan corrigé). Il relance le calcul du pont, attend le nouveau plan (5 min au plus), puis relance la proposition. |
 | Lundi 9 h | Rappel si aucun « Valider » depuis plus de 2 semaines (un « Valider » à blanc compte). |
+
+**Heures réglables (pont 0.20.0)** : écran « Home Assistant » de la page du pont. L'automatisation « Ferme plan heures » les copie dans `input_datetime.ferme_plan_heure_dimanche` et `…_mercredi` ; ne pas les changer là, elles seraient remises. Les heures dites dans ce guide sont celles du départ.
 
 Contrôles avant de proposer : `sensor.pont_otf_etat` = `ok` ; plan calculé depuis moins de 6 h, du bon type, sans erreur ; au moins un envoi. Sinon : une notification (téléphone et Home Assistant) dit pourquoi.
 Contrôles avant d'envoyer : programmateur inactif ou indisponible = sauté ; chaque durée entre 0 et 240 min ; jamais deux fois le même plan ; jamais hors de sa période.
@@ -100,7 +102,7 @@ Appareil « Pont OTF », rubrique **Configuration**. Demande **Home Assistant 20
 - Pont en 0.2.3 au moins (en 0.2.2, le bouton « Recalculer » de la notification marche aussi, mais le pont ne retente pas un calcul quand Open-Meteo est en panne ; en 0.2.1, la notification n'a ni météo ni mm ; `MISE-EN-SERVICE.md`, § M) : `sensor.pont_otf_plan_semaine` et `button.pont_otf_recalculer_plan` existent.
 - L'application Home Assistant du téléphone, et l'intégration Solem (`solem_irrigation`), 0.12.0 ou plus pour envoyer les jours : `sensor.<programmateur>_programmation` existe, avec l'attribut `programs`. Autre nom : `capteur_programmation` dans `config/solem.yaml`.
 - Pont en 0.8.0 pour envoyer les jours ; avec un pont plus ancien, l'envoi des jours est refusé.
-- Ligne marquée « À ADAPTER » : le nom du service de notification du téléphone (une seule ligne).
+- Le plus simple : télécharger le package dans la page du pont, écran « Home Assistant » ; le téléphone est déjà dedans. Sinon, dans le modèle, la ligne marquée « À ADAPTER » : le nom du service de notification du téléphone (une seule ligne).
 
 ## Pose
 1. Dans `configuration.yaml`, si ce n'est pas déjà fait :
@@ -119,7 +121,8 @@ Appareil « Pont OTF », rubrique **Configuration**. Demande **Home Assistant 20
 1. Vérifier que `input_boolean.ferme_plan_a_blanc` est `on`.
 2. Remplacer `config/packages/ferme_plan_semaine.yaml` par le nouveau, **Vérifier la configuration**, redémarrer Home Assistant.
 3. Vérifier que `input_boolean.ferme_plan_a_blanc` est `on` (la version 27d le rallume une fois au redémarrage), que `input_boolean.ferme_plan_initialise_jours` est `on` (l'ancien `ferme_plan_initialise` ne sert plus : à supprimer s'il reste) et que `input_text.ferme_plan_stations_autorisees` existe (état « inconnu » : jamais réglé, donc aucun envoi réel possible ; **vide : toutes les stations**).
-4. Refaire l'essai à blanc ci-dessous.
+4. Depuis la 0.20.0 : `input_datetime.ferme_plan_heure_dimanche` vaut 20:00 et `…_mercredi` 07:00 (ou les heures réglées), pas 00:00.
+5. Refaire l'essai à blanc ci-dessous.
 
 ### Quand une vanne, une station ou un jardin change de place (0.15.0)
 Home Assistant compare le repère des vannes du pont (`repere_vannes` de `sensor.pont_otf_reglages`) à celui du dernier plan validé (`input_text.ferme_plan_vannes_confirmees`). Différents, ou premier démarrage :

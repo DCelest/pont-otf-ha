@@ -3,6 +3,7 @@
 // Fonction pure sur ce que `lireReglages` a lu. Tout texte passe par `e()`. Une valeur inconnue s'écrit « inconnu », jamais 0.
 import type { ExceptionZones, VanneZones, Zones } from '../kc/calcul.ts';
 import type { Especes } from '../kc/especes.ts';
+import { lireHeuresPlan } from '../plan/heures-plan.ts';
 import type { RefProgramme, Solem } from '../plan/solem.ts';
 import type { InfoVersion } from '../reglages/depot.ts';
 import type { ReglageEffectif } from '../reglages/memoire.ts';
@@ -46,7 +47,7 @@ const PAS_LU = '<p class="vide">Pas lisible : voir « À vérifier » sur l’ac
 
 const PAGES = {
   semaine: 'Cette semaine', vannes: 'Vannes et zones', programmes: 'Programmes et ordre', types: "Types d'arrosage",
-  sol: 'Sol', cultures: 'Cultures', saison: 'Saison', versions: 'Versions et sauvegarde',
+  sol: 'Sol', cultures: 'Cultures', saison: 'Saison', ha: 'Home Assistant', versions: 'Versions et sauvegarde',
 } as const;
 export type NomPage = keyof typeof PAGES;
 export const estPage = (n: string): n is NomPage => Object.hasOwn(PAGES, n);
@@ -117,6 +118,12 @@ const ECRANS: Record<NomPage, (l: Lecture) => string> = {
     + (!l.zones || !l.solem ? PAS_LU : bloc("Type d'arrosage", liste(reglages(l, /^type_arrosage_/), 'Aucun choix.'))
     + bloc('Levée des semis directs', l.zones.semis_direct ? liste([...reglages(l, /^semis_jours$/), ligne('Type', nomSysteme(l.zones.semis_direct.systeme))], '') : '<p class="vide">Rien n’est déduit des semis.</p>')
     + bloc('Engrais verts et vergers', liste(reglages(l, /^(arroser_engrais_verts|surface_lignes_)/), 'Aucun.'))),
+  ha: ({ solem }) => {
+    if (!solem) return PAS_LU;
+    const { heures: h } = lireHeuresPlan({ reglages: solem.reglages });
+    return bloc('Quand le plan est calculé et proposé', liste([ligne('Dimanche : calcul', h.calcul_dimanche), ligne('Dimanche : proposition', h.proposition_dimanche), ligne('Mercredi : calcul et proposition', h.mercredi)], ''))
+      + bloc('Le téléphone à prévenir', `<p>${e(solem.reglages.telephone ?? 'pas choisi')}</p>`);
+  },
   versions: (l) => (l.ou === 'config' ? bloc('Versions', '<p>Les réglages sont dans les fichiers de config/. Les versions commencent avec la migration.</p>')
     : bloc('Versions', liste([...l.versions].reverse().map((v) => ligne(`${v.numero} · ${v.quoi.join(' ; ')}`, v.actuelle ? 'sert' : '', `${v.le.slice(0, 16).replace('T', ' ')} UTC · ${v.qui}${v.par ? ` · ${v.par}` : ''}`)), 'Aucune.'))),
 };
@@ -124,7 +131,7 @@ const ECRANS: Record<NomPage, (l: Lecture) => string> = {
 const resumes: Record<NomPage, (l: Lecture) => string> = {
   semaine: () => 'heures, interdits', vannes: (l) => (l.zones ? `${l.zones.vannes.length} vannes` : '?'), programmes: (l) => (l.solem ? String(l.solem.programmes.length) : '?'),
   types: (l) => (l.zones ? String(Object.keys(l.zones.systemes).length) : '?'), sol: (l) => (l.sol ? `${chiffre(reserveCommune(l.sol, 'plein_champ').ru_mm)} / ${chiffre(reserveCommune(l.sol, 'verger').ru_mm)} mm` : '?'),
-  cultures: (l) => (l.especes ? `${l.especes.parNom.size} espèces` : '?'), saison: (l) => l.saison ?? '?', versions: (l) => (l.ou === 'donnees' ? String(l.versions.length) : ''),
+  cultures: (l) => (l.especes ? `${l.especes.parNom.size} espèces` : '?'), saison: (l) => l.saison ?? '?', ha: () => 'heures, téléphone, fichiers', versions: (l) => (l.ou === 'donnees' ? String(l.versions.length) : ''),
 };
 
 export const STYLE = `:root{color-scheme:light dark;--f:#f4f6f3;--c:#fff;--t:#1d2a20;--d:#5b6b5f;--b:#d9e0d9;--v:#2f7d4f}

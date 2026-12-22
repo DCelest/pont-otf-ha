@@ -10,6 +10,7 @@ import { isValidDateKey } from '../repris/dates.ts';
 import type { Appel } from '../zones/commandes.ts';
 import { estObjet, lireYaml } from '../zones/commun.ts';
 import type { RequeteMeteo } from '../meteo/client.ts';
+import { heuresEnService, limiteDimancheMin } from '../plan/heures-plan.ts';
 import { discoveryPlanCommune, discoveryPlanVanne } from '../plan/messages.ts';
 import { messagesPlanPublie, tachePlan } from '../plan/commande.ts';
 import type { RequeteHa } from '../sol/historique-ha.ts';
@@ -313,13 +314,14 @@ async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
     appel.ecrire,
     options.horloge,
     options.continuer,
-    // Plan de la semaine (lot 19) : dimanche 18 h et mercredi 7 h ; plan OTF gardé, aucun appel à OTF.
+    // Plan de la semaine (lot 19) : dimanche 18 h et mercredi 7 h, ou les heures réglées (9h) ; plan OTF gardé, aucun appel à OTF.
     [{
       nom: 'Calcul du plan',
-      prochain: prochainCalculPlan,
-      // Lot 22, IE : Open-Meteo en panne → nouvelles tentatives (jusqu'à 19 h 45 le dimanche, 9 h le mercredi).
+      prochain: (apres) => prochainCalculPlan(apres, heuresEnService(appel.racine, appel.env)),
+      horaire: () => { const h = heuresEnService(appel.racine, appel.env); return `${h.calcul_dimanche} ${h.mercredi}`; },
+      // Lot 22, IE : Open-Meteo en panne → nouvelles tentatives (jusqu'à un quart d'heure avant la proposition le dimanche, 2 h le mercredi).
       // Lot 24 : le bilan du sol (7 jours relus) avant le plan, le dimanche ET le mercredi (besoin version 2).
-      lancer: (instant) => puisActualiser(tachePlan(appel, environnement, reglages, instant, { ...optionsPlan, reprises: true, bilan: true })),
+      lancer: (instant) => puisActualiser(tachePlan(appel, environnement, reglages, instant, { ...optionsPlan, reprises: true, bilan: true, limiteDimancheMin: limiteDimancheMin(heuresEnService(appel.racine, appel.env)) })),
     }],
     [{
       nom: 'Calcul du plan à la main',

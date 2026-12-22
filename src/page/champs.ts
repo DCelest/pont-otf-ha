@@ -1,7 +1,7 @@
 // Les cases que la page peut modifier (session 9c, docs/PROPOSITION-9.md § 4) : semaine, types d'arrosage, sol, saison.
 // Fonctions pures. Ce que Home Assistant règle déjà garde sa définition, ses bornes et ses contrôles (reglages/definitions.ts).
 // Vannes, zones et planches : `champs-vannes.ts` (9d). Programmes, stations, ordre et nuit : `champs-programmes.ts` (9e).
-// Cultures et méthodes OTF : `champs-cultures.ts` (9f).
+// Cultures et méthodes OTF : `champs-cultures.ts` (9f). Heures du plan et téléphone : `champs-ha.ts` (9h).
 // Une case vide ne devient jamais 0.
 import type { Zones } from '../kc/calcul.ts';
 import type { Solem } from '../plan/solem.ts';
@@ -11,10 +11,10 @@ import { reservePrudente } from '../sol/reserve.ts';
 import { estObjet } from '../zones/commun.ts';
 import { intensiteSysteme } from '../zones/intensite.ts';
 
-export const MODIFIABLES = ['semaine', 'types', 'sol', 'saison', 'vannes', 'programmes', 'cultures'] as const;
+export const MODIFIABLES = ['semaine', 'types', 'sol', 'saison', 'vannes', 'programmes', 'cultures', 'ha'] as const;
 export type PageModifiable = (typeof MODIFIABLES)[number];
 /** Les écrans d'un seul formulaire ; « vannes », « programmes » et « cultures » en ont plusieurs (`Ou`). */
-export type PageSimple = Exclude<PageModifiable, 'vannes' | 'programmes' | 'cultures'>;
+export type PageSimple = Exclude<PageModifiable, 'vannes' | 'programmes' | 'cultures' | 'ha'>;
 export const estModifiable = (p: string): p is PageModifiable => (MODIFIABLES as readonly string[]).includes(p);
 
 /** Les cinq fichiers, tels que lus. */

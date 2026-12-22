@@ -1,9 +1,10 @@
 // Le serveur de la page « Réglages » (sessions 9b et 9c) : module HTTP de Node, aucun script, rien d'Internet. Lire : toute personne
-// que la porte laisse entrer. Modifier (POST, sept écrans et l'assistant de départ) : les personnes de la liste seulement. Deux portes :
+// que la porte laisse entrer. Modifier (POST, huit écrans et l'assistant de départ) : les personnes de la liste seulement. Deux portes :
 // - `ha` : dans l'application Home Assistant ; seul le Supervisor est accepté, et seulement avec un utilisateur connecté ;
 // - `essai` : sur ce PC seulement (127.0.0.1), jamais en prod.
 // Le pont du NAS (compose.yaml) ne lance pas ce serveur : il n'ouvre toujours aucun port.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { contientSecret, masquer } from '../publication/suivi.ts';
 import { ErreurDepot } from '../reglages/depot.ts';
@@ -12,6 +13,9 @@ import { lireOu, lireOuCulture, lireOuProgramme, lireOuSol, type Ou } from './ch
 import { estModifiable, type PageModifiable } from './champs.ts';
 import { e, estPage, page as pageEntiere, rendre, STYLE, type Modification, type NomPage } from './ecrans.ts';
 import { ecranVerifier, formulaire, PREFIXE, type Tete } from './formulaires.ts';
+import { definitions } from '../reglages/definitions.ts';
+import { estFichierHa, FICHIERS_HA, lireModele, packageHa, tableauHa, type FichierHa } from './fichiers-ha.ts';
+import { telephoneDe } from './champs-ha.ts';
 import { lireReglages } from './lire.ts';
 import { casesDe, culturesGardees, garder, lireService, ouConnu, verifier, type Service } from './modifier.ts';
 
@@ -19,6 +23,7 @@ export type Porte = 'ha' | 'essai';
 /** L'adresse du Supervisor, fixée par Home Assistant (contributors.home-assistant.io, « ingress », lu le 22/12/2026). */
 export const SUPERVISEUR = '172.30.32.2';
 export const PORT_PAGE = 8099;
+const { version: VERSION } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
 
 const ENTETES = {
   'Content-Type': 'text/html; charset=utf-8',
@@ -101,7 +106,7 @@ export function creerPage(porte: Porte, c: Contexte): Server {
     const dit = `Connecté : ${p.nom}. Rien n’est envoyé à Solem depuis cette page.`;
     if (!p.autorisee) return { bas: `${dit} Lecture seule : pour modifier, ce nom d’utilisateur doit être dans « personnes_autorisees » (configuration de l’application).`, avant: '', contenu: null };
     const avant = fait && /^\d{1,9}$/.test(fait) ? `<section><h2>Enregistré</h2><p>C’est la version ${fait} des réglages.</p></section>` : '';
-    if (nom === 'accueil' || !estModifiable(nom)) return { ...(nom === 'accueil' ? { avant: avant + invitation(contexte()) } : { avant }), contenu: null, bas: `${dit} Se modifient ici : semaine, vannes et zones, programmes et ordre, types d’arrosage, sol, cultures, saison.` };
+    if (nom === 'accueil' || !estModifiable(nom)) return { ...(nom === 'accueil' ? { avant: avant + invitation(contexte()) } : { avant }), contenu: null, bas: `${dit} Se modifient ici : semaine, vannes et zones, programmes et ordre, types d’arrosage, sol, cultures, saison, Home Assistant.` };
     try {
       const s = lireService(contexte());
       return { bas: dit, avant: avant + (s.blocage ? `<p class="note">Essai seulement, sans enregistrer : ${e(s.blocage)}.</p>` : ''), contenu: ecran(nom, ou, p, s, {}, {}, null) };
@@ -118,6 +123,15 @@ export function creerPage(porte: Porte, c: Contexte): Server {
     const jeton = Buffer.from(corps.get('jeton') ?? '');
     const attendu = Buffer.from(jetonDe(p));
     if (jeton.length !== attendu.length || !timingSafeEqual(jeton, attendu)) throw new Refus(409, 'Page trop vieille : la rouvrir, puis recommencer.');
+  }
+  /** Un fichier pour Home Assistant (9h), avec les réglages en service. */
+  function fichierHa(f: FichierHa): string {
+    const s = lireService(contexte());
+    const { solem, zones, cible } = s.reglages;
+    if (f === 'tableau') return tableauHa(lireModele(f), definitions(solem, zones, s.depot), s.depot, VERSION);
+    const telephone = telephoneDe(cible.solem);
+    if (!telephone) throw new Refus(409, 'Choisir d’abord le téléphone dans l’écran « Home Assistant », et enregistrer.');
+    return packageHa(lireModele(f), telephone, VERSION);
   }
   /** L'assistant de départ (9g) : lire un écran, ou garder une réponse. */
   async function assistant(p: Personne, demande: URLSearchParams, req: IncomingMessage, lire: boolean): Promise<Reponse> {
@@ -189,6 +203,13 @@ export function creerPage(porte: Porte, c: Contexte): Server {
       if (nom === 'assistant') {
         const r = await assistant(p, demande, req, lire);
         return 'aller' in r ? repondre(303, '', { Location: r.aller }) : envoyer(r.code, pageEntiere(r.titre, `<a class="retour" href="./">‹ Accueil</a><h1>${e(r.titre)}</h1>${r.contenu}`, bas));
+      }
+      if (nom === 'ha' && lire && demande.has('v')) {
+        const f = demande.get('v');
+        if (!estFichierHa(f)) return simple(404, 'Page inconnue.');
+        const texte = fichierHa(f);
+        if (contientSecret(texte, c.env)) return simple(500, 'Un mot de passe se trouve dans les réglages : fichier bloqué.');
+        return repondre(200, texte, { 'Content-Type': 'application/yaml; charset=utf-8', 'Content-Disposition': `attachment; filename="${FICHIERS_HA[f]}"` });
       }
       if (lire) m = pourLire(nom === '' ? 'accueil' : nom, p, demande.get('fait'), ou);
       else {

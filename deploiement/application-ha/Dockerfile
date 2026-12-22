@@ -8,6 +8,7 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 COPY src ./src
 COPY exemples ./exemples
 COPY config ./config
+COPY docs/ha ./docs/ha
 # Les données vont dans /data/pont, à part du formulaire de l'application (/data/options.json).
 RUN ln -s /data/pont /app/donnees
 CMD ["node", "src/page/application.ts"]

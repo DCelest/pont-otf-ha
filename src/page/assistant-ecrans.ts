@@ -181,7 +181,7 @@ function relecture(c: Contexte, s: Situation, jeton: string): string {
 const APRES = [
   'Redémarrer le pont, puis regarder dans Home Assistant si ses capteurs arrivent.',
   'Ouvrir chaque sortie à la main dans l’application Solem, et voir si le bon jardin est mouillé.',
-  'Poser dans Home Assistant le package (docs/ha/PLAN-SEMAINE.md), puis le tableau de bord (docs/ha/CARTE-IRRIGATION.md).',
+  'Ouvrir l’écran « Home Assistant » de cette page : choisir le téléphone, télécharger le package et le tableau de bord, et les poser (docs/ha/PLAN-SEMAINE.md, docs/ha/CARTE-IRRIGATION.md).',
   'Laisser tourner une semaine « à blanc » : comparer les durées proposées avec les tiennes, sans rien envoyer.',
   'Faire une sauvegarde : « npm run reglages -- exporter », et copier le fichier sur une autre machine.',
 ];

@@ -6,6 +6,7 @@ import { adresse, cle, nomDEntite, sansVanne, type Ou } from './champs-vannes.ts
 import { nomLisible } from '../plan/calcul.ts';
 import { AIDES_PROGRAMMES, nomDeProgramme } from './champs-programmes.ts';
 import { AIDES_CULTURES, duPlan, kcParStade, methodesDoubles, nomDeLaCle, rattachementLisible } from './champs-cultures.ts';
+import { AIDES_HA, telephoneDe } from './champs-ha.ts';
 import { AIDES_SOL, nomDuSol, reserveLisible } from './champs-sol.ts';
 import { reserveDeVanne } from '../sol/reserve.ts';
 import { bloc, e } from './ecrans.ts';
@@ -86,6 +87,16 @@ function listeDesCultures(s: Service): string {
     + bloc('Cultures connues', `<nav>${reste.map(une).join('')}<a href="${adresse({ sorte: 'culture_neuve' })}"><b>+ Ajouter une culture</b><span>›</span></a></nav>`)
     + bloc('Méthodes notées dans OTF', `<nav><a href="${adresse({ sorte: 'methodes' })}"><b>Arrosage, reprise, paillage</b><span>›</span></a></nav>`);
 }
+/** 9h, l'écran « Home Assistant » : les deux fichiers à télécharger, avec ce qui est ENREGISTRÉ. */
+function fichiersHa(s: Service): string {
+  const pret = telephoneDe(s.reglages.cible.solem) !== null;
+  return bloc('Les fichiers à poser dans Home Assistant', `<p class="note">Préparés avec les réglages enregistrés : rien à modifier dedans. À faire sur un ordinateur. Ils ne contiennent aucun mot de passe.</p><nav>${pret ? '<a href="./ha?v=package"><span class="sol"><b>Le package</b><small>prévient ton téléphone, envoie le plan après « Valider »</small></span><span>télécharger ›</span></a>' : ''}<a href="./ha?v=tableau"><span class="sol"><b>Le tableau de bord</b><small>affiche le plan et les réglages</small></span><span>télécharger ›</span></a></nav>${pret ? '' : '<p><b>Le package :</b> choisir d’abord le téléphone, plus haut, puis enregistrer.</p>'}`)
+    + bloc('Où les poser', puces([
+      'Le package : dans le dossier « packages » de Home Assistant, à la place de l’ancien (en garder une copie), puis redémarrer Home Assistant. Le mode à blanc reste comme il était. Détail : docs/ha/PLAN-SEMAINE.md.',
+      'Le tableau de bord : le coller dans l’éditeur de texte d’un tableau. Tu as arrangé le tien à ta main ? Ne le remplace pas : prends seulement l’onglet « Réglages ». Détail : docs/ha/CARTE-IRRIGATION.md.',
+      'À refaire après un changement de téléphone (package), ou de programme, de type d’arrosage ou de verger (tableau). Pas pour un changement d’heure.',
+    ]));
+}
 /** Au-dessus du formulaire d'une vanne, d'un programme ou d'une culture. */
 function titreDeVanne(t: Tete, s: Service): string {
   const { ou } = t;
@@ -115,7 +126,7 @@ function titreDeVanne(t: Tete, s: Service): string {
 
 export function formulaire(t: Tete, s: Service, liste: Champ[], valeurs: Record<string, string>, refus: Record<string, string>, erreur: string | null, cultures: Map<string, CultureDuJardin> | null): string {
   const notes = notesDesJardins(s, cultures);
-  const aides = t.ou?.sorte === 'sol' ? AIDES_SOL : t.page === 'programmes' ? AIDES_PROGRAMMES : t.page === 'cultures' ? AIDES_CULTURES : {};
+  const aides = t.ou?.sorte === 'sol' ? AIDES_SOL : t.page === 'programmes' ? AIDES_PROGRAMMES : t.page === 'cultures' ? AIDES_CULTURES : t.page === 'ha' ? AIDES_HA : {};
   /** « Plus : … » : replié, sauf si une case y est refusée ou déjà changée. */
   const partie = (titre: string, contenu: string) => (titre.startsWith('Plus : ') ? `<section><details${liste.some((c) => c.section === titre && (refus[c.id] || (valeurs[c.id] ?? c.texte) !== c.texte)) ? ' open' : ''}><summary>${e(titre)}</summary>${contenu}</details></section>` : bloc(titre, contenu));
   const sections = [...new Set(liste.map((c) => c.section))].map((titre) => partie(titre, `${aides[titre] ? aides[titre].map((x) => `<p class="note">${e(x)}</p>`).join('') : ''}${titre === "Type d'arrosage par jardin" ? '<p class="note">Une vanne arrose tous ses jardins avec le même type. Le calcul se fait toujours planche par planche ; ce qui est noté dans OTF et les planches à part passent devant.</p>' : ''}<ul>${liste.filter((c) => c.section === titre).map((c) => {
@@ -127,7 +138,7 @@ export function formulaire(t: Tete, s: Service, liste: Champ[], valeurs: Record<
   const liste9d = t.page === 'vannes' && (!t.ou || t.ou.sorte === 'liste');
   return titreDeVanne(t, s) + (erreur ? alerte('Pas enregistré', `<p>${e(erreur)}</p>`) : Object.keys(refus).length ? alerte('Pas enregistré', '<p>Une case est refusée, voir plus bas.</p>') : '')
     + (liste9d ? listeDesVannes(s) : '') + (t.page === 'programmes' && (!t.ou || t.ou.sorte === 'liste') ? listeDesProgrammes(s) : '') + (t.page === 'sol' && t.ou?.sorte !== 'sol' ? listeDesSols(s) : '')
-    + (liste.length ? `<form method="post" action="${lien(t)}">${cachees(t)}${sections.join('')}${plus}<p>${bouton('verifier', 'Vérifier')}</p></form>${t.page === 'cultures' && (!t.ou || t.ou.sorte === 'liste') ? listeDesCultures(s) : ''}` : liste9d ? '' : '<p class="vide">Rien à régler ici.</p>');
+    + (liste.length ? `<form method="post" action="${lien(t)}">${cachees(t)}${sections.join('')}${plus}<p>${bouton('verifier', 'Vérifier')}</p></form>${t.page === 'cultures' && (!t.ou || t.ou.sorte === 'liste') ? listeDesCultures(s) : ''}${t.page === 'ha' ? fichiersHa(s) : ''}` : liste9d ? '' : '<p class="vide">Rien à régler ici.</p>');
 }
 
 /** « Vérifier » : ce qui change, l'effet, puis « Enregistrer ». Les valeurs repartent telles quelles, et tout est contrôlé de nouveau. */
@@ -137,13 +148,13 @@ export function ecranVerifier(t: Tete, s: Service, v: Verification, valeurs: Rec
   return bloc(`Vérifier : ${v.saisie.changes.length} changement(s)`, puces(v.saisie.changes.map((c) => c.texte)))
     + (v.interdictions ? bloc('Ce que le pont interdit', `<p>Avant : ${e(v.interdictions.avant)}</p><p><b>Après : ${e(v.interdictions.apres)}</b></p>`) : '')
     + (v.eau.length ? alerte('Où va l’eau : à relire', `<ul>${v.eau.map((x) => `<li><div><b>${e(x.nom)}</b><small>avant : ${e(x.avant)}</small>après : ${e(x.apres)}</div></li>`).join('')}</ul>`) : '')
-    + bloc('Effet sur l’arrosage', `<p class="note">${e(a.contexte)}</p>${a.lignes.length ? `<ul>${a.lignes.map((l) => `<li><div><b>${e(l.nom)}</b><small>avant : ${e(l.avant)}</small>après : ${e(l.apres)}</div></li>`).join('')}</ul>` : '<p>Aucune durée calculée ne change dans cet essai. Une autre semaine peut donner un autre effet (levée, engrais verts, culture pas en place cette semaine-là).</p>'}${a.pasCalculees.length ? `<p><b>Pas calculé, l’effet y est inconnu :</b></p>${puces(a.pasCalculees)}` : ''}`)
+    + (t.page === 'ha' ? '' : bloc('Effet sur l’arrosage', `<p class="note">${e(a.contexte)}</p>${a.lignes.length ? `<ul>${a.lignes.map((l) => `<li><div><b>${e(l.nom)}</b><small>avant : ${e(l.avant)}</small>après : ${e(l.apres)}</div></li>`).join('')}</ul>` : '<p>Aucune durée calculée ne change dans cet essai. Une autre semaine peut donner un autre effet (levée, engrais verts, culture pas en place cette semaine-là).</p>'}${a.pasCalculees.length ? `<p><b>Pas calculé, l’effet y est inconnu :</b></p>${puces(a.pasCalculees)}` : ''}`))
     + (a.nouvelles.length ? alerte('Nouvelles alertes de cet essai', puces(a.nouvelles)) : '')
     + (a.finies.length ? bloc('Alertes qui disparaissent', puces(a.finies)) : '')
     + bloc('Après l’enregistrement', puces([
-      ...(copie ? ['Cette copie change, pas le pont qui arrose.'] : []), 'Rien n’est envoyé à Solem. Les nouvelles valeurs comptent au prochain calcul du pont.',
+      ...(copie ? ['Cette copie change, pas le pont qui arrose.'] : []), t.page === 'ha' ? 'Rien n’est envoyé à Solem, ni à Home Assistant. Aucune durée ne change.' : 'Rien n’est envoyé à Solem. Les nouvelles valeurs comptent au prochain calcul du pont.',
       ...(v.eau.length || v.repereChange ? ['Le plan déjà proposé ne vaut plus : Home Assistant refuse de l’envoyer. Le recalculer.', 'Retour au mode À BLANC, jusqu’au premier plan validé avec ces réglages (package Home Assistant de la 0.15.0 ou plus).', ...(v.eau.length ? ['Conseil : ouvrir chaque station changée à la main dans l’application Solem, et voir quel jardin est mouillé.'] : [])]
-        : v.interdictions ? ['Le plan déjà proposé ne vaut plus : Home Assistant refuse de l’envoyer. Le recalculer.'] : ['Un plan déjà proposé garde les anciennes valeurs : le recalculer avant de le valider.']), ...consequences.map((x) => x.charAt(0).toUpperCase() + x.slice(1) + '.'),
+        : t.page === 'ha' ? [] : v.interdictions ? ['Le plan déjà proposé ne vaut plus : Home Assistant refuse de l’envoyer. Le recalculer.'] : ['Un plan déjà proposé garde les anciennes valeurs : le recalculer avant de le valider.']), ...consequences.map((x) => x.charAt(0).toUpperCase() + x.slice(1) + '.'),
     ]))
     + (s.blocage ? alerte('Enregistrer n’est pas possible', `<p>${e(s.blocage.charAt(0).toUpperCase() + s.blocage.slice(1))}.</p>`) : '')
     + `<form method="post" action="${lien(t)}">${cachees(t)}${v.champs.map((c) => `<input type="hidden" name="${e(PREFIXE + c.id)}" value="${e(valeurs[c.id])}">`).join('')}<p>${s.blocage ? '' : bouton('enregistrer', 'Enregistrer')}${bouton('corriger', 'Corriger', true)}</p></form><p><a href="${lien(t)}">Annuler</a></p>`;

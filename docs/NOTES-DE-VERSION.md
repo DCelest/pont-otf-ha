@@ -1,5 +1,14 @@
 # Notes de version
 
+## 0.20.0 (décembre 2026) : heures du plan, téléphone et fichiers Home Assistant dans la page
+- **Écran « Home Assistant »** : l'heure du calcul et celle de la proposition se règlent ensemble (dimanche, mercredi). La page refuse des heures qui ne se tiennent pas.
+- **Le package suit ces heures tout seul** : le pont les publie, Home Assistant les garde (elles servent même pont arrêté). Changer d'heure ne demande plus de toucher au package.
+- **Téléphone choisi dans la page**, puis **package et tableau de bord à télécharger**, déjà remplis : le bon téléphone, les programmes, types d'arrosage et vergers de la ferme. On les pose, sans rien modifier dedans.
+- Après la migration, le tableau préparé dit « Annuler le dernier changement » au lieu de « Revenir au fichier ».
+- **Package Home Assistant changé, à reposer** (`docs/ha/PLAN-SEMAINE.md`, « Mettre à jour »). L'envoi à Solem, le mode à blanc et « Valider » ne changent pas. Ancien package avec ce pont, ou nouveau package avec un ancien pont : dimanche 20 h et mercredi 7 h, comme avant.
+- À la mise à jour, rien ne change tant qu'on ne règle rien : dimanche 18 h et 20 h, mercredi 7 h.
+- Relu, rien de bloquant. **Jamais essayé dans un vrai Home Assistant.**
+
 ## 0.19.0 (décembre 2026) : l'assistant de départ
 - **Pour un maraîcher qui reprend le projet** : dix étapes dans la page, une explication simple à chaque écran : avant de commencer, programmateurs, vannes, qui arrose quoi, débits, programmes, heures, terre, cultures, relire et terminer.
 - **On peut s'arrêter quand on veut** : les réponses sont gardées dans un brouillon que le pont ne lit pas. Rien ne sert avant « Mettre en service mes réglages ». « Recommencer » met le brouillon de côté, sans l'effacer.

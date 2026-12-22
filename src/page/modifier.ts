@@ -17,6 +17,7 @@ import { comparer, culturesDesJardins, type Apercu, type CultureDuJardin, type R
 import { destinations, deplacements, repereVannes } from '../zones/destination.ts';
 import { validerSolem } from '../plan/solem.ts';
 import { champsCultures, nomDeLaCle } from './champs-cultures.ts';
+import { champsHa } from './champs-ha.ts';
 import { champsProgrammes } from './champs-programmes.ts';
 import { champsSolDeVanne } from './champs-sol.ts';
 import { champsVannes, type Ou } from './champs-vannes.ts';
@@ -29,6 +30,8 @@ export type Service = {
   plan: PlanOtf | null;
   /** Empreinte de ce que la page a montré : si un réglage change entre-temps, l'enregistrement est refusé. */
   version: string;
+  /** Les réglages sont rangés dans donnees/config/ (9a). */
+  depot: boolean;
   /** Pourquoi la page ne peut pas enregistrer ; `null` : elle le peut. */
   blocage: string | null;
 };
@@ -46,7 +49,7 @@ export function lireService(c: Contexte): Service {
   const p = pourModifier(lieu(c));
   return {
     textes: p.textes, reglages: enReglages(cibleDe(p.textes), p.calculee), plan: p.plan, version: empreinte(JSON.stringify([p.textes, p.plan?.lueLe ?? null])),
-    blocage: !p.depot ? "les réglages sont encore dans les fichiers de config/ : la migration (« npm run reglages -- migrer ») n'est pas faite"
+    depot: p.depot, blocage: !p.depot ? "les réglages sont encore dans les fichiers de config/ : la migration (« npm run reglages -- migrer ») n'est pas faite"
       : p.enAttente ? "un changement commencé dans Home Assistant n'est pas fini : le finir ou l'annuler là-bas d'abord" : null,
   };
 }
@@ -83,6 +86,7 @@ export function casesDe(s: Service, page: PageModifiable, ou: Ou = { sorte: 'lis
   const la = ouConnu(s, ou);
   if (page === 'sol' && la.sorte === 'sol') return champsSolDeVanne(s.reglages, la.i);
   if (page === 'programmes') return champsProgrammes(s.reglages, la);
+  if (page === 'ha') return champsHa(s.reglages);
   if (page === 'cultures') return champsCultures(s.reglages, la, s.plan);
   return page === 'vannes' ? champsVannes(s.reglages, la, s.plan ? jardinsDuPlan(s.plan).jardins : null) : { champs: champs(page, s.reglages) };
 }

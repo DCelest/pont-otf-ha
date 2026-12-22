@@ -7,8 +7,10 @@
 # lot 28, pont 0.9.0 : programmateur « en attente » (Bluetooth ?) dit en première ligne de la notification ;
 # lot 29, pont 0.10.0 : un plan calculé avant une nouvelle interdiction (heure limite, nuit, jours, plage) n'est ni proposé ni
 # envoyé ; réglages changés dits dans la notification. Entités de réglage du pont : Home Assistant 2026.5 ou plus récent ;
-# session 9d, pont 0.15.0 : une vanne, une station ou un jardin qui change de place fait refuser l'ancien plan et rallume le mode à blanc).
+# session 9d, pont 0.15.0 : une vanne, une station ou un jardin qui change de place fait refuser l'ancien plan et rallume le mode à blanc ;
+# session 9h, pont 0.20.0 : heures de proposition réglées dans la page du pont, avec celles du calcul ; ce package les suit).
 # MODÈLE GÉNÉRIQUE : une seule ligne à adapter, marquée « À ADAPTER » (le téléphone). Pose et essai : PLAN-SEMAINE.md.
+# La page « Réglages » du pont (écran « Home Assistant ») le donne avec le bon téléphone, prêt à poser.
 #
 # Le pont calcule et publie sensor.pont_otf_plan_semaine ; ce package le propose, et n'envoie qu'après « Valider ».
 # Tant que input_boolean.ferme_plan_a_blanc est allumé : aucun appel à Solem, seulement « aurait envoyé : … ».
@@ -30,6 +32,16 @@ input_datetime:
   ferme_plan_derniere_validation:
     name: "Plan d'arrosage : dernier « Valider »"
     has_date: true
+    has_time: true
+  # Session 9h : heures de proposition, copiées du pont par « Ferme plan heures ». Gardées ici : elles servent même pont arrêté.
+  # À régler dans la page du pont, pas ici : une heure changée à la main est remise.
+  ferme_plan_heure_dimanche:
+    name: "Plan d'arrosage : proposition du dimanche (réglée dans le pont)"
+    has_date: false
+    has_time: true
+  ferme_plan_heure_mercredi:
+    name: "Plan d'arrosage : proposition du mercredi (réglée dans le pont)"
+    has_date: false
     has_time: true
 
 input_text:
@@ -115,14 +127,57 @@ automation:
     mode: single
     max_exceeded: silent
 
+  # Session 9h : les heures de proposition suivent celles du pont. Pont plus ancien ou jamais vu : 20 h et 7 h, seulement si rien
+  # n'est encore réglé (Home Assistant crée ces heures à 00:00). Pont arrêté : les dernières heures connues restent.
+  - id: ferme_plan_heures
+    alias: "Ferme plan heures"
+    description: "Copie les heures de proposition réglées dans le pont. N'envoie et ne propose rien."
+    triggers:
+      - trigger: state
+        entity_id:
+          - sensor.pont_otf_reglages
+          - input_datetime.ferme_plan_heure_dimanche
+          - input_datetime.ferme_plan_heure_mercredi
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: automation_reloaded
+    actions:
+      - repeat:
+          for_each:
+            - entite: input_datetime.ferme_plan_heure_dimanche
+              attribut: heure_dimanche
+              defaut: "20:00"
+            - entite: input_datetime.ferme_plan_heure_mercredi
+              attribut: heure_mercredi
+              defaut: "07:00"
+          sequence:
+            - variables:
+                lue: "{{ state_attr('sensor.pont_otf_reglages', repeat.item.attribut) | default('', true) | string }}"
+                voulue: >-
+                  {{ (lue ~ ':00') if lue is match('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+                     else (repeat.item.defaut ~ ':00') if states(repeat.item.entite) in ['unknown', 'unavailable', '00:00:00'] else '' }}
+            - if:
+                - condition: template
+                  value_template: "{{ voulue | length > 0 and states(repeat.item.entite) != voulue }}"
+              then:
+                - action: input_datetime.set_datetime
+                  target:
+                    entity_id: "{{ repeat.item.entite }}"
+                  data:
+                    time: "{{ voulue }}"
+    mode: queued
+    max: 10
+    max_exceeded: silent
+
   # Les contrôles du plan sont dans le script « proposer », pas dans les conditions : le bouton « Exécuter » de
   # Home Assistant saute les conditions d'une automatisation, il ne saute pas celles du script.
   - id: ferme_plan_dimanche
     alias: "Ferme plan dimanche"
-    description: "Dimanche 20 h : propose le plan de la semaine. Réponse attendue jusqu'au lendemain 8 h."
+    description: "Dimanche, à l'heure réglée (20 h au départ) : propose le plan de la semaine. Réponse attendue jusqu'au lendemain 8 h."
     triggers:
       - trigger: time
-        at: "20:00:00"
+        at: input_datetime.ferme_plan_heure_dimanche
     conditions:
       - condition: time
         weekday:
@@ -138,10 +193,10 @@ automation:
 
   - id: ferme_plan_mercredi
     alias: "Ferme plan mercredi"
-    description: "Mercredi 7 h : propose le plan corrigé si l'écart dépasse les seuils du pont. Réponse jusqu'à 20 h."
+    description: "Mercredi, à l'heure réglée (7 h au départ) : propose le plan corrigé si l'écart dépasse les seuils du pont. Réponse jusqu'à 20 h."
     triggers:
       - trigger: time
-        at: "07:00:00"
+        at: input_datetime.ferme_plan_heure_mercredi
     conditions:
       - condition: time
         weekday:
@@ -329,10 +384,10 @@ script:
             max: 9999999999
             mode: box
     sequence:
-      # Le mercredi, le pont calcule aussi à 7 h (et réessaie jusqu'à 7 h 45 si le broker ne répond pas, 9 h si
+      # Le mercredi, le pont calcule à la même heure, 7 h au départ (et réessaie 45 min si le broker ne répond pas, 2 h si
       # Open-Meteo est en panne) : on attend son nouveau plan SANS ERREUR au lieu de lire celui du dimanche ou la
-      # première erreur (lot 22 : sinon une reprise réussie à 7 h 10 ne serait jamais proposée). Toujours en erreur à
-      # 9 h 05 : on lit l'erreur (notification avec « Recalculer »). Pas après « Recalculer ».
+      # première erreur (lot 22 : sinon une reprise réussie à 7 h 10 ne serait jamais proposée). Toujours en erreur
+      # 2 h 05 après : on lit l'erreur (notification avec « Recalculer »). Pas après « Recalculer ».
       - if:
           - condition: template
             value_template: "{{ type_plan | default('') == 'mercredi' and relance | default(false) != true }}"

@@ -14,6 +14,7 @@ COPY src ./src
 # Faux plan inventé (essais) et modèles de config ; .dockerignore écarte les vrais fichiers.
 COPY exemples ./exemples
 COPY config ./config
+COPY docs/ha ./docs/ha
 RUN mkdir donnees && chown node:node donnees
 USER node
 CMD ["node", "src/index.ts", "--surveiller"]

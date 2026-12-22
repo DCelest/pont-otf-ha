@@ -25,6 +25,11 @@ reglages:
     ecart_pct: 20
     ecart_mm: 3
   kc_max_part_min_pct: 80    # alerte si la culture au Kc le plus haut d'une vanne reçoit moins de 80 % de son besoin (la durée suit le Kc moyen) ; 0 : jamais
+  # Facultatif (0.20.0). Heures du calcul du pont et de la proposition dans Home Assistant ; absent : celles-ci. Dimanche : calcul
+  # de 14:00 à 21:00, proposition 1 h à 5 h après, 22:00 au plus. Mercredi : une seule heure, de 05:00 à 11:00.
+  # heures_plan: { calcul_dimanche: "18:00", proposition_dimanche: "20:00", mercredi: "07:00" }
+  # Facultatif : le téléphone à prévenir, pour préparer le package dans la page (écran « Home Assistant »).
+  # telephone: notify.mobile_app_exemple
 
 # Lot 27b (docs/PROPOSITION-7.md § 2 et § 4) : qui choisit les jours d'arrosage.
 # - declare (ou ligne absente) : le maraîcher, dans « departs » ;

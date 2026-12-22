@@ -42,6 +42,9 @@ export type EtatReglages = {
   interdictions: string | null;
   /** Session 9d : quand il change, Home Assistant revient au mode à blanc jusqu'au premier plan validé. */
   repere_vannes: string | null;
+  /** Session 9h : heures où Home Assistant propose le plan (HH:MM) ; le package les suit. `null` : pas lisibles, il garde les siennes. */
+  heure_dimanche: string | null;
+  heure_mercredi: string | null;
   reglages: Array<{ nom: string; valeur: string; fichier: string; le: string }>;
   alertes: string[];
   dernier_refus: { le: string; reglage: string; raison: string } | null;

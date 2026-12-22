@@ -9,3 +9,8 @@
 !config
 config/*
 !config/*.exemple.yaml
+!docs
+docs/*
+!docs/ha
+docs/ha/*
+!docs/ha/*.exemple.yaml

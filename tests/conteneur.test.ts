@@ -12,6 +12,7 @@ describe('image', () => {
   it('.dockerignore est une liste blanche : jamais .env, prive/, config réelle, donnees/, .git', () => {
     expect(lignes('.dockerignore')).toEqual([
       '*', '!package.json', '!package-lock.json', '!LICENSE', '!NOTICE', '!src', '!exemples', '!config', 'config/*', '!config/*.exemple.yaml',
+      '!docs', 'docs/*', '!docs/ha', 'docs/ha/*', '!docs/ha/*.exemple.yaml',
     ]);
   });
 

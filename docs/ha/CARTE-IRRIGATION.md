@@ -6,6 +6,7 @@ Il montre le plan proposé, ses raisons, les alertes et les réglages. **Il n'ar
 ## Avant
 - Pont 0.16.0 et package du plan déjà posés (`PLAN-SEMAINE.md`). Avec un pont plus ancien, le tableau marche, sans la part reçue ni la réserve du sol ; la ligne « Alerte : culture la plus gourmande sous » est introuvable.
 - Home Assistant 2026.5 ou plus récent.
+- Le plus simple : télécharger le tableau dans la page du pont, écran « Home Assistant » ; les listes sont déjà les bonnes. Tableau arrangé à la main : ne prendre que l'onglet « Réglages ».
 - Modèle seulement : adapter les listes marquées « À ADAPTER ». Les noms exacts sont dans l'appareil « Pont OTF », rubrique **Configuration**.
 
 ## Poser

@@ -18,7 +18,7 @@ import { exporter, migrer } from '../src/reglages/migration.ts';
 const RACINE = path.join(import.meta.dirname, '..');
 const ENV = { PONT_ENV: 'dev', SOURCE_OTF: 'faux', OTF_SAISON: '2027' };
 const JEUDI = new Date('2027-06-17T10:00:00Z');
-const PAGES: Array<NomPage | 'accueil'> = ['accueil', 'semaine', 'vannes', 'programmes', 'types', 'sol', 'cultures', 'saison', 'versions'];
+const PAGES: Array<NomPage | 'accueil'> = ['accueil', 'semaine', 'vannes', 'programmes', 'types', 'sol', 'cultures', 'saison', 'ha', 'versions'];
 const dossiers: string[] = [];
 const serveurs: Server[] = [];
 afterAll(() => { for (const s of serveurs) s.close(); for (const d of dossiers) rmSync(d, { recursive: true, force: true }); });
@@ -172,14 +172,15 @@ describe("l'application Home Assistant d'essai", () => {
   });
   it('le dossier préparé ne contient aucun vrai fichier de la ferme', () => {
     const d = racine();
-    for (const f of ['package.json', 'package-lock.json', 'LICENSE', 'NOTICE', 'deploiement', 'src']) cpSync(path.join(RACINE, f), path.join(d, f), { recursive: true });
+    for (const f of ['package.json', 'package-lock.json', 'LICENSE', 'NOTICE', 'deploiement', 'src', 'docs']) cpSync(path.join(RACINE, f), path.join(d, f), { recursive: true });
     writeFileSync(path.join(d, 'config', 'zones.yaml'), 'secret');
     writeFileSync(path.join(d, '.env'), 'secret');
     mkdirSync(path.join(d, 'prive'));
     preparerDepot(d, path.join(d, 'dist'));
     expect(readdirSync(path.join(d, 'dist')).sort()).toEqual(['pont_otf_ha', 'repository.yaml']);
     const s = path.join(d, 'dist', 'pont_otf_ha');
-    expect(readdirSync(s).sort()).toEqual(['CHANGELOG.md', 'Dockerfile', 'LICENSE', 'NOTICE', 'config', 'config.yaml', 'exemples', 'package-lock.json', 'package.json', 'src']);
+    expect(readdirSync(s).sort()).toEqual(['CHANGELOG.md', 'Dockerfile', 'LICENSE', 'NOTICE', 'config', 'config.yaml', 'docs', 'exemples', 'package-lock.json', 'package.json', 'src']);
+    expect(readdirSync(path.join(s, 'docs', 'ha')).sort()).toEqual(['carte_irrigation.exemple.yaml', 'plan_semaine.exemple.yaml']);
     expect(readdirSync(path.join(s, 'config')).every((f) => f.endsWith('.exemple.yaml'))).toBe(true);
   });
   it('formulaire lu strictement ; export déposé : importé une fois, puis renommé ; refusé : laissé en place', () => {
