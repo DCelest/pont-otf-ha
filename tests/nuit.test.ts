@@ -252,6 +252,9 @@ describe('plan entier avec la chaîne de nuit', () => {
   it('publié seulement dans « envois_pont », « envois » reste vide', () => {
     const etat = JSON.parse(messagesPlan(lireEnvironnement('dev'), plan()).etats.at(-1)!.charge) as { envois: unknown[]; envois_pont: Array<Record<string, unknown>>; chaine_nuit: { ligne: string } };
     expect(etat.envois).toEqual([]);
+    // Lot 27d : ce qu'il faut à HA pour contrôler avant d'envoyer, dans les deux chaînes.
+    expect(etat.envois_pont[0]).toMatchObject({ chaine: 'jour', stations: [1], capteur: 'sensor.poiriers_programmation', programmes_connus: ['Jour', 'Nuit'] });
+    expect(etat.envois_pont.at(-1)).toMatchObject({ stations: [5], capteur: 'sensor.pruniers_programmation', programmes_connus: ['Nuit'] });
     expect(etat.envois_pont.at(-1)).toMatchObject({ chaine: 'nuit', weekdays: ['tue', 'fri'], jours_texte: 'nuits du lun, jeu à 00:34 (dans Solem : mar, ven)' });
     expect(etat.chaine_nuit.ligne).toContain('00:34');
   });

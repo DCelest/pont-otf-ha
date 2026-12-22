@@ -11,7 +11,7 @@ import { BESOIN_NUL_MM, besoinBrut, dureeParDepart, ecartDepasse, ET0_MAX_MM, ET
 import { arroseLe, departsDansLaPeriode, heuresRestantes, jourSemaine, type Depuis, type JourSemaine } from './departs.ts';
 import { arrosagesProposes, besoinBilan, manqueDeDepart, solDuBilan, verifier, type Depart, type JourProjete } from './bilan-v2.ts';
 import { jeuDuSol, type BilanSol, type BilanVanne } from '../sol/calcul.ts';
-import type { ProgrammeSolem, Solem } from './solem.ts';
+import { capteurProgrammation, type ProgrammeSolem, type Solem } from './solem.ts';
 import { codesJours, joursLisibles, trierJours, type JoursStation } from './frequence.ts';
 import { choisirJours, type EtatProgramme, type ProgrammePont, type ResultatChoix } from './jours-pont.ts';
 import { cleProgramme, enchainer, heure as heureLisible, minutes, type EnchainementPlan } from './enchainement.ts';
@@ -144,9 +144,15 @@ export type Envoi = {
    * Chaîne de nuit (lot 27c) : les SOIRS ; seuls `weekdays` et `start_times` vont dans Solem.
    */
   jours?: JourSemaine[];
-  /** Lot 27c : programme de la chaîne de nuit. */
-  chaine?: 'nuit';
-  /** Les mêmes (après minuit : le lendemain du soir), forme attendue par `set_program_schedule` (`mon` … `sun`). Pas envoyés avant la session 27d. */
+  /** Lots 27c et 27d, jours choisis par le pont : la chaîne du programme (elle part entière ou pas du tout). */
+  chaine?: 'jour' | 'nuit';
+  /** Lot 27d : toutes les stations du programme (solem.yaml). HA n'envoie que si chacune a sa durée. */
+  stations?: number[];
+  /** Lot 27d : le capteur de programmation à relire avant et après l'envoi ; `null` : pas déductible, HA n'envoie pas. */
+  capteur?: string | null;
+  /** Lot 27d : les programmes de ce programmateur connus du pont. HA n'envoie pas si un autre y est actif. */
+  programmes_connus?: string[];
+  /** Les mêmes (après minuit : le lendemain du soir), forme attendue par `set_program_schedule` (`mon` … `sun`). */
   weekdays?: string[];
   /** « lun, jeu, sam », pour la notification. */
   jours_texte?: string;
@@ -200,7 +206,7 @@ export type PlanSemaine = {
   recalcul_sans_proposition?: RecalculRefuse | null;
   /** Lot 26 : l'enchaînement des programmateurs (`null` : pas réglé dans solem.yaml, ou plan d'avant la 0.5.0). */
   enchainement?: EnchainementPlan | null;
-  /** Lot 27b : `pont` : le pont a choisi les jours ; ce plan est publié à part (`envois_pont`) et jamais envoyé avant la session 27d. */
+  /** Lot 27b : `pont` : le pont a choisi les jours ; ce plan est publié à part (`envois_pont`), que seul un package à partir du lot 27d envoie. */
   choix_jours?: 'declare' | 'pont';
   /** Lot 27c : la chaîne de nuit des vergers (absente : pas réglée). */
   chaine_nuit?: ChaineNuitPlan;
@@ -638,6 +644,11 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
   // Lot 27b : les jours choisis, avec chaque programme.
   if (choix) {
     for (const x of envois) {
+      const p = e.solem.programmes.find((y) => cleProgramme(y) === cleProgramme(x))!;
+      Object.assign(x, {
+        chaine: 'jour', stations: p.stations.map((y) => y.station).sort((a, b) => a - b), capteur: capteurProgrammation(p),
+        programmes_connus: e.solem.programmes.filter((y) => y.interrupteur === p.interrupteur).map((y) => y.programme),
+      });
       const deNuit = nuit?.etats.get(cleProgramme(x));
       if (deNuit) {
         // Lot 27c : jours et heure ensemble. Un départ à minuit ou après compte pour le lendemain du soir dans Solem.

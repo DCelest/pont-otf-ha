@@ -47,8 +47,11 @@ describe('package HA du plan de la semaine', () => {
     expect(verrou.condition).toBe('template');
     expect(verrou.value_template).toContain("is_state('input_boolean.ferme_plan_a_blanc', 'off')");
     const envoi = actions(appel).filter((o) => o.action === 'solem_irrigation.set_program_schedule');
-    expect(envoi).toHaveLength(2);
-    expect(envoi.map((o) => Object.keys(o.data as Objet).sort())).toEqual([['durations', 'program', 'start_times'], ['durations', 'program']]);
+    // Lot 27d : programme complet en un appel ; puis les deux formes d'avant (« declare », ou tout à 0 min).
+    expect(envoi.map((o) => Object.keys(o.data as Objet).sort())).toEqual([
+      ['durations', 'program', 'schedule_type', 'start_times', 'water_budget', 'weekdays'], ['durations', 'program', 'start_times'], ['durations', 'program'],
+    ]);
+    expect(envoi[0]!.data).toMatchObject({ schedule_type: 'weekly', water_budget: 100 });
     // Aucune erreur masquée : l'accusé n'est écrit qu'après un appel réussi.
     expect(objets(modele).some((o) => 'continue_on_error' in o)).toBe(false);
   });
@@ -84,7 +87,7 @@ describe('package HA du plan de la semaine', () => {
     const v = Object.assign({}, ...(modele.script.ferme_plan_envoyer!.sequence as Objet[]).map((o) => o.variables ?? {})) as Record<string, string>;
     expect(v.filtre).toBe("{{ filtre | default('unknown') }}");
     for (const t of ["filtre in ['unknown', 'unavailable']", 'jamais été réglé', 'a changé depuis la proposition', 'illisible']) expect(v.refus).toContain(t);
-    expect(v.programmes).toContain("selectattr(0, 'in', tri.oui)");
+    expect(v.bruts).toContain("selectattr(0, 'in', tri.oui)");
     const verrou = (modele.script.ferme_plan_appeler_solem!.sequence as Objet[])[0]!;
     expect(verrou.value_template).toContain("states('input_text.ferme_plan_stations_autorisees') not in ['unknown', 'unavailable']");
   });
@@ -93,8 +96,10 @@ describe('package HA du plan de la semaine', () => {
     expect(objets(modele).some((o) => 'initial' in o)).toBe(false);
     const init = modele.automation[0]!;
     expect(actions(init).map((o) => (o.target as Objet).entity_id)).toEqual([
-      'input_boolean.ferme_plan_a_blanc', 'input_datetime.ferme_plan_derniere_validation', 'input_boolean.ferme_plan_initialise',
+      'input_boolean.ferme_plan_a_blanc', 'input_datetime.ferme_plan_derniere_validation', 'input_boolean.ferme_plan_initialise_jours',
     ]);
+    // Lot 27d : l'ancien nom n'est plus lu nulle part, donc la mise à jour rallume le mode à blanc.
+    expect(JSON.stringify(modele)).not.toMatch(/ferme_plan_initialise(?!_jours|r)/);
   });
 
   it('attentes toujours bornées ; toute entité ferme_ citée existe dans le package', () => {
@@ -212,7 +217,7 @@ describe('package HA du plan de la semaine', () => {
     expect(v.motif_heures!.trim()).toMatch(/\{% else %\}\s*\{% endif %\}$/);
     // Les heures ne partent qu'avec un motif vide ; sinon, liste vide (Solem garde ses heures).
     expect(v.a_envoyer).toContain("{% set avec = heures_prevues and motif_heures == '' %}");
-    expect(v.a_envoyer).toContain("start_times=(e.start_times | default([], true) | list if avec else [])");
+    expect(v.a_envoyer).toContain("start_times=(e.start_times | default([], true) | list if avec or complet else [])");
     expect(v.fin_heures).toContain("if heures_prevues and motif_heures != '' else []");
     expect(JSON.stringify(envoyer)).toContain('"start_times":"{{ repeat.item.start_times }}"');
     expect((v.bilan ?? '') + JSON.stringify(envoyer)).toContain('+ fin_filtre + fin_heures');
@@ -230,21 +235,42 @@ describe('package HA du plan de la semaine', () => {
     expect(pv.detail).toContain('ligne_heures');
   });
 
-  it('lot 27b : jours choisis par le pont montrés ; toujours à blanc, envoi réel refusé, aucun champ « weekdays » envoyé à Solem', () => {
-    const variables = (s: Objet) => Object.assign({}, ...(s.sequence as Objet[]).map((o) => o.variables ?? {})) as Record<string, string>;
+  describe('lot 27d : envoi complet des jours choisis par le pont', () => {
+    const variables = (x: Objet) => Object.assign({}, ...(x.sequence as Objet[]).map((o) => o.variables ?? {})) as Record<string, string>;
     const p = variables(modele.script.ferme_plan_proposer!);
-    expect(p.plan).toContain("state_attr('sensor.pont_otf_plan_semaine', 'envois') or state_attr('sensor.pont_otf_plan_semaine', 'envois_pont') or []");
-    expect(p.plan).toContain("'choix_jours': state_attr('sensor.pont_otf_plan_semaine', 'choix_jours')");
-    // Deux verrous : à blanc dès la proposition, et refus à l'envoi.
-    expect(p.a_blanc).toContain("or plan.choix_jours == 'pont'");
     const e = variables(modele.script.ferme_plan_envoyer!);
-    expect(e.reel).toContain('a_blanc | default(true) is false');
-    expect(e.refus).toMatch(/\{% if plan\.choix_jours \| default\('', true\) == 'pont' %\}jours choisis par le pont/);
-    expect(p.lignes).toContain('e.jours_texte');
-    for (const t of [p.texte_court, p.detail]) expect(t).toContain('ligne_jours');
-    expect(e.prevus).toContain('p.jours_texte');
-    // L'appel à Solem ne connaît pas les jours avant la session 27d.
-    expect(JSON.stringify(modele.script.ferme_plan_appeler_solem)).not.toMatch(/weekdays|schedule_type|enabled|water_budget/);
+    const appel = modele.script.ferme_plan_appeler_solem!;
+    it('mêmes verrous que le reste : à blanc, filtre, Valider ; un pont d\'avant la 0.8.0 est refusé', () => {
+      expect(p.plan).toContain("state_attr('sensor.pont_otf_plan_semaine', 'envois') or state_attr('sensor.pont_otf_plan_semaine', 'envois_pont') or []");
+      expect(p.a_blanc).toBe("{{ not (is_state('input_boolean.ferme_plan_a_blanc', 'off') and is_state('input_boolean.ferme_plan_initialise_jours', 'on')) }}");
+      expect(e.reel).toContain('a_blanc | default(true) is false');
+      expect(e.refus).toContain("{% if pont and plan.envois | selectattr('stations', 'undefined') | list %}le pont est trop ancien");
+      expect(e.prevus).toContain('p.jours_texte');
+    });
+    it('un motif par contrôle d\'avant l\'envoi (PROPOSITION-7 § 4.4)', () => {
+      for (const t of [
+        "{% elif p.ecartees %}{% set motif = 'filtre' %}", 'une station sans durée', 'jours ou heure pas calculés', 'programmes de Solem illisibles', 'nom introuvable dans Solem',
+        'désactivé à la main dans Solem', 'autre programme actif, inconnu du pont', 'mais inconnue du pont', 'un changement attend déjà dans Solem', 'arrosage en cours, ou dans moins de 15 min',
+        "heure d'arrosage passée depuis le calcul",
+      ]) expect(e.controles).toContain(t);
+    });
+    it('un doute retient toute la chaîne ; filtre, inactif et désactivé à la main ne la retiennent pas', () => {
+      expect(e.programmes).toContain("selectattr('chaine', 'eq', p.chaine) | rejectattr('motif', 'in', ['', 'filtre', 'programmateur inactif', 'désactivé à la main dans Solem'])");
+      expect(e.programmes).toContain('retenue à cause de');
+    });
+    it('jours contrôlés une seconde fois dans « appeler Solem » : codes connus, une seule heure, pas tout à 0 min', () => {
+      const texte = JSON.stringify(appel);
+      expect(texte).toContain("weekdays | reject('in', ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']) | list | length == 0");
+      expect(texte).toContain('start_times | length == 1 and durations.values() | max > 0');
+      expect(texte).not.toMatch(/"enabled"/);
+    });
+    it('relu après l\'envoi : 30 fois 20 s au plus, sans nouvel envoi dans la boucle ; sinon « À VÉRIFIER » et le nom de la sauvegarde', () => {
+      const boucle = objets(modele.script.ferme_plan_envoyer).find((o) => 'until' in o)!;
+      expect(JSON.stringify(boucle.until)).toContain('repeat.index >= 30');
+      expect(actions(boucle)).toEqual([]);
+      for (const t of ['pending_push', 'solem.days', 'solem.start_times', 'water_budget', 'solem.enabled', 'durée st. ']) expect(JSON.stringify(boucle)).toContain(t);
+      expect(JSON.stringify(modele.script.ferme_plan_envoyer)).toContain('Sauvegarde : « Plan ');
+    });
   });
 
   const prive = path.join(RACINE, 'prive', 'ha', 'ferme_plan_semaine.yaml');

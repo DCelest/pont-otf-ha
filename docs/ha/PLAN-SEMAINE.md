@@ -17,13 +17,40 @@ Fichier à poser : `plan_semaine.exemple.yaml` (modèle), ou la version privée 
 Contrôles avant de proposer : `sensor.pont_otf_etat` = `ok` ; plan calculé depuis moins de 6 h, du bon type, sans erreur ; au moins un envoi. Sinon : une notification (téléphone et Home Assistant) dit pourquoi.
 Contrôles avant d'envoyer : programmateur inactif ou indisponible = sauté ; chaque durée entre 0 et 240 min ; jamais deux fois le même plan ; jamais hors de sa période.
 Filtre des stations (`input_text.ferme_plan_stations_autorisees`) : vide = toutes ; sinon seules les stations listées partent, les autres sont dites « non envoyées (filtre) ».
-Seules les durées des stations citées changent : ni jours, ni heures de départ, ni activation.
+Avec `choix_jours: declare`, seules les durées des stations citées changent (et les heures, si l'enchaînement est réglé). Avec `choix_jours: pont`, voir « Envoi complet » ci-dessous. L'activation d'un programmateur ne change jamais.
+
+## Envoi complet : jours, heures et durées (pont 0.8.0, `choix_jours: pont`)
+Un appel par programme : jours de la semaine, heure de départ, durée de toutes ses stations, budget eau à 100 %. **Programme complet ou rien.** Tout à 0 min : les durées seules partent.
+**Avant**, Home Assistant lit `sensor.<programmateur>_programmation` (intégration Solem 0.12.0 ou plus). Un programme part seulement si :
+- son nom exact existe une seule fois dans Solem, et il n'y est pas désactivé à la main ;
+- toutes ses stations ont une durée, et Solem n'en arrose pas une autre dans ce programme ;
+- aucun autre programme actif, inconnu de `config/solem.yaml`, n'est sur ce programmateur ;
+- aucun changement n'attend déjà dans Solem ;
+- rien n'arrose sur ce programmateur, ni dans les 15 min ;
+- aucune heure d'arrosage n'est passée depuis le calcul (sinon : recalculer le plan).
+
+Un seul doute **retient toute la chaîne** (jour ou nuit), car les heures se suivent ; l'autre chaîne peut partir. Un programmateur inactif ou un programme désactivé à la main est sauté sans retenir les autres.
+**Filtre** : citer **toutes** les stations d'un programme, sinon il ne part pas. Un programme écarté garde ses anciens jours et heures : il peut arroser en même temps que les autres. Le message le dit.
+**Après**, Home Assistant relit Solem toutes les 20 s, 10 min au plus. Tout est identique et reçu : « Relu dans Solem : identique ». Sinon : « À VÉRIFIER », avec ce qui diffère et le nom de la sauvegarde. Rien n'est renvoyé tout seul.
+
+### Premier envoi réel d'un programme complet
+Une semaine à blanc d'abord. Puis, un jour où l'on est sur place et où le programme choisi doit arroser bientôt :
+1. Choisir **un seul programme court**, programmateur actif. Noter dans l'appli Solem ses jours, son heure, ses durées, son budget eau.
+2. Filtre : toutes ses stations, par exemple `exemple_nord/Programme B:1, exemple_nord/Programme B:2`.
+3. Encore à blanc : recalculer, **Valider**. « Aurait envoyé » ne cite que ce programme ; aucun « Sauté » pour lui ; pas de « sans correspondance ».
+4. Éteindre `input_boolean.ferme_plan_a_blanc`, recalculer, vérifier le titre sans « À BLANC », **Valider**.
+5. Attendre « Relu dans Solem : identique ». Comparer avec l'appli Solem.
+6. **Rallumer `input_boolean.ferme_plan_a_blanc`.** Puis **voir l'arrosage partir** à l'heure dite.
+7. Ensuite seulement : la chaîne de jour entière, puis une nuit de verger avec un départ après minuit (relire les arrosages le matin).
+
+Revenir en arrière : remettre les valeurs notées, ou restaurer dans MySOLEM la sauvegarde « Plan … ».
 
 ## Avant la pose
 - Home Assistant 2025.6 ou plus récent, fuseau horaire Europe/Paris. Indispensable : depuis 2025.4, un bloc `variables` modifie une variable déjà définie plus haut dans le script ; le bilan de fin d'envoi en dépend.
 - Pont en 0.4.1 pour ce package (recalcul en semaine, période dans la notification). Avec un pont plus ancien, le bouton un autre jour calcule encore la semaine suivante.
 - Pont en 0.2.3 au moins (en 0.2.2, le bouton « Recalculer » de la notification marche aussi, mais le pont ne retente pas un calcul quand Open-Meteo est en panne ; en 0.2.1, la notification n'a ni météo ni mm ; `MISE-EN-SERVICE.md`, § M) : `sensor.pont_otf_plan_semaine` et `button.pont_otf_recalculer_plan` existent.
-- L'application Home Assistant du téléphone, et l'intégration Solem (`solem_irrigation`).
+- L'application Home Assistant du téléphone, et l'intégration Solem (`solem_irrigation`), 0.12.0 ou plus pour envoyer les jours : `sensor.<programmateur>_programmation` existe, avec l'attribut `programs`. Autre nom : `capteur_programmation` dans `config/solem.yaml`.
+- Pont en 0.8.0 pour envoyer les jours ; avec un pont plus ancien, l'envoi des jours est refusé.
 - Ligne marquée « À ADAPTER » : le nom du service de notification du téléphone (une seule ligne).
 
 ## Pose
@@ -37,12 +64,12 @@ Seules les durées des stations citées changent : ni jours, ni heures de dépar
 4. **Redémarrer Home Assistant.**
 5. Vérifier dans Outils de développement → États :
    - `input_boolean.ferme_plan_a_blanc` = **`on`**. S'il est `off`, l'allumer à la main tout de suite. (Home Assistant crée cet interrupteur éteint ; l'automatisation « Ferme plan initialiser » l'allume au premier démarrage.)
-   - `input_boolean.ferme_plan_initialise` = `on`. Ne plus y toucher.
+   - `input_boolean.ferme_plan_initialise_jours` = `on`. Ne plus y toucher.
 
 ## Mettre à jour le package (déjà posé)
 1. Vérifier que `input_boolean.ferme_plan_a_blanc` est `on`.
 2. Remplacer `config/packages/ferme_plan_semaine.yaml` par le nouveau, **Vérifier la configuration**, redémarrer Home Assistant.
-3. Vérifier que `input_boolean.ferme_plan_a_blanc` est toujours `on` et que `input_text.ferme_plan_stations_autorisees` existe (état « inconnu » : jamais réglé, donc aucun envoi réel possible).
+3. Vérifier que `input_boolean.ferme_plan_a_blanc` est `on` (la version 27d le rallume une fois au redémarrage), que `input_boolean.ferme_plan_initialise_jours` est `on` (l'ancien `ferme_plan_initialise` ne sert plus : à supprimer s'il reste) et que `input_text.ferme_plan_stations_autorisees` existe (état « inconnu » : jamais réglé, donc aucun envoi réel possible ; **vide : toutes les stations**).
 4. Refaire l'essai à blanc ci-dessous.
 
 ## Essai à blanc, à la main
@@ -81,7 +108,8 @@ Le pont retente seul le calcul à 18 h 10, 18 h 20, 18 h 40 et 19 h 00 (le mercr
 Ne pas éteindre `input_boolean.ferme_plan_a_blanc` avant la session 8b. Éteint et filtre **vide**, « Valider » envoie **tous** les programmes proposés dont le programmateur est actif.
 Un plan proposé à blanc reste à blanc, même si l'interrupteur est éteint avant « Valider ».
 
-### Premier envoi réel, sur une seule station
+### Premier envoi réel, sur une seule station (`choix_jours: declare` seulement)
+Avec `choix_jours: pont`, suivre « Premier envoi réel d'un programme complet », plus haut.
 À faire un **dimanche**, sinon le plan est refusé (« hors de la période »). Choisir une station dont le programmateur est actif.
 1. Dans l'appli Solem, **noter la durée actuelle** de cette station (et des autres du même programme, pour comparer).
 2. Dans `input_text.ferme_plan_stations_autorisees`, écrire « programme:station », nom exact (majuscules comprises), sans espace autour des deux-points : `Programme B:2`. Plusieurs : `Programme B:2, Programme B:3`. Deux programmateurs ont un programme du même nom : ajouter le programmateur, `exemple_nord/Programme B:2` (nom de l'interrupteur sans `switch.` ni `_arrosage_active`).
@@ -97,8 +125,8 @@ Le filtre est redevenu « inconnu » : l'envoi réel est bloqué ; écrire la st
 
 
 ## À savoir
-- **Pont 0.7.0, chaîne de nuit** : les vergers apparaissent avec leurs nuits, par exemple « nuits du lun, jeu à 00:34 (dans Solem : mar, ven) ». La nuit du lundi est celle de lundi à mardi ; un départ après minuit est au jour suivant dans l'appli Solem. Pour lecture seulement, comme le reste du plan « pont ».
-- **Pont 0.6.0, `choix_jours: pont`** : la notification donne les jours de chaque programme (« Exemple Nord : lun, jeu, sam : st. 1 = 28 min ») et la ligne « Jours choisis par le pont : pour lecture… ». Ces plans restent **à blanc même si l'interrupteur est éteint** : « Valider » répond « Aurait envoyé : … » puis « En réel, cet envoi aurait été refusé ». C'est voulu jusqu'à la session 27d. Pour envoyer des durées en réel d'ici là : `choix_jours: declare`. Avec un package plus ancien, un tel plan donne « rien à proposer (aucune station) ».
+- **Pont 0.7.0, chaîne de nuit** : les vergers apparaissent avec leurs nuits, par exemple « nuits du lun, jeu à 00:34 (dans Solem : mar, ven) ». La nuit du lundi est celle de lundi à mardi ; un départ après minuit est au jour suivant dans l'appli Solem.
+- **Pont 0.6.0, `choix_jours: pont`** : la notification donne les jours de chaque programme (« Exemple Nord : lun, jeu, sam : st. 1 = 28 min »). Envoi : voir « Envoi complet ». Avec le package de la 0.6.0, ces plans restent à blanc. Avec un package plus ancien, un tel plan donne « rien à proposer (aucune station) ».
 - **Pont 0.4.1** : un recalcul porte toujours sur une période dite dans le titre. Hors dimanche, ce sont les jours restants de la semaine en cours, jamais la semaine suivante ; le dimanche, la semaine suivante (lundi → dimanche). Un recalcul sans proposition ne remplace jamais un plan valide : le pont le garde et donne le motif (attribut `recalcul_sans_proposition` du capteur du plan). Le journal du pont dit qui a demandé chaque calcul (rendez-vous, bouton, commande) ; dans Home Assistant, le journal de bord de `button.pont_otf_recalculer_plan` dit qui a touché le bouton (une personne, ou le script « Ferme plan recalculer »).
 - Un rechargement des automatisations ou des scripts, ou un redémarrage de Home Assistant, ne relance aucun calcul et ne propose rien : seul un nouveau plan du pont déclenche « Ferme plan recalcul ».
 - Un recalcul en semaine qui propose **remplace la proposition en attente** (par exemple celle du dimanche, en attente jusqu'au lundi 8 h) : répondre à la nouvelle notification.
@@ -112,7 +140,7 @@ Le filtre est redevenu « inconnu » : l'envoi réel est bloqué ; écrire la st
 - « ÉCHEC » : pas de confirmation en 2 minutes. Vérifier les durées dans l'appli, corriger à la main. Le même plan ne repart pas ; pour le permettre, vider `input_text.ferme_plan_dernier_envoi`.
 - Chaque envoi réel ajoute une sauvegarde « Plan … » par programmateur dans MySOLEM. L'intégration ne les efface pas : supprimer les vieilles de temps en temps.
 - Le mercredi, un recalcul par le bouton juste avant 7 h est pris tel quel, sans attendre celui de 7 h (même prévision, sans gravité).
-- **Pont 0.5.0 : heures de départ enchaînées.** Si `config/solem.yaml` a un bloc `enchainement`, la notification porte une ligne « Heures : Nord 09:00, Sud 09:27, … → fin 10:38 » (ou « Heures inchangées : raison »). Après « Valider », les heures partent avec les durées, dans le même appel à Solem, **seulement si** aucune station n'est écartée par le filtre, aucun programme n'est sauté (sauf « programmateur inactif » : il garde son ancienne heure ; réactivé avant le plan suivant, il peut tomber pendant la chaîne) et « Valider » est touché **hors de la plage d'arrosage** de la chaîne (plus de 15 min avant la première heure, ou après la dernière fin, anciennes heures déclarées comprises). Si un programme est sauté ou en échec pendant l'envoi, le message de fin dit « Heures de départ envoyées à une partie seulement » : vérifier les heures dans l'appli Solem. Sinon le message de fin dit « Heures de départ non envoyées (raison) : Solem garde ses heures » ; les durées, elles, partent. Pendant le premier envoi réel sur une seule station (filtre réglé), les heures ne partent donc pas : c'est voulu.
+- **Pont 0.5.0 : heures de départ enchaînées** (`choix_jours: declare`). Si `config/solem.yaml` a un bloc `enchainement`, la notification porte une ligne « Heures : Nord 09:00, Sud 09:27, … → fin 10:38 » (ou « Heures inchangées : raison »). Après « Valider », les heures partent avec les durées, dans le même appel à Solem, **seulement si** aucune station n'est écartée par le filtre, aucun programme n'est sauté (sauf « programmateur inactif » : il garde son ancienne heure ; réactivé avant le plan suivant, il peut tomber pendant la chaîne) et « Valider » est touché **hors de la plage d'arrosage** de la chaîne (plus de 15 min avant la première heure, ou après la dernière fin, anciennes heures déclarées comprises). Si un programme est sauté ou en échec pendant l'envoi, le message de fin dit « Heures de départ envoyées à une partie seulement » : vérifier les heures dans l'appli Solem. Sinon le message de fin dit « Heures de départ non envoyées (raison) : Solem garde ses heures » ; les durées, elles, partent. Pendant le premier envoi réel sur une seule station (filtre réglé), les heures ne partent donc pas : c'est voulu.
 - Un programme qui n'arrose pas dans la période (périodique, ou départs du jour déjà passés) est sauté et garde son ancienne heure : si le plan suivant n'est pas validé, il peut repartir à cette heure pendant la chaîne. Un programme exclu (verger) n'est signalé que s'il **part** pendant la chaîne, pas s'il part avant et dure jusque dedans (sa durée n'est pas connue).
 - Après un envoi réel des heures, les heures de `departs` dans `config/solem.yaml` ne sont plus celles de Solem (sauf celle du premier programme). Le pont s'en sert pour compter les départs et savoir si l'arrosage du jour est passé ; à recopier dans `config/solem.yaml` si elles changent beaucoup.
 - Vérifier dans l'appli Solem, après le premier envoi réel des heures, que les heures affichées sont les bonnes (format `start_times` de l'intégration jamais essayé).

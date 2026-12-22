@@ -293,7 +293,7 @@ export function lignesPlan(plan: PlanSemaine, detail: boolean): string[] {
   else lignes.push(`Résumé : ${plan.resume}`);
   // Lot 27b : les jours choisis par le pont, avec la raison.
   if (!plan.erreur && plan.choix_jours === 'pont') {
-    lignes.push('Jours choisis par le pont (proposés seulement, jamais envoyés à Solem pour le moment) :');
+    lignes.push("Jours choisis par le pont (proposés ; le pont n'envoie rien, HA seulement après « Valider ») :");
     for (const x of plan.envois) lignes.push(`  ${x.interrupteur} « ${x.programme} » : ${x.jours_texte || '0 min partout, jours inchangés'}${x.pourquoi_jours ? ` (${x.pourquoi_jours})` : ''}`);
     if (!plan.envois.length) lignes.push('  aucun programme proposé');
     // Lot 27c : la chaîne de nuit, avec les jours à écrire dans Solem (le lendemain du soir après minuit).

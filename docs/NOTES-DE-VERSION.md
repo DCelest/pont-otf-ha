@@ -1,5 +1,13 @@
 # Notes de version
 
+## 0.8.0 (décembre 2026) : envoi des jours, heures et durées par Home Assistant
+- **« Valider » peut envoyer le programme entier** (`choix_jours: pont`) : jours, heure et durées en un seul appel à Solem par programme, budget eau à 100 %. Programme complet ou rien. Toujours derrière le mode à blanc, le filtre des stations et « Valider ». Le pont, lui, n'envoie toujours rien.
+- **Contrôles avant l'envoi** dans `sensor.<programmateur>_programmation` (intégration Solem 0.12.0 ou plus) : nom exact, programme pas désactivé à la main, pas d'autre programme actif inconnu, rien en cours d'arrosage ni dans les 15 min, plan encore à jour. Un doute retient toute la chaîne (jour ou nuit).
+- **Relecture après l'envoi**, 10 min au plus : identique, ou « À VÉRIFIER » avec le nom de la sauvegarde.
+- **Le package est à remplacer** (`docs/ha/PLAN-SEMAINE.md`). Il rallume le mode à blanc une fois. Sans le nouveau package, rien ne change : un plan « pont » reste à blanc.
+- Plan publié : `envois_pont` donne aussi `chaine`, `stations`, `capteur` et `programmes_connus`.
+- **Jamais essayé dans un vrai Home Assistant** : package simulé seulement (Jinja, services remplacés). Commencer par l'essai à blanc.
+
 ## 0.7.1 (décembre 2026) : eau du jour, vrais départs, nuit de plus
 - **L'eau coulée après minuit compte.** Le bilan du sol s'arrête à la veille au soir. L'eau du jour du calcul, de minuit à maintenant (fin d'une nuit de vergers, arrosage à la main), est maintenant ôtée du manque de départ du plan. Attribut `arrosage_du_jour_mm` du capteur « manque ». Pas connue (vanne indisponible, historique non lu) : pas de proposition pour cette vanne, jamais 0.
 - **Vrais départs de Solem.** Le bilan regarde si une vanne était indisponible à l'heure d'un départ. Il prend maintenant les heures réelles, lues dans l'historique de `sensor.<programmateur>_programmation` (intégration Solem 0.12). HA ne les montre pas : heures de `config/solem.yaml`, et c'est dit dans les alertes. Autre nom de capteur : `capteur_programmation: sensor.…` dans le programme.
