@@ -47,8 +47,46 @@ Une semaine à blanc d'abord. Puis, un jour où l'on est sur place et où le pro
 
 Revenir en arrière : remettre les valeurs notées, ou restaurer dans MySOLEM la sauvegarde « Plan … ».
 
+## Régler l'arrosage depuis Home Assistant (pont 0.10.0)
+Appareil « Pont OTF », rubrique **Configuration**. Demande **Home Assistant 2026.5 ou plus récent** (sélecteurs d'heure). Seuls les réglages utilisés sont montrés.
+
+| Réglage | Bornes |
+| --- | --- |
+| Début de la chaîne de jour, heure limite, début et fin de la nuit | contrôlés entre eux |
+| Plage interdite : de, à, et l'interrupteur qui l'active | la même tous les jours ; vaut pour tout, vergers et goutte-à-goutte compris |
+| Jour interdit (7 interrupteurs) | au moins un jour permis |
+| Écart max entre deux arrosages, par système | 1 à 7 jours |
+| Durée max, par programme | du minimum du fichier à 235 min |
+| Ordre du jour, ordre de la nuit : un choix par rang | chaque programme une seule fois |
+| Surface des lignes, par verger | plus de 0, au plus `surface_m2` |
+| **Revenir au fichier** (bouton) | efface **tous** les réglages faits dans HA |
+
+**Ce que ça fait**
+- La valeur de Home Assistant **passe devant** le fichier. Le pont la garde (`donnees/`), même après un redémarrage.
+- Elle compte au **prochain calcul**. Rien n'est recalculé ni envoyé tout seul : toucher **Recalculer le plan**.
+- Valeur refusée : l'ancienne revient, la raison est dans `sensor.pont_otf_reglages` (attribut `dernier_refus`).
+- Échanger deux programmes, ou décaler deux heures liées : un réglage après l'autre. Entre les deux, « incomplet » : le dernier ensemble complet sert.
+- La notification du plan dit les réglages changés : « Réglages changés : Heure limite du jour : 20:00 → 19:00 ».
+- **Après une nouvelle interdiction** (heure limite, nuit, jour, plage), « Valider » **refuse** le plan calculé avant : toucher **Recalculer le plan**, puis valider le nouveau. Remettre l'ancienne valeur rend le plan de nouveau valable.
+
+**Plage interdite (arrêté sécheresse) : à bien comprendre**
+- Elle agit sur le plan **proposé**. **Elle n'arrête pas Solem.** Tant qu'un plan conforme n'est pas validé et envoyé, Solem garde ses anciens horaires, même dans la plage.
+- Alerte « Solem arrose encore dans la plage interdite » : le pont l'a vu dans les programmes de Solem. Il ne sait pas si le programmateur est coupé, et ne le dit pas quand le plan est en erreur. À vérifier dans l'appli Solem.
+- La chaîne ne tient pas : pas de proposition ; la notification donne quand même l'heure de début qui irait. C'est à vous de la régler.
+- Au téléphone, les alertes de la plage sont en tête du message.
+- Une plage jamais réglée s'affiche 00:00 à 00:00 : régler « de » et « à », puis allumer l'interrupteur.
+- Avec `choix_jours: declare` (les jours restent ceux de Solem), le pont ne peut pas la garantir : plage, jours et écarts ne sont pas montrés.
+- **La recopier aussi dans `config/solem.yaml`** (`plage_interdite`) si elle doit durer : une version plus ancienne du pont ne lit que le fichier.
+
+### L'essayer (à blanc)
+1. Noter l'heure limite, la mettre une heure plus tôt. Elle doit rester affichée ; `sensor.pont_otf_reglages` dit 1.
+2. **Recalculer le plan**. La proposition porte « Réglages changés : … ». Ne pas répondre.
+3. Changer encore l'heure limite, puis toucher **Valider** : « En réel, cet envoi aurait été refusé : une interdiction a changé depuis le calcul… ».
+4. Bouton **Revenir au fichier** : l'heure notée revient, le capteur dit 0. **Recalculer le plan**.
+
 ## Avant la pose
 - Home Assistant 2025.6 ou plus récent, fuseau horaire Europe/Paris. Indispensable : depuis 2025.4, un bloc `variables` modifie une variable déjà définie plus haut dans le script ; le bilan de fin d'envoi en dépend.
+- Pont en 0.10.0 pour les réglages depuis Home Assistant (HA 2026.5 ou plus récent). Avec un pont plus ancien, le package marche comme avant, sans ce contrôle. **L'image du pont d'abord, le package ensuite.**
 - Pont en 0.4.1 pour ce package (recalcul en semaine, période dans la notification). Avec un pont plus ancien, le bouton un autre jour calcule encore la semaine suivante.
 - Pont en 0.2.3 au moins (en 0.2.2, le bouton « Recalculer » de la notification marche aussi, mais le pont ne retente pas un calcul quand Open-Meteo est en panne ; en 0.2.1, la notification n'a ni météo ni mm ; `MISE-EN-SERVICE.md`, § M) : `sensor.pont_otf_plan_semaine` et `button.pont_otf_recalculer_plan` existent.
 - L'application Home Assistant du téléphone, et l'intégration Solem (`solem_irrigation`), 0.12.0 ou plus pour envoyer les jours : `sensor.<programmateur>_programmation` existe, avec l'attribut `programs`. Autre nom : `capteur_programmation` dans `config/solem.yaml`.
@@ -91,7 +129,7 @@ Ne pas lancer **Ferme plan dimanche** un autre jour après un recalcul : il dira
 Comparer le message « Aurait envoyé » aux noms des programmes et aux stations de l'appli Solem : c'est le but de l'essai.
 
 ## Bouton « Recalculer » de la notification « pas de proposition »
-Il apparaît quand le plan du pont manque, est en erreur (par exemple « Open-Meteo a répondu 503 »), est celui d'un autre jour ou a plus de 6 h ; seulement le dimanche (ou le mercredi pour le plan corrigé), s'il reste au moins 10 minutes pour répondre et si `button.pont_otf_recalculer_plan` existe.
+Il apparaît quand le plan du pont manque, est en erreur (par exemple « Open-Meteo a répondu 503 »), est celui d'un autre jour, a plus de 6 h, ou date d'avant une nouvelle interdiction ; seulement le dimanche (ou le mercredi pour le plan corrigé), s'il reste au moins 10 minutes pour répondre et si `button.pont_otf_recalculer_plan` existe.
 Il n'apparaît pas pour « rien à proposer », « plan maintenu » ni un pont en panne (`sensor.pont_otf_etat` pas `ok`).
 Le toucher : « recalcul en cours », puis dans les 5 minutes une nouvelle notification, soit la proposition (Valider / Refuser, à blanc si l'interrupteur est allumé, même heure limite qu'avant), soit de nouveau « pas de proposition » avec le motif et le bouton.
 Il ne fait que relancer le **calcul** du pont : rien ne part vers Solem sans « Valider ».

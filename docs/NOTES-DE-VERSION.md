@@ -1,5 +1,16 @@
 # Notes de version
 
+## 0.10.0 (décembre 2026) : régler l'arrosage depuis Home Assistant
+- **Réglages dans l'appareil « Pont OTF »** : heures de jour et de nuit, plage interdite, jours interdits, écarts max, durées max, ordre des programmes, surface des lignes d'arbres. Ils passent devant les fichiers et sont gardés dans `donnees/reglages-<environnement>.json`. Bouton « Revenir au fichier ». Détails : `docs/ha/PLAN-SEMAINE.md`.
+- **Demande Home Assistant 2026.5 ou plus récent** (entités d'heure). Plus ancien : les heures ne s'affichent pas, le reste marche.
+- **Plage interdite** (nouveau, `plage_interdite` dans `config/solem.yaml` ou dans HA) : aucun arrosage du plan ne la touche. Chaîne trop longue : pas de proposition, et l'heure de début qui irait. **Elle n'arrête pas Solem** : alerte si Solem arrose encore dedans. Seulement avec `choix_jours: pont`.
+- **« Valider » refuse un plan calculé avant une nouvelle interdiction** (heure limite, nuit, jours, plage). Un refus de plus, aucun envoi de plus. Demande le nouveau package.
+- **Réglages changés dits dans la notification** ; le mercredi, un réglage changé depuis dimanche fait proposer le plan corrigé.
+- Réglage impossible ou incomplet : l'ancien sert, et c'est dit. Fichier des réglages abîmé : **pas de plan**, une alerte.
+- Le pont écoute de nouveaux sujets MQTT, les siens seulement ; il n'envoie toujours rien à Solem.
+- Mise à jour : l'image d'abord (`MISE-EN-SERVICE.md`, § J), puis le package. Rien à changer dans `config/`. **Retour à une version plus ancienne : les réglages faits dans HA ne comptent plus, plage interdite comprise** ; la recopier dans le fichier.
+- **Jamais essayé dans un vrai Home Assistant.** Paquet NAS pas publié avec ce lot.
+
 ## 0.9.0 (décembre 2026) : micro-aspersion des semis directs, alertes de recalcul
 - **Micro-aspersion pendant la levée.** Le pont lit dans OTF les séries en semis direct (lecture seule). Pendant les 21 jours après le semis, toute la station est calculée avec le système `micro_aspersion` : son intensité, sa dose max, son écart max. Une seule planche en levée suffit. Pas pour les engrais verts, ni pour une série dont OTF note déjà le système. Dit dans le plan à blanc et dans ses alertes ; attribut `semis_direct`.
 - **Réglage dans `config/zones.yaml`**, bloc `semis_direct` (`systeme`, `jours`, `types`) : absent, rien n'est déduit. **Secours à la main**, par vanne : `semis_direct: oui`, `non`, `auto` ou `{ du: …, au: … }`. Il passe devant OTF. Les 21 jours sont une hypothèse, à confirmer.

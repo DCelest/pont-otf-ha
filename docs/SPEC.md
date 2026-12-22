@@ -78,6 +78,8 @@ Une planche OTF non rattachée n'est jamais ignorée en silence : si son jardin 
 - Exceptions : `{ jardin, planche, systeme, paillage }` ; `jardin` est facultatif si la vanne n'arrose qu'un jardin.
 - Intensité inconnue : `null` (avertissement), jamais 0.
 
+**Réglages depuis Home Assistant** (lot 29, `src/reglages/`) : fichier, puis réglages HA par-dessus, puis contrôle complet, à chaque calcul (plan et bilan). Le pont écoute seulement `<racine>/reglage/<id>/set` des réglages qu'il montre, n'y écrit jamais, ignore les messages retenus. Le plan porte `interdictions` (texte) ; HA ne l'envoie que si `sensor.pont_otf_reglages` dit le même.
+
 **Planches absentes de `/bedList` (culture sur jardin entier)**. La documentation OTF (pages « Planches » : https://ouvretaferme.gitbook.io/ouvretaferme/endpoints/production/plan-de-la-ferme/planches et « Emplacements » : …/plan-de-culture/emplacements, lues le 9/12/2026) dit que les planches de remplissage, créées par OTF pour une culture posée sur un jardin entier, n'apparaissent pas dans `/bedList`. Chaque emplacement porte `zone`, `plot`, `length`, `width`, `area` (nullables). Règle du pont, pour chaque emplacement (`diagnostiquerEmplacements`) :
 - sans série → compté « sans série » ; série absente de `/seriesList` ou d'une autre saison → compté « série inconnue » ;
 - série connue et planche présente → cas normal ;

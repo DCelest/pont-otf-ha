@@ -1,11 +1,13 @@
 // Lot 29 (PROPOSITION-8) : réglages de l'arrosage depuis Home Assistant. Faux plan, fausse météo, faux broker.
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { parse, parseDocument } from 'yaml';
 import type { Zones } from '../src/kc/calcul.ts';
-import { preparerPlan } from '../src/plan/commande.ts';
+import type { PlanSemaine } from '../src/plan/calcul.ts';
+import { choisirPlanAPublier, ecrirePlan, fichierPlanPublie, preparerPlan } from '../src/plan/commande.ts';
+import { messagesPlan } from '../src/plan/messages.ts';
 import { commandePont } from '../src/publication/commande.ts';
 import { lireEnvironnement, sujetPermis, sujetReglageSet } from '../src/publication/sujets.ts';
 import { etatMqtt, lireValeur, type Definition } from '../src/reglages/definitions.ts';
@@ -330,6 +332,100 @@ describe('la gestion dans la boucle', () => {
     const m = x.g.messages();
     expect(m.filter((y) => y.charge === '').map((y) => y.sujet)).toEqual(['heure_limite', 'ordre_jour_1', 'ordre_jour_2'].flatMap((id) => [`homeassistant/${id === 'heure_limite' ? 'time' : 'select'}/pont_otf_dev/reglage_${id}/config`, `pont-otf-dev/reglage/${id}`]));
     expect(x.g.messages().some((y) => y.charge === '')).toBe(false);
+  });
+});
+
+describe('plan en attente et réglages changés (8d)', () => {
+  it("texte des interdictions : heure limite, nuit, jours, plage, brouillon ; une valeur remise revient au même texte", () => {
+    const b = banc(solemPont());
+    const depart = b.appliquer().interdictions;
+    expect(depart).toBe('heure limite 20:00 ; nuit 22:00 → 05:30 ; jours interdits : aucun ; plage interdite : aucune');
+    const change = (id: string, v: string) => { b.mettre(id, v); return b.appliquer().interdictions; };
+    expect(change('heure_limite', '19:00')).toContain('heure limite 19:00');
+    expect(change('heure_limite', '08:00')).toBe('heure limite 19:00 ; nuit 22:00 → 05:30 ; jours interdits : aucun ; plage interdite : aucune ; en attente : Heure limite du jour 08:00');
+    expect(change('heure_limite', '20:00')).toBe(depart);
+    expect(change('interdit_mardi', 'ON')).toContain('jours interdits : mardi');
+    expect(change('interdit_mardi', 'OFF')).toBe(depart);
+    // Plage pas active : rien d'interdit, le plan proposé reste bon.
+    expect([change('plage_de', '10:00'), change('plage_a', '18:00')]).toEqual([depart, depart]);
+    expect(change('plage_active', 'ON')).toContain('plage interdite : 10:00 → 18:00');
+    // Une durée max ou un ordre n'est pas une interdiction.
+    b.mettre('plage_active', 'OFF');
+    expect(change('duree_max_programmateur_a_programme_a', '30')).toBe(depart);
+    expect(banc(SOLEM).appliquer().interdictions).toBe('heure limite 20:00');
+    expect(appliquerReglages(memoireVide(), {}, ZONES).interdictions).toBeNull();
+  });
+
+  const demander = (d: string, type: 'dimanche' | 'mercredi' | 'recalcul', date: string) => preparerPlan({ racine: d, env: ENV, type, date, lecture: 'charger' });
+  const regler8 = (d: string, valeurs: Record<string, string>) => {
+    const b = banc(SOLEM);
+    for (const [id, v] of Object.entries(valeurs)) expect(b.mettre(id, v).refus).toBeNull();
+    ecrireMemoire(d, 'dev', b.memoire());
+  };
+  it('le plan porte le texte du capteur, à l\'identique ; fichier abîmé : capteur « inconnu », donc plan refusé par HA', async () => {
+    const d = racine();
+    regler8(d, { heure_limite: '19:00' });
+    const plan = await demander(d, 'dimanche', '2027-06-13');
+    const g = creerGestion({ racine: d, env: ENV, environnement: dev, maintenant: () => JEUDI, ecrire: () => {} });
+    const capteur = () => (JSON.parse(g.messages().find((m) => m.sujet === 'pont-otf-dev/reglages')!.charge) as EtatReglages).interdictions;
+    const publie = JSON.parse(messagesPlan(dev, plan).etats.at(-1)!.charge) as Record<string, unknown>;
+    expect([publie.interdictions, capteur()]).toEqual(['heure limite 19:00', 'heure limite 19:00']);
+    expect(publie).not.toHaveProperty('reglages');
+    regler8(d, { heure_limite: '18:00' });
+    expect(capteur()).not.toBe(publie.interdictions);
+    writeFileSync(fichierReglages(d, 'dev'), '{');
+    expect(capteur()).toBeNull();
+  });
+  it("réglages changés depuis le dernier plan publié : dits une fois ; un plan en erreur ne les fait pas oublier", async () => {
+    const d = racine();
+    const publier = (p: PlanSemaine) => writeFileSync(fichierPlanPublie(d, dev), JSON.stringify(p));
+    const p1 = await demander(d, 'dimanche', '2027-06-13');
+    expect(p1.reglages_changes).toEqual([]);
+    ecrirePlan(d, p1); // crée donnees/
+    publier(p1);
+    regler8(d, { heure_limite: '19:00', surface_lignes_exemple_verger_1: '50' });
+    const enErreur = await preparerPlan({ racine: d, env: { ...ENV, SOURCE_METEO: 'autre' }, type: 'dimanche', lecture: 'charger' });
+    expect([enErreur.erreur !== null, enErreur.reglages]).toEqual([true, p1.reglages]);
+    publier(enErreur);
+    const p2 = await demander(d, 'dimanche', '2027-06-13');
+    expect(p2.reglages_changes).toEqual(['Heure limite du jour : 20:00 → 19:00', 'Surface des lignes : exemple_verger_1 : 40 m² → 50 m² (le bilan du sol relit aussi ses derniers jours avec cette surface)']);
+    publier(p2);
+    expect((await demander(d, 'dimanche', '2027-06-13')).reglages_changes).toEqual([]);
+  });
+  it("npm run plan : le capteur « Réglages » part avant le plan, avec le même texte, même si le fichier vient de changer", async () => {
+    const d = racine();
+    const broker = await demarrerFauxBroker();
+    try {
+      const env = { ...ENV, MQTT_URL: broker.url };
+      const { commandePlan } = await import('../src/plan/commande.ts');
+      await commandePlan({ racine: d, env, args: ['--date=2027-06-13'], ecrire: () => {} }, { delaiMs: 0 });
+      const sujets = broker.recus.map((m) => m.sujet);
+      expect(sujets.indexOf('pont-otf-dev/reglages')).toBeGreaterThanOrEqual(0);
+      expect(sujets.indexOf('pont-otf-dev/reglages')).toBeLessThan(sujets.indexOf('pont-otf-dev/plan_semaine'));
+      const lire = (s: string) => (JSON.parse(broker.retenus.get(s)!) as { interdictions: string }).interdictions;
+      expect(lire('pont-otf-dev/reglages')).toBe(lire('pont-otf-dev/plan_semaine'));
+    } finally {
+      await broker.fermer();
+    }
+  });
+  it('recalcul sans proposition : les alertes de la plage restent dites avec le plan gardé', () => {
+    const d = racine();
+    const valide = { type: 'dimanche', debut: '2027-06-14', fin: '2027-06-20', calcule_le: '2027-06-13T16:00:00.000Z', environnement: 'dev', source_otf: 'faux', erreur: null, envois: [{}], vannes: [], alertes: [] } as unknown as PlanSemaine;
+    mkdirSync(path.dirname(fichierPlanPublie(d, dev)), { recursive: true });
+    writeFileSync(fichierPlanPublie(d, dev), JSON.stringify(valide));
+    const vide = { ...valide, type: 'recalcul', date_du_calcul: '2027-06-15', debut: '2027-06-15', origine: 'bouton', envois: [], sans_proposition: [], alertes: ['Solem arrose encore dans la plage interdite (10:00 → 18:00) : x.', 'Jours et heures non proposés : y. Pour 98 min : début à 08:22 au plus tard.', 'Autre chose.'] } as unknown as PlanSemaine;
+    const r = choisirPlanAPublier(d, dev, vide, () => {});
+    expect([r.garde, r.plan.recalcul_sans_proposition?.alertes]).toEqual([true, vide.alertes.slice(0, 2)]);
+  });
+  it('mercredi, sans autre écart : réglages changés depuis dimanche → plan corrigé proposé, jamais « maintenu »', async () => {
+    const d = racine();
+    ecrirePlan(d, await demander(d, 'dimanche', '2027-06-13'));
+    const avant = await demander(d, 'mercredi', '2027-06-16');
+    regler8(d, { heure_limite: '19:00' });
+    const apres = await demander(d, 'mercredi', '2027-06-16');
+    expect(apres.alertes.join()).toContain('Réglages changés depuis le plan du dimanche : Heure limite du jour : 20:00 → 19:00');
+    expect([avant.reference !== null, avant.alertes.join().includes('Réglages changés')]).toEqual([true, false]);
+    expect([apres.a_proposer, apres.alertes.join().includes('maintenu')]).toEqual([true, false]);
   });
 });
 

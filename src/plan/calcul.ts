@@ -16,6 +16,7 @@ import { codesJours, joursLisibles, trierJours, type JoursStation } from './freq
 import { choisirJours, type EtatProgramme, type ProgrammePont, type ResultatChoix } from './jours-pont.ts';
 import { cleProgramme, enchainer, heure as heureLisible, minutes, type EnchainementPlan } from './enchainement.ts';
 import { arrosagesDeNuit, chaineNuitPlan, choisirNuits, joursSolem, nuitDeChangementHeure, nuitsInterdites, nuitsLisibles, type ChaineNuitPlan, type ResultatNuits } from './nuit.ts';
+import type { ReglageEffectif } from '../reglages/memoire.ts';
 import { plageActive } from './plage.ts';
 import { semisLisible, type SemisVanne } from '../kc/semis.ts';
 import { intensiteVanne, lignesConnues } from '../zones/intensite.ts';
@@ -223,10 +224,16 @@ export type PlanSemaine = {
    * déjà été ajouté. Gardé dans donnees/ (pas publié) : un recalcul écrase le précédent, pas ce qu'il savait.
    */
   jours_semaine?: Array<{ interrupteur: string; programme: string } & JoursGardes>;
+  /** Lot 29 : ce que le pont interdisait au moment du calcul, en clair. HA n'envoie pas ce plan si le texte a changé. */
+  interdictions?: string | null;
+  /** Lot 29 : réglages changés depuis le plan d'avant (« Heure limite du jour : 20:00 → 19:00 »). */
+  reglages_changes?: string[];
+  /** Lot 29 : les réglages de ce plan, gardés dans donnees/ (pas publiés) pour la comparaison suivante. */
+  reglages?: ReglageEffectif[];
   vannes: VannePlan[];
 };
 
-export type RecalculRefuse = { calcule_le: string; type: TypePlan; debut: string; fin: string; origine: OrigineCalcul | null; motif: string };
+export type RecalculRefuse = { calcule_le: string; type: TypePlan; debut: string; fin: string; origine: OrigineCalcul | null; motif: string; /** Lot 29 : alertes de ce calcul à dire quand même. */ alertes?: string[] };
 
 /** Le lundi de la semaine d'une date (lundi → dimanche). */
 export function lundiDe(date: string): string {
@@ -333,6 +340,8 @@ export type EntreePlan = {
   heure?: string | null;
   /** Lot 27b, mercredi et recalcul : les autres plans de la même semaine, mêmes sources, pour garder leurs jours. */
   plansDeLaSemaine?: PlanSemaine[];
+  /** Lot 29, mercredi : réglages changés depuis le plan du dimanche comparé : le plan corrigé est alors proposé. */
+  changesDepuisDimanche?: string[];
 };
 
 export function calculerPlan(e: EntreePlan): PlanSemaine {
@@ -720,12 +729,15 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
   if (aZero.length) alertes.push(`Besoin 0 mm, 0 min proposé malgré des cultures (plus d'arrosage par ce programme jusqu'au prochain plan validé) : ${aZero.map((v) => v.vanne).join(', ')}.`);
   const depassent = vannes.filter((v) => v.depasse === true);
   // Recalcul (lot 25) : demandé par le maraîcher, proposé dès qu'il a un envoi, comme le dimanche.
-  const a_proposer = e.type === 'mercredi' ? reference !== null && envois.length > 0 && depassent.length > 0 : envois.length > 0;
+  const changes = e.changesDepuisDimanche ?? [];
+  const a_proposer = e.type === 'mercredi' ? reference !== null && envois.length > 0 && (depassent.length > 0 || changes.length > 0) : envois.length > 0;
   if (e.type === 'mercredi' && reference) {
     const ecarts = depassent.filter((v) => !nouvelles.includes(v.vanne));
     if (ecarts.length) alertes.push(`Écart au plan du dimanche au-delà de ${seuils.ecart_pct} % et ${seuils.ecart_mm} mm : ${ecarts.map((v) => v.vanne).join(', ')}.`);
     if (nouvelles.length) alertes.push(`Proposée ce mercredi, pas dans le plan du dimanche : ${nouvelles.join(', ')}.`);
-    if (!depassent.length) alertes.push('Plan du dimanche maintenu (aucun écart au-delà des seuils).');
+    // Lot 29 : les durées du dimanche ont été calculées avec d'autres réglages.
+    if (changes.length) alertes.push(`Réglages changés depuis le plan du dimanche : ${changes.join(' ; ')}.`);
+    if (!depassent.length && !changes.length) alertes.push('Plan du dimanche maintenu (aucun écart au-delà des seuils).');
   }
   return {
     type: e.type, semaine, debut: jours[0] ?? semaine, fin: jours.at(-1) ?? semaine, calcule_le: e.calculeLe.toISOString(), date_du_calcul: e.date,

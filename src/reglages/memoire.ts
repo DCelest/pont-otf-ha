@@ -4,6 +4,8 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Zones } from '../kc/calcul.ts';
+import { trierJours } from '../plan/frequence.ts';
+import { plageActive, plageLisible } from '../plan/plage.ts';
 import { validerSolem, type Solem } from '../plan/solem.ts';
 import type { NomEnv } from '../publication/sujets.ts';
 import { estObjet } from '../zones/commun.ts';
@@ -145,14 +147,47 @@ export type Application = {
   /** À dire dans les alertes du plan et du capteur « Réglages ». */
   alertes: string[];
   definitions: Definition[];
+  /** Ce que le pont interdit, en clair (`texteInterdictions`) ; `null` : pas connu (config en erreur). */
+  interdictions: string | null;
+  /** Chaque réglage tel qu'il compte vraiment (HA ou fichier) : comparé d'un plan au suivant. */
+  effectifs: ReglageEffectif[];
 };
+
+export type ReglageEffectif = { id: string; nom: string; valeur: string };
+
+/** « Heure limite du jour : 20:00 → 19:00 ». Sans plan d'avant, ou réglage apparu depuis : rien. */
+export function reglagesChanges(avant: ReglageEffectif[] | undefined, maintenant: ReglageEffectif[], definitions: Definition[] = []): string[] {
+  return maintenant.flatMap((r) => {
+    const a = avant?.find((x) => x.id === r.id);
+    const note = definitions.find((d) => d.id === r.id)?.note;
+    return a && a.valeur !== r.valeur ? [`${r.nom} : ${a.valeur} → ${r.valeur}${note ? ` (${note})` : ''}`] : [];
+  });
+}
+
+/**
+ * Ce que le pont interdit maintenant : heure limite, nuit, jours, plage, et les heures en attente (brouillon). Le plan porte le
+ * texte du moment de son calcul ; Home Assistant n'envoie que si le capteur « Réglages » dit encore exactement le même.
+ */
+function texteInterdictions(solem: Solem, attente: string[]): string {
+  const e = solem.enchainement;
+  const plage = plageActive(solem);
+  const jours = trierJours(solem.frequence?.jours_interdits ?? []);
+  const morceaux = [
+    ...(e ? [`heure limite ${e.heure_limite ?? 'aucune'}`] : []),
+    ...(e?.nuit ? [`nuit ${e.nuit.debut} → ${e.nuit.fin}`] : []),
+    ...(solem.choix_jours === 'pont' ? [`jours interdits : ${jours.join(', ') || 'aucun'}`, `plage interdite : ${plage ? plageLisible(plage) : 'aucune'}`] : []),
+    ...(attente.length ? [`en attente : ${attente.join(', ')}`] : []),
+  ];
+  return morceaux.join(' ; ') || 'aucune';
+}
 
 /** Fichier, puis réglages de HA par-dessus, puis contrôle complet. Une erreur : pas de plan, jamais une valeur devinée. */
 export function appliquerReglages(m: Memoire, solemBrut: unknown, zones: Zones): Application {
   const seul = validerSolem(solemBrut, zones.vannes.map((v) => v.entite));
-  if (!seul.solem) return { ...seul, zones, alertes: [], definitions: [] };
+  if (!seul.solem) return { ...seul, zones, alertes: [], definitions: [], interdictions: null, effectifs: [] };
   const defs = definitions(seul.solem, zones);
-  const cible = poser({ solem: solemBrut as Record<string, unknown>, zones }, defs, retenus(m, defs));
+  const enVigueur = retenus(m, defs);
+  const cible = poser({ solem: solemBrut as Record<string, unknown>, zones }, defs, enVigueur);
   const v = controler(cible, seul.solem.enchainement !== null);
   const alertes: string[] = [];
   const caches = nonMontres(seul.solem, zones);
@@ -169,5 +204,7 @@ export function appliquerReglages(m: Memoire, solemBrut: unknown, zones: Zones):
   const orphelins = Object.keys(m.valeurs).filter((id) => !defs.some((d) => d.id === id) && !/^ordre_(jour|nuit)_/.test(id));
   if (orphelins.length) alertes.push(`Réglages de Home Assistant sans objet dans la config, ignorés : ${orphelins.join(', ')}.`);
   const erreurs = v.erreurs.map((x) => `avec les réglages de Home Assistant (« Revenir au fichier » les efface), ${x}`);
-  return { solem: v.solem, zones: cible.zones, erreurs, avertissements: v.avertissements, alertes, definitions: defs };
+  const effectifs = defs.map((d) => ({ id: d.id, nom: d.nom, valeur: lisible(d, enVigueur.get(d.id) ?? d.fichier) }));
+  const attente = m.complets.heures ? deGroupe(defs, 'heures').filter((d) => valeurMontree(m, defs, d) !== (enVigueur.get(d.id) ?? d.fichier)).map((d) => `${d.nom} ${lisible(d, valeurMontree(m, defs, d))}`) : [];
+  return { solem: v.solem, zones: cible.zones, erreurs, avertissements: v.avertissements, alertes, definitions: defs, interdictions: v.solem ? texteInterdictions(v.solem, attente) : null, effectifs };
 }

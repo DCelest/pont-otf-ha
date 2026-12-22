@@ -1,6 +1,8 @@
 # PROPOSITION-8 : régler l'arrosage depuis Home Assistant
 
-22/12/2026, lot 28. **À valider par le maraîcher. Aucun code écrit.** Suite de `docs/PROPOSITION-7.md` § 5. Tout exemple est inventé ou générique.
+22/12/2026, lot 28. **Faite au lot 29 (version 0.10.0) avec les réponses par défaut du § 8** ; une autre réponse du maraîcher l'emporte.
+Écarts avec ce texte : fichier `donnees/reglages-<environnement>.json` ; la durée max va jusqu'à 235 min (240 moins la pause d'ouverture de vanne), ou plus si le fichier dit plus ; plage jamais réglée affichée 00:00 ; plage active avec `choix_jours: declare` : refusée, pas de plan ; faite avant la semaine à blanc (question 9), à la demande de travail du 22/12.
+ Suite de `docs/PROPOSITION-7.md` § 5. Tout exemple est inventé ou générique.
 
 ## 0. En bref
 - Les réglages de tous les jours deviennent des entités de l'appareil « Pont OTF » dans HA : heures, plage interdite, jours interdits, durées max, écarts max, ordre, surfaces.

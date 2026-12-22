@@ -23,7 +23,8 @@ import { lireYaml } from '../zones/commun.ts';
 import { calculerPlan, lundiDe, planEnErreur, typeDuJour, type OrigineCalcul, type PlanSemaine, type TypePlan } from './calcul.ts';
 import { discoveryPlanCommune, etatSansPlan, EXPIRE_PLAN_S, messagesPlan } from './messages.ts';
 import { alertesPlage } from './plage.ts';
-import { appliquerReglages, lireMemoire } from '../reglages/memoire.ts';
+import { appliquerReglages, lireMemoire, reglagesChanges, type ReglageEffectif } from '../reglages/memoire.ts';
+import { capteurReglages } from '../reglages/gestion.ts';
 import { lignesBilan, preparerBilanSol, retenirBilanPublie, type DemandeBilan, type EntreesBilan } from '../sol/commande.ts';
 import type { BilanSol } from '../sol/calcul.ts';
 import { messagesBilan } from '../sol/messages.ts';
@@ -172,6 +173,16 @@ function enregistrer(racine: string, plan: PlanSemaine, ecrire: (l: string) => v
  */
 export const fichierPlanPublie = (racine: string, env: Environnement) => path.join(racine, 'donnees', `plan-publie-${env.nom}.json`);
 
+/** Lot 29 : les réglages du dernier plan publié. Un plan en erreur garde ceux d'avant : un changement n'est jamais oublié. */
+function lireReglagesDAvant(racine: string, env: Environnement): ReglageEffectif[] | undefined {
+  try {
+    const r = (JSON.parse(readFileSync(fichierPlanPublie(racine, env), 'utf8')) as PlanSemaine).reglages;
+    return Array.isArray(r) ? r : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function retenirPlanPublie(racine: string, env: Environnement, plan: PlanSemaine, ecrire: (l: string) => void): void {
   if (!ecrireJson(fichierPlanPublie(racine, env), plan)) ecrire("donnees/ non modifiable : le dernier plan publié n'est pas retenu.");
 }
@@ -215,10 +226,12 @@ export async function preparerPlanDetail(d: DemandePlan): Promise<{ plan: PlanSe
   let bilan: BilanSol | null = null;
   const maintenant = d.maintenant ?? new Date();
   const date = d.date ?? d.jourDuRendezVous ?? aujourdhui(maintenant);
+  let reglagesDAvant: ReglageEffectif[] | undefined;
   const contexte: Parameters<typeof planEnErreur>[4] = { environnement: (d.env.PONT_ENV ?? '').trim() || 'dev' };
   try {
     const environnement = lireEnvironnement(d.env.PONT_ENV);
     contexte.environnement = environnement.nom;
+    reglagesDAvant = lireReglagesDAvant(d.racine, environnement);
     const source = lireSource(d.env.SOURCE_OTF);
     contexte.source_otf = source;
     const sourceMeteo = lireSourceMeteo(d.env.SOURCE_METEO);
@@ -271,14 +284,15 @@ export async function preparerPlanDetail(d: DemandePlan): Promise<{ plan: PlanSe
       heure: heureDuCalcul(date, maintenant),
       ...(d.type !== 'dimanche' ? { plansDeLaSemaine: lirePlansGardes(d.racine, { otf: source, meteo: sourceMeteo, environnement: environnement.nom }) } : {}),
       ...(d.bilan ? { bilan } : {}),
+      ...(reference ? { changesDepuisDimanche: reglagesChanges(reference.reglages, v.effectifs) } : {}),
       kcDuJour: lu.kcDuJour,
       sources: { otf: source, environnement: environnement.nom },
     });
     const age = (maintenant.getTime() - Date.parse(plan.lueLe)) / 3_600_000;
     if (age > AGE_PLAN_OTF_ALERTE_H) resultat.alertes.unshift(`Plan OTF lu le ${plan.lueLe} (plus de ${AGE_PLAN_OTF_ALERTE_H} h) : les Kc peuvent être dépassés.`);
     // Lot 29 : la restriction d'eau d'abord (la fin d'une longue notification peut être coupée).
-    resultat.alertes.unshift(...alertesPlage(v.solem, lu.programmesLus ?? null));
-    resultat.alertes.push(...v.alertes);
+    resultat.alertes.unshift(...alertesPlage(v.solem, lu.programmesLus ?? null), ...v.alertes);
+    Object.assign(resultat, { interdictions: v.interdictions, reglages: v.effectifs, reglages_changes: reglagesChanges(reglagesDAvant, v.effectifs, v.definitions) });
     resultat.alertes.push(...v.avertissements.map((a) => `${nomSolem} : ${a}`));
     resultat.origine = d.origine ?? null;
     return { plan: resultat, cause: null, lu, bilan };
@@ -287,7 +301,7 @@ export async function preparerPlanDetail(d: DemandePlan): Promise<{ plan: PlanSe
     const brut = e instanceof Error ? e.message : 'erreur inconnue';
     const message = masquer(brut.split(d.racine + path.sep).join('').split(d.racine).join(''), d.env);
     if (!lu.zones) lu.erreur = message;
-    return { plan: { ...planEnErreur(d.type, date, maintenant, message, contexte), origine: d.origine ?? null }, cause: e, lu, bilan };
+    return { plan: { ...planEnErreur(d.type, date, maintenant, message, contexte), origine: d.origine ?? null, ...(reglagesDAvant ? { reglages: reglagesDAvant } : {}) }, cause: e, lu, bilan };
   }
 }
 
@@ -333,6 +347,7 @@ export function lignesPlan(plan: PlanSemaine, detail: boolean): string[] {
       else lignes.push(`  ${v.vanne} : sans proposition (${v.raison}), besoin ${mm(v.besoin_mm)}`);
     }
   }
+  if (plan.reglages_changes?.length) lignes.push(`Réglages changés : ${plan.reglages_changes.join(' ; ')}`);
   for (const a of plan.alertes) lignes.push(`Alerte : ${a}`);
   return lignes;
 }
@@ -351,6 +366,9 @@ export type OptionsPlan = {
   origine?: OrigineCalcul;
 };
 
+/** Lot 29 : ce qu'il faut dire même quand aucun plan ne part : plage interdite, heures qui ne tiennent pas (et le début qui irait). */
+const alertesARetenir = (plan: PlanSemaine) => plan.alertes.filter((a) => /plage interdite|heures non proposées|heures non proposés/i.test(a));
+
 /**
  * Lot 25 : un recalcul (bouton ou `npm run plan`) sans proposition ne remplace jamais un plan valide encore en cours :
  * celui-ci est gardé (ni donnees/plan-<type>.json ni le plan publié ne changent) et republié avec le motif
@@ -365,7 +383,7 @@ export function choisirPlanAPublier(racine: string, env: Environnement, plan: Pl
   if (!valide || valide.fin < plan.fin || valide.source_otf !== plan.source_otf) return { plan, garde: false };
   const motif = motifSansProposition(plan);
   ecrire(`Recalcul sans proposition (${motif}) : le plan valide calculé le ${valide.calcule_le} (${valide.type}, ${valide.debut} → ${valide.fin}) ${aBlanc ? 'serait gardé (à blanc)' : 'est gardé et republié'}.`);
-  const refuse = { calcule_le: plan.calcule_le, type: plan.type, debut: plan.debut, fin: plan.fin, origine: plan.origine, motif };
+  const refuse = { calcule_le: plan.calcule_le, type: plan.type, debut: plan.debut, fin: plan.fin, origine: plan.origine, motif, alertes: alertesARetenir(plan) };
   return { plan: { ...valide, recalcul_sans_proposition: refuse }, garde: true };
 }
 
@@ -464,7 +482,8 @@ export async function tachePlan(appel: Appel, environnement: Environnement, regl
   const duPlan = messagesPlan(environnement, choix.plan);
   const duBilan = bilan ? messagesBilan(environnement, bilan) : { discovery: [], etats: [] };
   // Le capteur commun du plan reste le dernier état envoyé.
-  const messages = { discovery: [...duPlan.discovery, ...duBilan.discovery], etats: [...duBilan.etats, ...duPlan.etats] };
+  const r = capteurReglages({ racine: appel.racine, env: appel.env, environnement });
+  const messages = { discovery: [...duPlan.discovery, ...duBilan.discovery, r.discovery], etats: [r.etat, ...duBilan.etats, ...duPlan.etats] };
   for (let essai = 1; ; essai += 1) {
     try {
       await publier(reglages, environnement, messages, options.delaiMs);
@@ -525,7 +544,8 @@ export async function commandePlan(appel: Appel, options: OptionsPlan = {}): Pro
   if (bilan.erreur === null && !retenirBilanPublie(appel.racine, environnement, bilan)) ecrire("donnees/ non modifiable : le dernier bilan publié n'est pas retenu.");
   const duPlan = messagesPlan(environnement, choix.plan);
   const duBilan = messagesBilan(environnement, bilan);
-  const messages = { discovery: [...duPlan.discovery, ...duBilan.discovery], etats: [...duBilan.etats, ...duPlan.etats] };
+  const r = capteurReglages({ racine: appel.racine, env: appel.env, environnement });
+  const messages = { discovery: [...duPlan.discovery, ...duBilan.discovery, r.discovery], etats: [r.etat, ...duBilan.etats, ...duPlan.etats] };
   await publier(reglages, environnement, messages, options.delaiMs);
   ecrire(`Plan et bilan du sol envoyés : ${messages.discovery.length} messages de discovery, ${messages.etats.length} états.`);
   return plan.erreur ? 1 : 0;

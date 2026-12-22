@@ -4,7 +4,9 @@
 # lot 26, pont 0.5.0 : heures de départ enchaînées (start_times), envoyées avec les durées, seulement si tout le permet ;
 # lot 27d, pont 0.8.0 : jours d'arrosage choisis par le pont, envoyés avec heures et durées, programme complet ou rien,
 # contrôlés avant et relus après dans le capteur de programmation du programmateur, intégration Solem 0.12.0 ou plus ;
-# lot 28, pont 0.9.0 : programmateur « en attente » (Bluetooth ?) dit en première ligne de la notification).
+# lot 28, pont 0.9.0 : programmateur « en attente » (Bluetooth ?) dit en première ligne de la notification ;
+# lot 29, pont 0.10.0 : un plan calculé avant une nouvelle interdiction (heure limite, nuit, jours, plage) n'est ni proposé ni
+# envoyé ; réglages changés dits dans la notification. Entités de réglage du pont : Home Assistant 2026.5 ou plus récent).
 # MODÈLE GÉNÉRIQUE : une seule ligne à adapter, marquée « À ADAPTER » (le téléphone). Pose et essai : PLAN-SEMAINE.md.
 #
 # Le pont calcule et publie sensor.pont_otf_plan_semaine ; ce package le propose, et n'envoie qu'après « Valider ».
@@ -164,6 +166,7 @@ automation:
                     {% macro jour(d) %}{{ (d | string)[8:10] ~ '/' ~ (d | string)[5:7] }}{% endmacro -%}
                     Recalcul du {{ jour(refus.debut) }} au {{ jour(refus.fin) }} sans proposition : {{ refus.motif }}.
                     Le plan d'avant (du {{ jour(trigger.to_state.attributes.debut) }} au {{ jour(trigger.to_state.attributes.fin) }}) reste en place. Solem garde ses durées.
+                    {{ ('Alertes : ' ~ refus.alertes | join(' / ')) if refus.alertes | default([], true) else '' }}
               - action: logbook.log
                 data:
                   name: "Plan d'arrosage"
@@ -323,6 +326,8 @@ script:
               'choix_jours': state_attr('sensor.pont_otf_plan_semaine', 'choix_jours'),
               'resume': state_attr('sensor.pont_otf_plan_semaine', 'resume'),
               'enchainement': state_attr('sensor.pont_otf_plan_semaine', 'enchainement'),
+              'interdictions': state_attr('sensor.pont_otf_plan_semaine', 'interdictions'),
+              'reglages_changes': state_attr('sensor.pont_otf_plan_semaine', 'reglages_changes') or [],
               'alertes': state_attr('sensor.pont_otf_plan_semaine', 'alertes') or [],
               'sans_proposition': state_attr('sensor.pont_otf_plan_semaine', 'sans_proposition') or []
             } }}
@@ -351,14 +356,18 @@ script:
           # Lot 25 (ND) : le plan du dimanche comparé par le pont est-il celui qui a été validé ? Sinon (refusé, sans réponse,
           # absent), Solem n'a pas les durées de la semaine : le plan corrigé est proposé en entier, jamais « maintenu ».
           ref_validee: "{{ plan.reference is mapping and (plan.reference.calcule_le | default('') | string | trim) not in ['', 'None'] and states('input_text.ferme_plan_dernier_valide') == (plan.reference.calcule_le | string) }}"
+          # Lot 29 : heure limite, nuit, jours ou plage interdits changés depuis le calcul (texte du plan et du pont comparés à
+          # l'identique). Pont illisible : changé aussi, au moindre doute. Plan sans ce texte (pont d'avant 0.10.0) : pas de contrôle.
+          interdiction_changee: "{{ plan.interdictions is not none and state_attr('sensor.pont_otf_reglages', 'interdictions') != plan.interdictions }}"
           a_proposer_ha: "{{ plan.a_proposer is true or (plan.type == 'mercredi' and not plan.erreur and not ref_validee and plan.envois | length > 0) }}"
-          maintenu: "{{ plan.type == 'mercredi' and type_plan | default('') == 'mercredi' and not plan.erreur and plan.reference is not none and plan.a_proposer is false and ref_validee }}"
+          maintenu: "{{ plan.type == 'mercredi' and type_plan | default('') == 'mercredi' and not plan.erreur and plan.reference is not none and plan.a_proposer is false and ref_validee and plan.envois | length > 0 }}"
           raison: >-
             {% if not is_state('sensor.pont_otf_etat', 'ok') %}état du pont : {{ states('sensor.pont_otf_etat') }}
             {% elif plan.calcule_le is none %}aucun plan reçu du pont
             {% elif plan.erreur %}plan non calculé ({{ plan.erreur }})
             {% elif plan.type != type_plan | default('') %}le plan du pont est celui du {{ plan.type }}, pas celui du {{ type_plan | default('?') }}
             {% elif age_h < -0.1 or age_h >= 6 %}plan calculé il y a {{ age_h }} h (moins de 6 h demandé)
+            {% elif interdiction_changee %}une interdiction (heure limite, nuit, jours ou plage) a changé dans les réglages du pont depuis le calcul, ou n'est plus lisible : recalculer le plan
             {% elif maintenu %}plan maintenu, aucun écart au-delà des seuils
             {% elif not a_proposer_ha or plan.envois | length == 0 %}rien à proposer (aucune station){{ (' : ' ~ plan.resume) if plan.choix_jours == 'pont' and plan.resume else '' }}
             {% elif secondes < 60 %}trop tard pour répondre
@@ -371,7 +380,7 @@ script:
           # jour, le pont calculerait une autre semaine) ; s'il reste 10 min pour répondre ; si le bouton du pont existe.
           bouton_recalculer: >-
             {{ true if (raison != 'ok' and is_state('sensor.pont_otf_etat', 'ok')
-                        and (plan.calcule_le is none or plan.erreur or plan.type != type_plan | default('') or age_h < -0.1 or age_h >= 6)
+                        and (plan.calcule_le is none or plan.erreur or plan.type != type_plan | default('') or age_h < -0.1 or age_h >= 6 or interdiction_changee)
                         and bon_jour
                         and secondes >= 600
                         and state_attr('button.pont_otf_recalculer_plan', 'friendly_name') is not none
@@ -385,6 +394,13 @@ script:
             {{ "le recalcul n'a rien proposé (" ~ refus.motif ~ "), le plan d'avant reste ; " if frais
                else "après « Recalculer », le pont n'a pas publié de nouveau plan en 5 min ; " if relance_faite and recalcul_vu | default(false) != true
                else '' }}{{ raison }}
+          # Lot 29 : pas de proposition, mais la plage interdite et l'heure de début qui irait sont dites quand même.
+          suite: >-
+            {% set frais = relance_faite and refus is mapping and as_timestamp(refus.calcule_le | default(none), 0) > as_timestamp(now()) - 600 %}
+            {% set a = refus.alertes | default([], true) if frais
+               else plan.alertes | select('search', 'plage interdite', ignorecase=True) | list if raison.startswith('plan maintenu')
+               else plan.alertes if raison.startswith('rien à proposer') else [] %}
+            {{ (' Alertes : ' ~ a | join(' / ')) if a else '' }}
       - if:
           - condition: template
             value_template: "{{ raison != 'ok' }}"
@@ -396,21 +412,21 @@ script:
           # « Plan maintenu » : seulement le journal de bord, sauf si on vient de toucher « Recalculer » (il faut une réponse).
           - if:
               - condition: template
-                value_template: "{{ not raison.startswith('plan maintenu') or relance_faite }}"
+                value_template: "{{ not raison.startswith('plan maintenu') or relance_faite or suite | length > 0 }}"
             then:
               - action: persistent_notification.create
                 data:
                   notification_id: ferme_plan_propose
                   title: "Plan d'arrosage : pas de proposition"
                   message: >-
-                    {{ motif }}. Solem garde ses durées.{{ ' Sur le téléphone : « Recalculer » relance le calcul du pont.' if bouton_recalculer else '' }}
+                    {{ motif }}. Solem garde ses durées.{{ suite }}{{ ' Sur le téléphone : « Recalculer » relance le calcul du pont.' if bouton_recalculer else '' }}
               - action: script.turn_on
                 target:
                   entity_id: script.ferme_plan_prevenir
                 data:
                   variables:
                     titre: "Plan d'arrosage : pas de proposition"
-                    texte: "{{ motif }}. Solem garde ses durées."
+                    texte: "{{ (motif ~ '. Solem garde ses durées.' ~ suite) | truncate(1800, true, '… (suite dans Home Assistant)') }}"
                     etiquette: ferme_plan
                     boutons: >-
                       {{ [{'action': action_recalculer, 'title': 'Recalculer'}] if bouton_recalculer else [] }}
@@ -456,6 +472,10 @@ script:
             {% if plan.meteo %}{{ (periode | capitalize) if periode else 'Période' }}{{ methode }} : ET0 {{ n(plan.meteo.et0_mm) }} mm, pluie prévue {{ n(plan.meteo.pluie_mm) }} mm (utile {{ n(plan.meteo.pluie_utile_mm) }}){% endif %}
           ligne_validation: >-
             {{ 'Plan du dimanche pas validé (ou absent) : plan corrigé proposé en entier' if plan.type == 'mercredi' and not ref_validee else '' }}
+          # Lot 29 : la plage interdite en tête (la fin d'une longue notification est coupée au téléphone).
+          ligne_plage: "{{ plan.alertes | select('search', 'plage interdite', ignorecase=True) | join(' / ') }}"
+          # Lot 29 : réglages changés dans Home Assistant (ou le fichier) depuis le plan d'avant.
+          ligne_reglages: "{{ ('Réglages changés : ' ~ plan.reglages_changes | join(' ; ')) if plan.reglages_changes else '' }}"
           # Lot 27d : « Valider » envoie aussi les jours.
           ligne_jours: >-
             {{ "« Valider » envoie jours, heures et durées (programme complet ou rien)" if plan.choix_jours == 'pont' else '' }}
@@ -514,18 +534,19 @@ script:
       - variables:
           # Téléphone : une ligne par programme, pas de ligne vide ; le plus utile d'abord, car la fin peut être coupée.
           texte_court: >-
-            {% set ns = namespace(l=[ligne_attente, ligne_meteo, ligne_jours, ligne_validation, ligne_filtre, ligne_heures]) %}
+            {% set ns = namespace(l=[ligne_attente, ligne_plage, ligne_reglages, ligne_meteo, ligne_jours, ligne_validation, ligne_filtre, ligne_heures]) %}
             {% for p in lignes if p.actif and not p.zero %}{% set ns.l = ns.l + [p.nom ~ ' : ' ~ p.stations] %}{% endfor %}
             {% set zeros = lignes | selectattr('zero') | map(attribute='nom') | list %}
             {% set inactifs = lignes | rejectattr('actif') | map(attribute='nom') | list %}
             {% if zeros %}{% set ns.l = ns.l + ['À 0 min (besoin nul) : ' ~ zeros | join(', ')] %}{% endif %}
             {% if inactifs %}{% set ns.l = ns.l + ['Programmateur pas actif (sera sauté) : ' ~ inactifs | join(', ')] %}{% endif %}
-            {% if plan.alertes %}{% set ns.l = ns.l + ['Alertes : ' ~ plan.alertes | join(' / ') | replace('valve.', '')] %}{% endif %}
+            {% set autres = plan.alertes | reject('search', 'plage interdite', ignorecase=True) | list %}
+            {% if autres %}{% set ns.l = ns.l + ['Alertes : ' ~ autres | join(' / ') | replace('valve.', '')] %}{% endif %}
             {% if plan.sans_proposition %}{% set ns.l = ns.l + ['Sans proposition : ' ~ plan.sans_proposition | map(attribute='vanne') | join(', ') | replace('valve.', '')] %}{% endif %}
             {{ ns.l | select('ne', '') | join('\n') }}
           # Home Assistant : le texte complet, avec les noms exacts des programmes.
           detail: >-
-            {% set ns = namespace(l=['Du ' ~ plan.debut ~ ' au ' ~ plan.fin ~ ', minutes par départ.', ligne_attente, ligne_meteo, ligne_jours, ligne_validation, ligne_filtre, ligne_heures], p=[]) %}
+            {% set ns = namespace(l=['Du ' ~ plan.debut ~ ' au ' ~ plan.fin ~ ', minutes par départ.', ligne_attente, ligne_reglages, ligne_meteo, ligne_jours, ligne_validation, ligne_filtre, ligne_heures], p=[]) %}
             {% for p in lignes %}{% set ns.p = ns.p + ['- ' ~ p.complet ~ ('' if p.actif else ' (programmateur pas actif : sera sauté)') ~ ' : ' ~ p.stations] %}{% endfor %}
             {% set ns.l = ns.l + [ns.p | join('\n')] %}
             {% if plan.alertes %}{% set ns.l = ns.l + ['Alertes : ' ~ plan.alertes | join(' / ')] %}{% endif %}
@@ -584,11 +605,16 @@ script:
               entity_id: input_datetime.ferme_plan_derniere_validation
             data:
               timestamp: "{{ now().timestamp() }}"
-          - action: input_text.set_value
-            target:
-              entity_id: input_text.ferme_plan_dernier_valide
-            data:
-              value: "{{ plan.calcule_le }}"
+          # Lot 29 : un plan qui va être refusé (interdiction changée) ne compte pas comme validé le mercredi.
+          - if:
+              - condition: template
+                value_template: "{{ plan.interdictions is none or state_attr('sensor.pont_otf_reglages', 'interdictions') == plan.interdictions }}"
+            then:
+              - action: input_text.set_value
+                target:
+                  entity_id: input_text.ferme_plan_dernier_valide
+                data:
+                  value: "{{ plan.calcule_le }}"
           - action: script.turn_on
             target:
               entity_id: script.ferme_plan_envoyer
@@ -914,6 +940,8 @@ script:
             {% elif filtre in ['unknown', 'unavailable'] %}le filtre des stations n'a jamais été réglé (input_text.ferme_plan_stations_autorisees)
             {% elif filtre | string | trim and not entrees %}le filtre des stations est illisible
             {% elif states('input_text.ferme_plan_stations_autorisees') | string | trim != filtre | string | trim %}le filtre des stations a changé depuis la proposition
+            {% elif plan.interdictions | default(none) is not none and state_attr('sensor.pont_otf_reglages', 'interdictions') is none %}les interdictions du pont sont illisibles (sensor.pont_otf_reglages) : vérifier le pont, puis recalculer le plan
+            {% elif plan.interdictions | default(none) is not none and state_attr('sensor.pont_otf_reglages', 'interdictions') != plan.interdictions %}une interdiction a changé depuis le calcul (dans ce plan : {{ plan.interdictions }} / maintenant : {{ state_attr('sensor.pont_otf_reglages', 'interdictions') }}) : toucher « Recalculer le plan »
             {% elif aujourdhui < (strptime(plan.debut, '%Y-%m-%d') - timedelta(days=1)).strftime('%Y-%m-%d') or aujourdhui > plan.fin %}hors de la période du plan ({{ plan.debut }} → {{ plan.fin }})
             {% else %}ok
             {% endif %}
@@ -993,9 +1021,11 @@ script:
                         arretee: "{{ pont and repeat.item.chaine in chaines_arretees }}"
                         # Lot 25 (ND) : le filtre des stations, relu juste avant chaque appel : changé pendant l'envoi = arrêt.
                         filtre_inchange: "{{ states('input_text.ferme_plan_stations_autorisees') | string | trim == filtre | string | trim }}"
+                        # Lot 29 : une interdiction réglée pendant l'envoi l'arrête aussi.
+                        interdictions_inchangees: "{{ plan.interdictions | default(none) is none or state_attr('sensor.pont_otf_reglages', 'interdictions') == plan.interdictions }}"
                     - if:
                         - condition: template
-                          value_template: "{{ actif and filtre_inchange and not arretee }}"
+                          value_template: "{{ actif and filtre_inchange and interdictions_inchangees and not arretee }}"
                       then:
                         - action: script.turn_on
                           target:
@@ -1025,7 +1055,7 @@ script:
                             message: "{{ 'envoyé' if reussi else 'ÉCHEC (pas de confirmation)' }} : {{ repeat.item.nom }} : {{ durees }}"
                       else:
                         - variables:
-                            sautes: "{{ sautes + [repeat.item.nom ~ (' (programmateur plus actif)' if not actif else ' (sa chaîne est arrêtée après un échec)' if arretee else ' (filtre des stations changé en cours d’envoi)')] }}"
+                            sautes: "{{ sautes + [repeat.item.nom ~ (' (programmateur plus actif)' if not actif else ' (sa chaîne est arrêtée après un échec)' if arretee else ' (filtre des stations changé en cours d’envoi)' if not filtre_inchange else ' (interdiction changée en cours d’envoi)')] }}"
               # Lot 27d : relecture dans Solem, 10 min au plus : reçu par le programmateur, et jours, heure, durées identiques.
               # Rien n'est renvoyé tout seul.
               - if:
@@ -1060,7 +1090,7 @@ script:
                         - condition: template
                           value_template: "{{ ecarts | length == 0 or repeat.index >= 30 }}"
               - variables:
-                  titre_fin: "{{ \"ERREUR d'envoi du plan d'arrosage\" if echecs else \"À VÉRIFIER : plan d'arrosage envoyé\" if ecarts else \"Plan d'arrosage envoyé\" }}"
+                  titre_fin: "{{ \"ERREUR d'envoi du plan d'arrosage\" if echecs else \"À VÉRIFIER : plan d'arrosage envoyé\" if ecarts or faits | length < a_envoyer | length else \"Plan d'arrosage envoyé\" }}"
                   bilan: >-
                     {{ ((["ÉCHEC, à vérifier dans l'appli Solem : " ~ echecs | join(' ; ') ~ '.'] if echecs else [])
                         + (["Pas relu à l'identique après 10 min, à vérifier dans l'appli Solem : " ~ ecarts | join(' ; ') ~ '. Sauvegarde : « Plan ' ~ cle ~ ' ».'] if ecarts else [])

@@ -187,7 +187,7 @@ describe('package HA du plan de la semaine', () => {
   it('lot 25 (ND) : filtre relu avant chaque appel à Solem ; stations filtrées marquées ; mercredi « maintenu » seulement si le dimanche a été validé', () => {
     const envoyer = JSON.stringify(modele.script.ferme_plan_envoyer);
     expect(envoyer).toContain('"filtre_inchange":"{{ states(\'input_text.ferme_plan_stations_autorisees\') | string | trim == filtre | string | trim }}"');
-    expect(envoyer).toContain('"value_template":"{{ actif and filtre_inchange and not arretee }}"');
+    expect(envoyer).toContain('"value_template":"{{ actif and filtre_inchange and interdictions_inchangees and not arretee }}"');
     const proposer = modele.script.ferme_plan_proposer!;
     const v = Object.assign({}, ...(proposer.sequence as Objet[]).map((o) => o.variables ?? {})) as Record<string, string>;
     expect(v.lignes).toContain("('' if garde else ' [non envoyée : filtre]')");
@@ -240,9 +240,62 @@ describe('package HA du plan de la semaine', () => {
     const p = v(modele.script.ferme_plan_proposer!);
     expect(p.ligne_attente).toContain("is_state_attr(c, 'pending_push', true)");
     expect(p.ligne_attente).toContain("elif not is_state_attr(c, 'pending_push', false)");
-    expect(p.texte_court).toContain('l=[ligne_attente, ligne_meteo');
+    expect(p.texte_court).toContain('l=[ligne_attente, ligne_plage, ligne_reglages, ligne_meteo');
     expect(p.detail).toContain('ligne_attente');
     expect(v(modele.script.ferme_plan_envoyer!).controles).toContain("{% elif not is_state_attr(capteur, 'pending_push', false) %}{% set motif = 'un changement attend déjà dans Solem, pas encore reçu");
+  });
+
+  describe('lot 29 (8d) : une interdiction changée depuis le calcul bloque le plan déjà proposé', () => {
+    const v = (x: Objet) => Object.assign({}, ...objets(x).map((o) => o.variables ?? {})) as Record<string, string>;
+    const p = v(modele.script.ferme_plan_proposer!);
+    const e = v(modele.script.ferme_plan_envoyer!);
+    const CAPTEUR = "state_attr('sensor.pont_otf_reglages', 'interdictions')";
+    it('le texte du calcul est dans la copie figée du plan', () => {
+      expect(JSON.stringify(modele.script.ferme_plan_proposer)).toContain("'interdictions': state_attr('sensor.pont_otf_plan_semaine', 'interdictions'),");
+    });
+    it('refusé avant la proposition (avec « Recalculer »), à l\'envoi, et avant chaque appel à Solem ; illisible : refusé aussi', () => {
+      expect(p.interdiction_changee).toBe(`{{ plan.interdictions is not none and ${CAPTEUR} != plan.interdictions }}`);
+      expect(p.raison!.indexOf('elif interdiction_changee')).toBeLessThan(p.raison!.indexOf('elif maintenu'));
+      expect(p.bouton_recalculer).toContain('or interdiction_changee)');
+      // Pas de contrôle seulement pour un plan sans ce texte (pont d'avant la 0.10.0).
+      expect(e.refus).toContain(`{% elif plan.interdictions | default(none) is not none and ${CAPTEUR} is none %}`);
+      expect(e.refus).toContain(`{% elif plan.interdictions | default(none) is not none and ${CAPTEUR} != plan.interdictions %}`);
+      expect(e.interdictions_inchangees).toBe(`{{ plan.interdictions | default(none) is none or ${CAPTEUR} == plan.interdictions }}`);
+    });
+    it('un refus de plus, jamais un envoi de plus : « refus » se lit toujours avant le premier appel réel, et « ok » reste le dernier cas', () => {
+      const choix = objets(modele.script.ferme_plan_envoyer).find((o) => Array.isArray(o.choose) && JSON.stringify(o.choose).includes("refus != 'ok'") && 'default' in o)!;
+      expect(JSON.stringify((choix.choose as Objet[])[1])).toContain("{{ refus != 'ok' }}");
+      expect(e.refus!.trim()).toMatch(/\{% else %\}ok\s*\{% endif %\}$/);
+    });
+    it('un plan refusé pour cela ne compte pas comme validé ; mercredi sans aucun envoi : jamais « maintenu »', () => {
+      const si = objets(modele.script.ferme_plan_proposer).filter((o) => JSON.stringify(o.then ?? '').includes('ferme_plan_dernier_valide')).at(-1)!;
+      expect(JSON.stringify(si.if)).toContain(`${CAPTEUR} == plan.interdictions`);
+      expect(p.maintenu).toContain('plan.envois | length > 0');
+    });
+    it('réglages changés dits au téléphone et dans Home Assistant', () => {
+      expect(p.ligne_reglages).toContain("'Réglages changés : ' ~ plan.reglages_changes | join(' ; ')");
+      for (const t of [p.texte_court, p.detail]) expect(t).toContain('ligne_reglages, ligne_meteo');
+      expect(p.texte_court).toContain('ligne_attente, ligne_plage, ligne_reglages');
+    });
+    it('pas de proposition : les alertes de la plage et l\'heure qui irait sont dites, dans les deux notifications', () => {
+      expect(p.suite).toContain("refus.alertes | default([], true) if frais");
+      expect(JSON.stringify(modele.script.ferme_plan_proposer).split('~ suite').length + JSON.stringify(modele.script.ferme_plan_proposer).split('{{ suite }}').length).toBe(4);
+      expect(v(modele.automation.find((a) => a.id === 'ferme_plan_recalcul')!).texte_refus).toContain('refus.alertes');
+    });
+  });
+
+  it('chaque modèle Jinja du package a ses blocs fermés et ses accolades par paires (pas de moteur Jinja ici)', () => {
+    const textes = (v: unknown): string[] => (typeof v === 'string' ? [v] : v !== null && typeof v === 'object' ? Object.values(v).flatMap(textes) : []);
+    for (const t of textes(modele).filter((x) => /\{[{%#]/.test(x))) {
+      const pile: string[] = [];
+      for (const [, mot] of t.matchAll(/\{%-?\s*(\w+)/g)) {
+        if (['if', 'for', 'macro'].includes(mot!)) pile.push(mot!);
+        else if (mot!.startsWith('end')) expect([mot, t]).toEqual([`end${pile.pop()}`, t]);
+        else expect(['set', 'elif', 'else']).toContain(mot);
+      }
+      expect([pile, t]).toEqual([[], t]);
+      for (const [o, f] of [['{{', '}}'], ['{%', '%}'], ['{#', '#}']] as const) if (!t.includes('dict(') || o !== '{{') expect([t.split(o).length, t]).toEqual([t.split(f).length, t]);
+    }
   });
 
   describe('lot 27d : envoi complet des jours choisis par le pont', () => {
@@ -278,7 +331,7 @@ describe('package HA du plan de la semaine', () => {
     });
     it('relecture : après un échec, le reste de la chaîne ne part pas, et le programme en échec est relu', () => {
       const texte = JSON.stringify(modele.script.ferme_plan_envoyer);
-      expect(texte).toContain('actif and filtre_inchange and not arretee');
+      expect(texte).toContain('actif and filtre_inchange and interdictions_inchangees and not arretee');
       expect(texte).toContain('chaines_arretees + [repeat.item.chaine] if pont and not reussi');
       expect(texte).toContain('a_relire + [repeat.item] if pont else a_relire');
     });

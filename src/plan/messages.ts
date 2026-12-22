@@ -77,7 +77,7 @@ function etatVannePlan(env: Environnement, plan: PlanSemaine, v: VannePlan): Mes
  * ce lot n'y trouve « rien à proposer » : il ne peut pas envoyer des durées sans leurs jours (PROPOSITION-7 § 7).
  */
 export function etatPlanSemaine(env: Environnement, plan: PlanSemaine): Message {
-  const { vannes, jours_semaine: _memoire, ...reste } = plan;
+  const { vannes, jours_semaine: _memoire, reglages: _reglages, ...reste } = plan;
   const { meteo } = reste;
   const pont = plan.choix_jours === 'pont';
   const envois = reste.envois.map((x) => ({ ...x, besoins_mm: Object.fromEntries(Object.entries(x.besoins_mm).map(([s, v]) => [s, arrondi(v, 1)])) }));

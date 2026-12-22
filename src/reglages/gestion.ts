@@ -30,10 +30,10 @@ export type Gestion = {
 type Contexte = { racine: string; env: Record<string, string | undefined>; environnement: Environnement; maintenant: () => Date; ecrire: (l: string) => void; ecartMs?: number };
 type Lu = { memoire: Memoire | null; application: Application | null; base: { solem: Record<string, unknown>; zones: Zones } | null; erreur: string | null };
 
-const fichierPublies = (c: Contexte) => path.join(c.racine, 'donnees', `reglages-publies-${c.environnement.nom}.json`);
+const fichierPublies = (c: Pick<Contexte, 'racine' | 'environnement'>) => path.join(c.racine, 'donnees', `reglages-publies-${c.environnement.nom}.json`);
 
 /** La config et les réglages, relus à chaque fois : un contrôle porte toujours sur le fichier d'aujourd'hui. */
-function lire(c: Contexte): Lu {
+function lire(c: Pick<Contexte, 'racine' | 'env' | 'environnement'>): Lu {
   let memoire: Memoire | null = null;
   let erreur: string | null = null;
   try {
@@ -56,6 +56,23 @@ function lire(c: Contexte): Lu {
   }
 }
 
+/** Le capteur « Réglages » : ce que le pont interdit maintenant, et ses alertes. */
+function capteur(env: Environnement, lu: Lu, refus: EtatReglages['dernier_refus']): Message {
+  const liste = lu.memoire ? listeReglages(lu.memoire, lu.application?.definitions ?? []) : null;
+  return messageReglages(env, {
+    nombre: liste?.length ?? null, interdictions: lu.memoire ? (lu.application?.interdictions ?? null) : null, reglages: liste ?? [],
+    alertes: [...(lu.erreur ? [lu.erreur] : []), ...(lu.application?.alertes ?? []), ...(lu.erreur ? [] : (lu.application?.erreurs ?? []))], dernier_refus: refus,
+  });
+}
+
+/**
+ * Le même capteur, à envoyer JUSTE AVANT un plan, dans le même envoi : HA compare les deux textes dès que le plan arrive.
+ * Sans cela, une heure changée dans le fichier ferait refuser le nouveau plan, à tort.
+ */
+export function capteurReglages(c: Pick<Contexte, 'racine' | 'env' | 'environnement'>): { discovery: Message; etat: Message } {
+  return { discovery: discoveryReglages(c.environnement), etat: capteur(c.environnement, lire(c), null) };
+}
+
 export function creerGestion(c: Contexte): Gestion {
   const env = c.environnement;
   const nom = env.nom;
@@ -70,11 +87,7 @@ export function creerGestion(c: Contexte): Gestion {
     const defs = defsDe(lu);
     // Réglages abîmés : HA garde ce qu'il montrait, l'alerte dit pourquoi.
     const valeurs = lu.memoire ? defs.map((d) => etatReglage(env, lu.memoire!, defs, d)) : [];
-    const liste = lu.memoire ? listeReglages(lu.memoire, defs) : null;
-    return [...valeurs, messageReglages(env, {
-      nombre: liste?.length ?? null, interdictions: null, reglages: liste ?? [],
-      alertes: [...(lu.erreur ? [lu.erreur] : []), ...(lu.application?.alertes ?? []), ...(lu.erreur ? [] : (lu.application?.erreurs ?? []))], dernier_refus: refus,
-    })];
+    return [...valeurs, capteur(env, lu, refus)];
   };
 
   /** Les entités d'avant qui n'existent plus sont retirées de HA. Config illisible : on ne retire rien. */
