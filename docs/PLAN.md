@@ -39,6 +39,7 @@ Fini quand : `npm test` passe (un test vide), `vendor/` contient les trois dép�
 - **Affichage seul** : aucune action sur les vannes.
 - La disposition des jardins est dans un fichier de config privé ; le dépôt ne porte qu'un exemple inventé.
 - Fini quand : le maraîcher a validé la proposition.
+- **État au 22/12** : la carte du plan des jardins a été réalisée hors de ce dépôt (13/12). `docs/PROPOSITION-CARTE.md` écrite, **à valider** ; elle ajoute un tableau de bord natif du plan de la semaine (`docs/ha/carte_irrigation.exemple.yaml`).
 
 ## Étapes 6 et 7 redécoupées (20/12/2026, docs/PROPOSITION-6.md § 5, validée avec FA et FB)
 - **6a** (fait, lot 18) : proposition, sans code.

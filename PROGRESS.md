@@ -7,10 +7,12 @@ Une page. L'historique des lots, mot pour mot, est dans `docs/PROGRESS-ARCHIVE.m
 - 27d n'a **jamais tourné dans un vrai Home Assistant** : simulé (Jinja, services remplacés), aucun envoi réel fait.
 - **Lot 28 fait** (0.9.0, sans relecture) : 1 (alertes et recalculs), 2 (micro-aspersion selon les semis directs d'OTF, secours à la main) et 3 (`docs/PROPOSITION-8.md`, réglages depuis HA, sans code, à valider).
 - **Lot 29 fait** (0.10.0, relu) : réglages depuis HA (`docs/PROPOSITION-8.md`, réponses par défaut du § 8, le maraîcher peut encore répondre autrement) : 8a socle, 8b heures et interdictions, 8c écarts, durées, ordre, surfaces, 8d « Valider » refuse un plan d'avant une nouvelle interdiction. Rien n'a tourné dans un vrai Home Assistant.
+- **Étape 5b** (22/12, pas de nouvelle version du pont) : la carte du plan des jardins existe déjà, hors du dépôt. Ajouté : un tableau de bord natif du plan de la semaine (`docs/ha/carte_irrigation.exemple.yaml`, pose dans `docs/ha/CARTE-IRRIGATION.md`), à valider avec `docs/PROPOSITION-CARTE.md`. Textes essayés avec Jinja hors de Home Assistant ; **jamais ouvert dans un vrai Home Assistant**. Pas relu.
 - Commits non poussés : le maraîcher pousse lui-même.
 
 ## Prochaine action exacte
 Aucun code. Le maraîcher vérifie que HA est en 2026.5 ou plus, met en service la 0.10.0 (image, puis `config/zones.yaml` si la 0.9.0 n'a jamais été posée, puis package : `docs/ha/PLAN-SEMAINE.md`), fait « L'essayer (à blanc) » des réglages, une semaine **à blanc**, puis « Premier envoi réel d'un programme complet ». Ses retours font le lot suivant.
+Après la pose du package : poser le tableau de bord « Irrigation » (`docs/ha/CARTE-IRRIGATION.md`) et répondre aux 4 questions de `docs/PROPOSITION-CARTE.md`.
 
 ## À confirmer sur place (27a)
 - Intégration Solem 0.12.0 ou plus ; `sensor.<programmateur>_programmation` existe pour chacun, avec `programs`, `occurrences` et `pending_push`.
@@ -24,4 +26,5 @@ Aucun code. Le maraîcher vérifie que HA est en 2026.5 ou plus, met en service 
 - Réglages HA : l'alerte « Solem arrose encore dans la plage interdite » ne sait pas si le programmateur est coupé, et n'est pas dite si le plan est en erreur. Plage interdite pas proposée avec `choix_jours: declare`.
 - Entité de réglage retirée pendant une coupure du broker : elle peut rester affichée dans HA, sans effet ; à retirer à la main.
 - `config/sol.yaml` n'a pas de copie dans `prive/`.
-- La simulation du package n'est pas dans le dépôt.
+- Tableau de bord : la liste des réglages est écrite à la main ; un programme ou un verger ajouté dans la config demande une ligne de plus (le test `ha-carte` le dit).
+- La simulation du package et celle du tableau de bord ne sont pas dans le dépôt.

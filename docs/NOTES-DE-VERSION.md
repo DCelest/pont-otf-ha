@@ -1,5 +1,10 @@
 # Notes de version
 
+## Décembre 2026, sans nouvelle version du pont : tableau de bord « Irrigation »
+- **Nouveau modèle** `docs/ha/carte_irrigation.exemple.yaml` : plan proposé (jours, heures, minutes), besoin et ETM par vanne, à blanc ou en réel, alertes, réglages. Pose : `docs/ha/CARTE-IRRIGATION.md`.
+- Cartes natives seulement, affichage seul pour l'eau. Demande le pont 0.10.0, le package du plan et Home Assistant 2026.5 ou plus récent.
+- Rien à changer dans le pont ni dans `config/`. **Jamais ouvert dans un vrai Home Assistant.**
+
 ## 0.10.0 (décembre 2026) : régler l'arrosage depuis Home Assistant
 - **Réglages dans l'appareil « Pont OTF »** : heures de jour et de nuit, plage interdite, jours interdits, écarts max, durées max, ordre des programmes, surface des lignes d'arbres. Ils passent devant les fichiers et sont gardés dans `donnees/reglages-<environnement>.json`. Bouton « Revenir au fichier ». Détails : `docs/ha/PLAN-SEMAINE.md`.
 - **Demande Home Assistant 2026.5 ou plus récent** (entités d'heure). Plus ancien : les heures ne s'affichent pas, le reste marche.
