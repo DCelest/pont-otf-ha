@@ -68,6 +68,12 @@ function etatVannePlan(env: Environnement, plan: PlanSemaine, v: VannePlan): Mes
     pluie_utile_mm: v.jours.map((j) => arrondi(j.pluie_utile_mm, 1)),
     et0_mm: v.jours.map((j) => arrondi(j.et0_mm, 2)),
     kc: v.jours.map((j) => arrondi(j.kc, 3)),
+    // 0.16.0 : le Kc qui fait la durée (moyenne pondérée), et la culture la plus gourmande (absente : verger).
+    kc_retenu: arrondi(v.kc_retenu ?? null, 2),
+    ...(v.type === 'verger' ? {} : {
+      culture_kc_max: v.kc_max?.culture ?? null, culture_kc_max_kc: arrondi(v.kc_max?.kc ?? null, 2),
+      kc_max_part_pct: arrondi(v.part_kc_max?.part_pct ?? null, 0), kc_max_besoin_mm: arrondi(v.part_kc_max?.besoin_mm ?? null, 1), kc_max_recu_mm: arrondi(v.part_kc_max?.recu_mm ?? null, 1),
+    }),
   };
   // Retenu : un redémarrage de HA entre 18 h et 20 h ne perd pas le plan (HA vérifie `calcule_le`).
   return { sujet: sujetPlanVanne(env, nomVanne(v.vanne)), charge: JSON.stringify(charge), retain: true };

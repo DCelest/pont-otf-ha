@@ -92,6 +92,7 @@ const PAGES: Record<PageSimple, (s: EnService, defs: Definition[]) => Champ[]> =
     if (/^(debut|fin)_|^heure_limite$/.test(d.id)) return [depuisDefinition(d, 'Heures')];
     if (d.id.startsWith('plage_')) return [depuisDefinition(d, 'Plage interdite', d.nom.replace(/^Plage interdite : /, ''))];
     if (d.id.startsWith('interdit_')) return [depuisDefinition(d, 'Jours interdits', d.id.slice('interdit_'.length))];
+    if (d.id === 'kc_max_part_min') return [{ ...depuisDefinition(d, 'Alerte', 'Prévenir si la culture la plus gourmande reçoit moins de'), note: 'de 0 à 100 % de son besoin ; 80 au départ ; 0 : jamais prévenir. La durée d’une vanne suit la moyenne de ses cultures, donc la plus gourmande reçoit moins que son besoin. Ce réglage prévient seulement : il ne change pas les durées.' }];
     return d.id.startsWith('duree_max_') ? [depuisDefinition(d, 'Durées max', d.nom.replace(/^Durée max : /, ''))] : [];
   }),
 

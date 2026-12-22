@@ -40,6 +40,8 @@ export type ReglagesPlan = {
   part_pluie_prevue: number;
   /** Seuils du recalcul du mercredi (FB) : écart > `ecart_pct` % ET ≥ `ecart_mm` mm. */
   mercredi: { ecart_pct: number; ecart_mm: number };
+  /** 0.16.0 : alerte si la culture au Kc le plus haut reçoit moins que cette part de son besoin (%). Absent : 80. 0 : jamais d'alerte. */
+  kc_max_part_min_pct?: number;
 };
 /** Un programme désigné par son programmateur et son nom exact dans Solem. */
 export type RefProgramme = { interrupteur: string; programme: string };
@@ -126,7 +128,9 @@ export function validerSolem(brut: unknown, vannesConnues: string[]): Validation
   if (!estObjet(r) || !nombre(r.part_pluie_prevue, 0, 1) || !estObjet(m) || !nombre(m.ecart_pct, 0, 1000) || !nombre(m.ecart_mm, 0, 1000)) {
     erreurs.push('« reglages » : part_pluie_prevue (0 à 1) et mercredi: { ecart_pct, ecart_mm } sont obligatoires.');
   } else {
-    reglages = { part_pluie_prevue: r.part_pluie_prevue, mercredi: { ecart_pct: m.ecart_pct, ecart_mm: m.ecart_mm } };
+    const part = r.kc_max_part_min_pct;
+    if (part !== undefined && !entier(part, 0, 100)) erreurs.push('« reglages: kc_max_part_min_pct » : un nombre entier de 0 à 100 (absent : 80).');
+    reglages = { part_pluie_prevue: r.part_pluie_prevue, mercredi: { ecart_pct: m.ecart_pct, ecart_mm: m.ecart_mm }, ...(entier(part, 0, 100) ? { kc_max_part_min_pct: part } : {}) };
   }
 
   if (!Array.isArray(brut.programmes) || brut.programmes.length === 0) {

@@ -237,7 +237,7 @@ export function appliquerReglages(m: Memoire, solemBrut: unknown, zones: Zones, 
   const orphelins = Object.keys(m.valeurs).filter((id) => !defs.some((d) => d.id === id) && !/^ordre_(jour|nuit)_/.test(id));
   if (orphelins.length) alertes.push(`Réglages de Home Assistant sans objet dans la config, ignorés : ${orphelins.join(', ')}.`);
   const erreurs = v.erreurs.map((x) => `avec les réglages de Home Assistant (« ${nomRevenir(depot)} » les efface), ${x}`);
-  const effectifs = defs.map((d) => ({ id: d.id, nom: d.nom, valeur: lisible(d, enVigueur.get(d.id) ?? d.fichier) }));
+  const effectifs = defs.filter((d) => !d.sans_effet).map((d) => ({ id: d.id, nom: d.nom, valeur: lisible(d, enVigueur.get(d.id) ?? d.fichier) }));
   const attente = m.complets.heures ? deGroupe(defs, 'heures').filter((d) => valeurMontree(m, defs, d) !== (enVigueur.get(d.id) ?? d.fichier)).map((d) => `${d.nom} ${lisible(d, valeurMontree(m, defs, d))}`) : [];
   return { solem: v.solem, zones: cible.zones, erreurs, avertissements: v.avertissements, alertes, definitions: defs, interdictions: v.solem ? texteInterdictions(v.solem, attente) : null, repere: v.solem ? repereVannes(v.solem, cible.zones) : null, effectifs };
 }

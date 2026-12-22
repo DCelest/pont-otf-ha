@@ -122,7 +122,7 @@ describe('une valeur reçue', () => {
 describe('heures, plage et jours interdits (8b)', () => {
   it('seuls les réglages utilisés sont montrés ; chaque discovery est permise, chaque « …/set » refusé', () => {
     expect(banc(SOLEM).defs().map((d) => d.id)).toEqual([
-      'heure_limite', 'duree_max_programmateur_a_programme_a', 'duree_max_programmateur_b_programme_a', 'type_arrosage_programmateur_a_programme_a', 'type_arrosage_programmateur_b_programme_a', 'ordre_jour_1', 'ordre_jour_2', 'surface_lignes_exemple_verger_1', 'arroser_engrais_verts',
+      'heure_limite', 'duree_max_programmateur_a_programme_a', 'duree_max_programmateur_b_programme_a', 'type_arrosage_programmateur_a_programme_a', 'type_arrosage_programmateur_b_programme_a', 'ordre_jour_1', 'ordre_jour_2', 'surface_lignes_exemple_verger_1', 'arroser_engrais_verts', 'kc_max_part_min',
     ]);
     const defs = banc(solemPont()).defs();
     const ids = defs.map((d) => d.id);

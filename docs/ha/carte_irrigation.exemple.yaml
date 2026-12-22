@@ -220,6 +220,8 @@ views:
             entities:
               - entity: switch.pont_otf_reglage_arroser_engrais_verts
                 name: Arroser les engrais verts
+              - entity: number.pont_otf_reglage_kc_max_part_min
+                name: "Alerte : culture la plus gourmande sous"
               # Seulement si config/zones.yaml a le bloc « semis_direct ».
               - entity: number.pont_otf_reglage_semis_jours
                 name: "Levée des semis directs : durée"

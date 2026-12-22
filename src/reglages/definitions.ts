@@ -5,6 +5,7 @@
 import type { Zones } from '../kc/calcul.ts';
 import { JOURS_LEVEE_DEFAUT } from '../kc/semis.ts';
 import { ORDRE_JOURS, trierJours } from '../plan/frequence.ts';
+import { KC_MAX_PART_MIN_PCT_DEFAUT } from '../plan/kc-max.ts';
 import { MINUTES_MAX_PERMIS, type RefProgramme, type Solem } from '../plan/solem.ts';
 import { intensiteSysteme } from '../zones/intensite.ts';
 import { JOURS_LEVEE_MAX } from '../zones/valider.ts';
@@ -34,6 +35,8 @@ export type Definition = {
   raison_max?: string;
   /** Une conséquence à dire quand il change. */
   note?: string;
+  /** Il ne change aucune durée (seuil d'une alerte) : il ne fait pas proposer un nouveau plan le mercredi. */
+  sans_effet?: true;
   poser(c: Cible, v: Valeur): void;
 };
 
@@ -168,6 +171,10 @@ function toutes(solem: Solem, zones: Zones, depot = false): Definition[] {
   sortie.push({
     id: 'arroser_engrais_verts', genre: 'switch', nom: 'Arroser les engrais verts', icone: 'mdi:grass', fichier: zones.arroser_engrais_verts === true, note: RELIT,
     poser: (c, v) => { c.zones.arroser_engrais_verts = v as boolean; },
+  });
+  sortie.push({
+    id: 'kc_max_part_min', genre: 'number', nom: 'Alerte si la culture la plus gourmande reçoit moins de', icone: 'mdi:water-alert-outline', fichier: solem.reglages.kc_max_part_min_pct ?? KC_MAX_PART_MIN_PCT_DEFAUT,
+    min: 0, max: 100, unite: '%', sans_effet: true, poser: (c, v) => { sous(c.solem, 'reglages').kc_max_part_min_pct = v; },
   });
   if (zones.semis_direct) {
     sortie.push({

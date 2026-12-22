@@ -18,7 +18,7 @@ describe('config/solem.exemple.yaml', () => {
     expect(r.solem?.programmes.map((p) => [p.programme, p.stations.length, p.observation_seulement])).toEqual([
       ['Programme A', 1, false], ['Programme A', 2, false], ['Programme B', 1, true],
     ]);
-    expect(r.solem?.reglages).toEqual({ part_pluie_prevue: 0.5, mercredi: { ecart_pct: 20, ecart_mm: 3 } });
+    expect(r.solem?.reglages).toEqual({ part_pluie_prevue: 0.5, kc_max_part_min_pct: 80, mercredi: { ecart_pct: 20, ecart_mm: 3 } });
   });
 
   it('même nom de programme sur deux programmateurs : permis ; deux fois sur le même : refusé', () => {

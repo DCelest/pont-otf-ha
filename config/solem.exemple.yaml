@@ -24,6 +24,7 @@ reglages:
   mercredi:                  # recalcul du mercredi (FB) : nouvelle proposition si l'écart dépasse les deux seuils
     ecart_pct: 20
     ecart_mm: 3
+  kc_max_part_min_pct: 80    # alerte si la culture au Kc le plus haut d'une vanne reçoit moins de 80 % de son besoin (la durée suit le Kc moyen) ; 0 : jamais
 
 # Lot 27b (docs/PROPOSITION-7.md § 2 et § 4) : qui choisit les jours d'arrosage.
 # - declare (ou ligne absente) : le maraîcher, dans « departs » ;
