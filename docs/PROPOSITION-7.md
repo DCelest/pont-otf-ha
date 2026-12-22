@@ -167,7 +167,7 @@ frequence:
 Aujourd'hui, une station sans proposition garde sa durée. **Avec les jours, c'est dangereux** : passer de 6 à 3 jours diviserait son eau par deux sans le dire. Règle :
 - une station **inconnue** ou **écartée par le filtre** → le programme entier n'est pas envoyé, et la raison est dite ;
 - le filtre autorise donc un programme en citant **toutes** ses stations ;
-- un programme connu mais non envoyé arrose encore à ses anciens jours et heures : **aucune heure n'est alors envoyée pour sa chaîne**, sauf s'il est inactif.
+- un programme connu mais non envoyé arrose encore à ses anciens jours et heures : **aucune heure n'est alors envoyée pour sa chaîne**, sauf s'il est inactif. *Réalisé (27d) : sauf aussi s'il est écarté par le filtre ou désactivé à la main ; le message prévient (DECISIONS, 22/12).*
 
 ### 4.4 Contrôles de HA avant et après l'envoi
 **Avant** (capteur *Schedule*) : programme trouvé sous son nom exact ; pas désactivé à la main (`weekly` sans jour) ; aucun autre programme actif inconnu du pont sur ce programmateur ; pas dans une plage d'arrosage (jour ou nuit). Sinon, rien pour ce programme et un message.

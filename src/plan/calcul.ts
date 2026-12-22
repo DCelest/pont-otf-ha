@@ -152,6 +152,8 @@ export type Envoi = {
   capteur?: string | null;
   /** Lot 27d : les programmes de ce programmateur connus du pont. HA n'envoie pas si un autre y est actif. */
   programmes_connus?: string[];
+  /** Lot 27d : le premier jour (nuit : le premier soir) où ce plan compte arroser. HA n'envoie pas si un jour d'avant changerait. */
+  premier_jour?: string;
   /** Les mêmes (après minuit : le lendemain du soir), forme attendue par `set_program_schedule` (`mon` … `sun`). */
   weekdays?: string[];
   /** « lun, jeu, sam », pour la notification. */
@@ -648,6 +650,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
       Object.assign(x, {
         chaine: 'jour', stations: p.stations.map((y) => y.station).sort((a, b) => a - b), capteur: capteurProgrammation(p),
         programmes_connus: e.solem.programmes.filter((y) => y.interrupteur === p.interrupteur).map((y) => y.programme),
+        premier_jour: (nuit?.etats.has(cleProgramme(x)) ? soirs : jours)[0],
       });
       const deNuit = nuit?.etats.get(cleProgramme(x));
       if (deNuit) {

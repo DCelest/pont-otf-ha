@@ -22,16 +22,18 @@ Avec `choix_jours: declare`, seules les durées des stations citées changent (e
 ## Envoi complet : jours, heures et durées (pont 0.8.0, `choix_jours: pont`)
 Un appel par programme : jours de la semaine, heure de départ, durée de toutes ses stations, budget eau à 100 %. **Programme complet ou rien.** Tout à 0 min : les durées seules partent.
 **Avant**, Home Assistant lit `sensor.<programmateur>_programmation` (intégration Solem 0.12.0 ou plus). Un programme part seulement si :
-- son nom exact existe une seule fois dans Solem, et il n'y est pas désactivé à la main ;
+- son nom exact existe une seule fois dans Solem (même avec d'autres majuscules), n'est pas un nombre, et il n'y est pas désactivé à la main ;
 - toutes ses stations ont une durée, et Solem n'en arrose pas une autre dans ce programme ;
 - aucun autre programme actif, inconnu de `config/solem.yaml`, n'est sur ce programmateur ;
 - aucun changement n'attend déjà dans Solem ;
 - rien n'arrose sur ce programmateur, ni dans les 15 min ;
-- aucune heure d'arrosage n'est passée depuis le calcul (sinon : recalculer le plan).
+- aucune heure d'arrosage n'est passée depuis le calcul (sinon : recalculer le plan) ;
+- l'envoi ne double ni ne saute un arrosage d'avant le premier jour du plan (sinon : recalculer ce jour-là, avant le premier arrosage).
 
 Un seul doute **retient toute la chaîne** (jour ou nuit), car les heures se suivent ; l'autre chaîne peut partir. Un programmateur inactif ou un programme désactivé à la main est sauté sans retenir les autres.
 **Filtre** : citer **toutes** les stations d'un programme, sinon il ne part pas. Un programme écarté garde ses anciens jours et heures : il peut arroser en même temps que les autres. Le message le dit.
-**Après**, Home Assistant relit Solem toutes les 20 s, 10 min au plus. Tout est identique et reçu : « Relu dans Solem : identique ». Sinon : « À VÉRIFIER », avec ce qui diffère et le nom de la sauvegarde. Rien n'est renvoyé tout seul.
+**Après**, Home Assistant relit Solem toutes les 20 s, 10 min au plus. Tout est identique et reçu : « Relu dans Solem : identique ». Sinon : « À VÉRIFIER », avec ce qui diffère et le nom de la sauvegarde. Rien n'est renvoyé tout seul. Si un appel échoue, le reste de sa chaîne ne part pas.
+Un programmateur en Bluetooth seul (sans passerelle) peut rester « en attente » : sa chaîne est alors toujours retenue.
 
 ### Premier envoi réel d'un programme complet
 Une semaine à blanc d'abord. Puis, un jour où l'on est sur place et où le programme choisi doit arroser bientôt :

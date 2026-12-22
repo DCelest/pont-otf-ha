@@ -187,7 +187,7 @@ describe('package HA du plan de la semaine', () => {
   it('lot 25 (ND) : filtre relu avant chaque appel à Solem ; stations filtrées marquées ; mercredi « maintenu » seulement si le dimanche a été validé', () => {
     const envoyer = JSON.stringify(modele.script.ferme_plan_envoyer);
     expect(envoyer).toContain('"filtre_inchange":"{{ states(\'input_text.ferme_plan_stations_autorisees\') | string | trim == filtre | string | trim }}"');
-    expect(envoyer).toContain('"value_template":"{{ actif and filtre_inchange }}"');
+    expect(envoyer).toContain('"value_template":"{{ actif and filtre_inchange and not arretee }}"');
     const proposer = modele.script.ferme_plan_proposer!;
     const v = Object.assign({}, ...(proposer.sequence as Objet[]).map((o) => o.variables ?? {})) as Record<string, string>;
     expect(v.lignes).toContain("('' if garde else ' [non envoyée : filtre]')");
@@ -244,7 +244,7 @@ describe('package HA du plan de la semaine', () => {
       expect(p.plan).toContain("state_attr('sensor.pont_otf_plan_semaine', 'envois') or state_attr('sensor.pont_otf_plan_semaine', 'envois_pont') or []");
       expect(p.a_blanc).toBe("{{ not (is_state('input_boolean.ferme_plan_a_blanc', 'off') and is_state('input_boolean.ferme_plan_initialise_jours', 'on')) }}");
       expect(e.reel).toContain('a_blanc | default(true) is false');
-      expect(e.refus).toContain("{% if pont and plan.envois | selectattr('stations', 'undefined') | list %}le pont est trop ancien");
+      expect(e.refus).toContain("{% if pont and plan.envois | selectattr('premier_jour', 'undefined') | list %}le pont est trop ancien");
       expect(e.prevus).toContain('p.jours_texte');
     });
     it('un motif par contrôle d\'avant l\'envoi (PROPOSITION-7 § 4.4)', () => {
@@ -257,6 +257,20 @@ describe('package HA du plan de la semaine', () => {
     it('un doute retient toute la chaîne ; filtre, inactif et désactivé à la main ne la retiennent pas', () => {
       expect(e.programmes).toContain("selectattr('chaine', 'eq', p.chaine) | rejectattr('motif', 'in', ['', 'filtre', 'programmateur inactif', 'désactivé à la main dans Solem'])");
       expect(e.programmes).toContain('retenue à cause de');
+    });
+    it('relecture : un arrosage d\'avant le début du plan ne change jamais (ni doublé, ni sauté) ; la nuit compte par soir', () => {
+      expect(e.controles).toContain("{% elif t.avant != t.apres %}");
+      expect(e.controles).toContain("{% set decal = 43200 if e.chaine == 'nuit' else 0 %}");
+    });
+    it('relecture : homonyme à une majuscule près ou nom en chiffres refusé ; changement en attente inconnu = refusé', () => {
+      expect(e.controles).toContain("homonymes | length != 1 or (p.programme | string) is match('^[0-9 ]+$')");
+      expect(e.controles).toContain("not is_state_attr(capteur, 'pending_push', false)");
+    });
+    it('relecture : après un échec, le reste de la chaîne ne part pas, et le programme en échec est relu', () => {
+      const texte = JSON.stringify(modele.script.ferme_plan_envoyer);
+      expect(texte).toContain('actif and filtre_inchange and not arretee');
+      expect(texte).toContain('chaines_arretees + [repeat.item.chaine] if pont and not reussi');
+      expect(texte).toContain('a_relire + [repeat.item] if pont else a_relire');
     });
     it('jours contrôlés une seconde fois dans « appeler Solem » : codes connus, une seule heure, pas tout à 0 min', () => {
       const texte = JSON.stringify(appel);

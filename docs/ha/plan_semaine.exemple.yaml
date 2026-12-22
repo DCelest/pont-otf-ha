@@ -780,18 +780,28 @@ script:
                 {% set passages = state_attr(capteur, 'occurrences') if capteur.startswith('sensor.') else none %}
                 {% set lisible = lus is sequence and lus is not string and passages is sequence and passages is not string %}
                 {% set trouves = (lus | selectattr('name', 'eq', p.programme) | list) if lisible else [] %}
+                {# Solem cherche par numéro, puis par nom sans regarder les majuscules : un seul nom possible, jamais un nombre. #}
+                {% set homonymes = (lus | map(attribute='name') | map('string') | map('trim') | map('lower') | select('eq', p.programme | string | trim | lower) | list) if lisible else [] %}
                 {% set solem = trouves[0] if trouves | length == 1 else {} %}
                 {% set intrus = (lus | selectattr('enabled') | rejectattr('name', 'in', connus) | map(attribute='name') | list) if lisible else [] %}
                 {% set etrangeres = (solem.durations | default({}, true)).keys() | map('int', 0) | reject('in', attendues) | list %}
-                {% set t = namespace(encours=false, depuis=false, passe=false) %}
+                {% set t = namespace(encours=false, depuis=false, passe=false, avant=false, apres=false) %}
+                {# Avant le premier jour du plan (nuit : le soir, d'où 12 h ôtées) : ce qui reste à arroser avec Solem d'aujourd'hui, et avec cet envoi. #}
+                {% set decal = 43200 if e.chaine == 'nuit' else 0 %}
+                {% set premier = e.premier_jour | default('', true) | string %}
                 {% for o in (passages if lisible else []) %}
                   {% if as_timestamp(o.start, 0) - 900 <= maintenant and maintenant < as_timestamp(o.end, 0) %}{% set t.encours = true %}{% endif %}
                   {% if o.program == p.programme and calcul < as_timestamp(o.start, 0) and as_timestamp(o.start, 0) <= maintenant %}{% set t.depuis = true %}{% endif %}
+                  {% if o.program == p.programme and as_timestamp(o.start, 0) > maintenant and (as_timestamp(o.start, 0) - decal) | timestamp_custom('%Y-%m-%d') < premier %}{% set t.avant = true %}{% endif %}
                 {% endfor %}
                 {% set heure_ok = heures | length == 1 and (heures[0] | string) is match('^([01][0-9]|2[0-3]):[0-5][0-9]$') %}
                 {% if heure_ok %}{% for i in [0, 1, 2] %}
                   {% set depart = today_at(heures[0]) - timedelta(days=i) %}
                   {% if codes[depart.weekday()] in jours and calcul < as_timestamp(depart) and as_timestamp(depart) <= maintenant + 900 %}{% set t.passe = true %}{% endif %}
+                {% endfor %}
+                {% for i in [0, 1] %}
+                  {% set depart = today_at(heures[0]) + timedelta(days=i) %}
+                  {% if not zero and codes[depart.weekday()] in jours and as_timestamp(depart) > maintenant and (as_timestamp(depart) - decal) | timestamp_custom('%Y-%m-%d') < premier %}{% set t.apres = true %}{% endif %}
                 {% endfor %}{% endif %}
                 {% if p.motif not in ['', 'filtre'] %}{% set motif = p.motif %}
                 {% elif p.ecartees %}{% set motif = 'filtre' %}
@@ -799,12 +809,14 @@ script:
                 {% elif not zero and (jours | length == 0 or jours | reject('in', codes) | list or not heure_ok) %}{% set motif = 'jours ou heure pas calculés' %}
                 {% elif not lisible %}{% set motif = 'programmes de Solem illisibles : ' ~ (capteur or 'capteur inconnu') %}
                 {% elif trouves | length != 1 %}{% set motif = 'nom introuvable dans Solem' %}
+                {% elif homonymes | length != 1 or (p.programme | string) is match('^[0-9 ]+$') %}{% set motif = 'nom en double dans Solem (majuscules à part), ou fait de chiffres seulement' %}
                 {% elif solem.type | default('') == 'weekly' and not solem.days | default([], true) %}{% set motif = 'désactivé à la main dans Solem' %}
                 {% elif intrus %}{% set motif = 'autre programme actif, inconnu du pont : ' ~ intrus | join(', ') %}
                 {% elif etrangeres %}{% set motif = 'station ' ~ etrangeres | join(', ') ~ ' arrose dans Solem mais inconnue du pont' %}
-                {% elif is_state_attr(capteur, 'pending_push', true) %}{% set motif = 'un changement attend déjà dans Solem' %}
+                {% elif not is_state_attr(capteur, 'pending_push', false) %}{% set motif = 'un changement attend déjà dans Solem (ou état inconnu)' %}
                 {% elif t.encours %}{% set motif = 'arrosage en cours, ou dans moins de 15 min, sur ce programmateur' %}
                 {% elif t.depuis or t.passe %}{% set motif = "heure d'arrosage passée depuis le calcul : recalculer le plan" %}
+                {% elif t.avant != t.apres %}{% set motif = "cet envoi changerait un arrosage d'avant le début du plan (" ~ premier ~ ') : recalculer ce jour-là, tôt le matin' %}
                 {% else %}{% set motif = '' %}
                 {% endif %}
                 {% set ns.l = ns.l + [dict(p, motif=motif, chaine=e.chaine | default('jour', true), capteur=capteur, zero=zero, durations=e.durations if motif == '' else p.durations)] %}
@@ -869,8 +881,9 @@ script:
             {{ (['Non envoyées (filtre) : ' ~ filtrees | join(' ; ') ~ '.'] if filtrees else [])
                + (['Filtre, sans correspondance dans ce plan (ou nom à préciser) : ' ~ entrees_inconnues | join(', ') ~ '.'] if entrees_inconnues else []) }}
           # Lot 27d : des programmes gardent leurs anciens jours et heures : dit (pompe commune).
+          phrase_pont: 'Un programme non envoyé garde ses anciens jours, heures et durées : il peut arroser en même temps que les autres.'
           fin_pont: >-
-            {{ ['Un programme non envoyé garde ses anciens jours, heures et durées : il peut arroser en même temps que les autres.']
+            {{ [phrase_pont]
                if pont and a_envoyer and programmes | rejectattr('motif', 'in', ['', 'programmateur inactif', 'désactivé à la main dans Solem']) | list else [] }}
           # Définies ici, au niveau du script : les blocs plus bas les modifient, la fin les lit.
           titre_fin: "ERREUR : plan d'arrosage, envoi interrompu"
@@ -878,11 +891,12 @@ script:
           faits: []
           echecs: []
           a_relire: []
+          chaines_arretees: []
           ecarts: []
           # Bloque en réel, seulement signalé à blanc. Un plan de la semaine suivante validé trop tôt changerait l'arrosage en cours.
           refus: >-
             {% set aujourdhui = now().strftime('%Y-%m-%d') %}
-            {% if pont and plan.envois | selectattr('stations', 'undefined') | list %}le pont est trop ancien pour envoyer les jours (0.8.0 demandé)
+            {% if pont and plan.envois | selectattr('premier_jour', 'undefined') | list %}le pont est trop ancien pour envoyer les jours (0.8.0 demandé)
             {% elif is_state('input_text.ferme_plan_dernier_envoi', cle) %}ce plan a déjà été envoyé
             {% elif filtre in ['unknown', 'unavailable'] %}le filtre des stations n'a jamais été réglé (input_text.ferme_plan_stations_autorisees)
             {% elif filtre | string | trim and not entrees %}le filtre des stations est illisible
@@ -962,11 +976,13 @@ script:
                           {% set d = namespace(l=[]) %}{% for s, m in repeat.item.durations.items() %}{% set d.l = d.l + ['st. ' ~ s ~ ' = ' ~ m ~ ' min'] %}{% endfor %}{{ ((repeat.item.weekdays | join(', ') ~ ' : ') if repeat.item.weekdays else '') ~ d.l | join(', ') ~ ((', départ ' ~ repeat.item.start_times | join(' et ')) if repeat.item.start_times else '') }}
                         # Relu juste avant l'envoi : le programmateur a pu être coupé entre-temps.
                         actif: "{{ is_state(repeat.item.interrupteur, 'on') }}"
+                        # Lot 27d : après un échec, le reste de la même chaîne ne part pas (les heures se suivent).
+                        arretee: "{{ pont and repeat.item.chaine in chaines_arretees }}"
                         # Lot 25 (ND) : le filtre des stations, relu juste avant chaque appel : changé pendant l'envoi = arrêt.
                         filtre_inchange: "{{ states('input_text.ferme_plan_stations_autorisees') | string | trim == filtre | string | trim }}"
                     - if:
                         - condition: template
-                          value_template: "{{ actif and filtre_inchange }}"
+                          value_template: "{{ actif and filtre_inchange and not arretee }}"
                       then:
                         - action: script.turn_on
                           target:
@@ -988,14 +1004,15 @@ script:
                         - variables:
                             faits: "{{ faits + [repeat.item.nom ~ ' : ' ~ durees] if reussi else faits }}"
                             echecs: "{{ echecs if reussi else echecs + [repeat.item.nom] }}"
-                            a_relire: "{{ a_relire + [repeat.item] if reussi and pont else a_relire }}"
+                            a_relire: "{{ a_relire + [repeat.item] if pont else a_relire }}"
+                            chaines_arretees: "{{ chaines_arretees + [repeat.item.chaine] if pont and not reussi else chaines_arretees }}"
                         - action: logbook.log
                           data:
                             name: "Plan d'arrosage"
                             message: "{{ 'envoyé' if reussi else 'ÉCHEC (pas de confirmation)' }} : {{ repeat.item.nom }} : {{ durees }}"
                       else:
                         - variables:
-                            sautes: "{{ sautes + [repeat.item.nom ~ (' (programmateur plus actif)' if not actif else ' (filtre des stations changé en cours d’envoi)')] }}"
+                            sautes: "{{ sautes + [repeat.item.nom ~ (' (programmateur plus actif)' if not actif else ' (sa chaîne est arrêtée après un échec)' if arretee else ' (filtre des stations changé en cours d’envoi)')] }}"
               # Lot 27d : relecture dans Solem, 10 min au plus : reçu par le programmateur, et jours, heure, durées identiques.
               # Rien n'est renvoyé tout seul.
               - if:
@@ -1036,7 +1053,8 @@ script:
                         + (["Pas relu à l'identique après 10 min, à vérifier dans l'appli Solem : " ~ ecarts | join(' ; ') ~ '. Sauvegarde : « Plan ' ~ cle ~ ' ».'] if ecarts else [])
                         + ['Envoyé : ' ~ (faits | join(' ; ') if faits else 'rien') ~ '.']
                         + (['Relu dans Solem : identique.'] if a_relire and not ecarts else [])
-                        + (['Sauté : ' ~ sautes | join(' ; ') ~ '.'] if sautes else []) + fin_filtre + fin_heures + fin_pont
+                        + (['Sauté : ' ~ sautes | join(' ; ') ~ '.'] if sautes else []) + fin_filtre + fin_heures
+                        + (fin_pont or ([phrase_pont] if pont and faits | length < a_envoyer | length else []))
                         + (["Heures de départ envoyées à une partie seulement des programmes : vérifier les heures dans l'appli Solem (un programme sauté garde son ancienne heure)."]
                            if not pont and a_envoyer | selectattr('start_times') | list | length > 0 and (sautes or echecs) else [])) | join('\n') }}
       - action: logbook.log

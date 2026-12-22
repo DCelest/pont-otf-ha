@@ -326,6 +326,8 @@ describe('mercredi et recalcul', () => {
     const avant = recalcul('15:00');
     expect([avant.debut, vanne(avant, 'valve.poiriers').departs]).toEqual(['2027-06-18', 1]);
     expect(nuits(avant)[0]![0]).toEqual(['lundi', 'jeudi']);
+    // Lot 27d : le premier jour de chaque chaîne, pour les contrôles de HA : demain le jour, ce soir la nuit.
+    expect(avant.envois.map((x) => [x.chaine, x.premier_jour])).toEqual(expect.arrayContaining([['jour', '2027-06-18'], ['nuit', '2027-06-17']]));
     // Trop tard pour ce soir : une nuit est ajoutée.
     expect(nuits(recalcul('22:00'))[0]![0]).toEqual(['lundi', 'jeudi', 'samedi']);
   });
