@@ -1,0 +1,268 @@
+# Tableau de bord « Irrigation » pour Home Assistant (étape 5b, docs/PROPOSITION-CARTE.md). Pose : CARTE-IRRIGATION.md.
+# MODÈLE GÉNÉRIQUE. Cartes natives seulement, rien à installer. Home Assistant 2026.5 ou plus récent (réglages d'heure).
+# À ADAPTER : seulement la section « Réglages » (les programmes et les vergers changent d'une ferme à l'autre).
+#
+# AFFICHAGE : aucune vanne, aucun programme Solem, aucun envoi. Deux boutons, tous deux du pont : « Recalculer le plan »
+# (un calcul) et « Revenir au fichier » (efface les réglages faits dans HA). Les réglages comptent au prochain calcul.
+# Le mode à blanc est montré, jamais modifiable ici.
+title: Irrigation
+views:
+  - title: Irrigation
+    path: irrigation
+    icon: mdi:sprinkler-variant
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: "Où on en est"
+            icon: mdi:calendar-week
+          - type: markdown
+            content: |-
+              {%- set p = 'sensor.pont_otf_plan_semaine' -%}
+              {%- set calcule = state_attr(p, 'calcule_le') -%}
+              {%- macro jour(d) %}{{ (d | string)[8:10] ~ '/' ~ (d | string)[5:7] }}{% endmacro -%}
+              {%- set a_blanc = not (is_state('input_boolean.ferme_plan_a_blanc', 'off') and is_state('input_boolean.ferme_plan_initialise_jours', 'on')) -%}
+              {%- set l = namespace(t=[]) -%}
+              {%- set l.t = l.t + ['## 🧪 À BLANC : rien ne part vers Solem' if a_blanc else '## ⚠️ EN RÉEL : « Valider » envoie à Solem'] -%}
+              {%- if not is_state('sensor.pont_otf_etat', 'ok') -%}
+                {%- set l.t = l.t + ['**Pont : ' ~ states('sensor.pont_otf_etat') ~ '**' ~ ((' (' ~ state_attr('sensor.pont_otf_etat', 'message') ~ ')') if state_attr('sensor.pont_otf_etat', 'message') else '')] -%}
+              {%- endif -%}
+              {%- if calcule is none -%}
+                {%- set l.t = l.t + ['**Aucun plan reçu du pont.**'] -%}
+              {%- else -%}
+                {%- set nom = {'dimanche': 'Plan de la semaine', 'mercredi': 'Plan corrigé du mercredi', 'recalcul': 'Plan recalculé'}.get(state_attr(p, 'type'), 'Plan') -%}
+                {%- set l.t = l.t + ['**' ~ nom ~ ', du ' ~ jour(state_attr(p, 'debut')) ~ ' au ' ~ jour(state_attr(p, 'fin')) ~ '**, calculé le ' ~ (as_timestamp(calcule) | timestamp_custom('%d/%m à %H:%M'))] -%}
+                {%- if (state_attr(p, 'fin') | string) < (now().timestamp() | timestamp_custom('%Y-%m-%d')) -%}
+                  {%- set l.t = l.t + ['**Ce plan est terminé** : attendre le prochain, ou « Recalculer le plan ».'] -%}
+                {%- endif -%}
+                {%- if state_attr(p, 'erreur') -%}
+                  {%- set l.t = l.t + ['**Plan non calculé** : ' ~ state_attr(p, 'erreur')] -%}
+                {%- else -%}
+                  {%- set cle = (state_attr(p, 'semaine') | string) ~ '_' ~ state_attr(p, 'type') ~ (('_' ~ (as_timestamp(calcule) | int)) if state_attr(p, 'type') == 'recalcul' or state_attr(p, 'choix_jours') == 'pont' else '') -%}
+                  {%- set l.t = l.t + ['Envoyé à Solem : voir la notification pour le détail.' if is_state('input_text.ferme_plan_dernier_envoi', cle)
+                    else 'Validé, mais **rien d’envoyé** à Solem.' if is_state('input_text.ferme_plan_dernier_valide', calcule | string)
+                    else 'Pas validé : Solem garde son programme actuel.'] -%}
+                {%- endif -%}
+                {%- set refus = state_attr(p, 'recalcul_sans_proposition') -%}
+                {%- if refus is mapping -%}
+                  {%- set l.t = l.t + ['Dernier recalcul sans proposition (' ~ refus.motif ~ ') : ce plan est gardé.'] -%}
+                {%- endif -%}
+                {%- set avant = state_attr(p, 'interdictions') -%}
+                {%- if avant is not none and avant != state_attr('sensor.pont_otf_reglages', 'interdictions') -%}
+                  {%- set l.t = l.t + ['**Une interdiction a changé depuis le calcul** : « Valider » sera refusé en réel. Toucher « Recalculer le plan ».'] -%}
+                {%- endif -%}
+              {%- endif -%}
+              {%- set f = states('input_text.ferme_plan_stations_autorisees') -%}
+              {%- if f in ['unknown', 'unavailable'] -%}
+                {%- set l.t = l.t + ['Filtre des stations jamais réglé : aucun envoi réel possible.'] -%}
+              {%- elif f | trim -%}
+                {%- set l.t = l.t + ['Filtre, seulement : ' ~ f] -%}
+              {%- endif -%}
+              {{ l.t | join('\n\n') }}
+          - type: tile
+            entity: sensor.pont_otf_etat
+            name: Pont
+          - type: tile
+            entity: sensor.pont_otf_alertes
+            name: Alertes à traiter
+          - type: tile
+            entity: input_boolean.ferme_plan_a_blanc
+            name: Mode à blanc
+            tap_action:
+              action: none
+            hold_action:
+              action: none
+            double_tap_action:
+              action: none
+            icon_tap_action:
+              action: none
+          - type: tile
+            entity: sensor.pont_otf_reglages
+            name: Réglages faits ici
+          - type: button
+            entity: button.pont_otf_recalculer_plan
+            name: Recalculer le plan
+            icon: mdi:calculator-variant-outline
+            show_state: false
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.pont_otf_recalculer_plan
+              confirmation:
+                text: "Relancer le calcul du plan ? Rien ne part vers Solem sans « Valider »."
+            hold_action:
+              action: none
+          - type: heading
+            heading: "Alertes"
+            icon: mdi:alert-circle-outline
+          - type: markdown
+            content: |-
+              {%- set p = 'sensor.pont_otf_plan_semaine' -%}
+              {%- set l = namespace(t=[]) -%}
+              {%- for a in state_attr(p, 'alertes') or [] -%}{%- set l.t = l.t + ['- ' ~ a] -%}{%- endfor -%}
+              {%- for a in state_attr('sensor.pont_otf_reglages', 'alertes') or [] -%}{%- set l.t = l.t + ['- Réglages : ' ~ a] -%}{%- endfor -%}
+              {%- set r = state_attr('sensor.pont_otf_reglages', 'dernier_refus') -%}
+              {%- if r is mapping -%}{%- set l.t = l.t + ['- Dernier réglage refusé (' ~ (as_timestamp(r.le) | timestamp_custom('%d/%m à %H:%M')) ~ ') : ' ~ r.reglage ~ ', ' ~ r.raison] -%}{%- endif -%}
+              {%- for a in state_attr('sensor.pont_otf_alertes', 'a_traiter') or [] -%}{%- set l.t = l.t + ['- Pont : ' ~ a] -%}{%- endfor -%}
+              {%- set ns = namespace(x=[]) -%}
+              {%- for e in ['sensor.pont_otf_alertes', 'sensor.pont_otf_plan_semaine', 'sensor.pont_otf_reglages'] -%}
+                {%- if states(e) == 'unavailable' or state_attr(e, 'friendly_name') is none -%}{%- set ns.x = ns.x + [e] -%}{%- endif -%}
+              {%- endfor -%}
+              {%- if ns.x -%}{%- set l.t = ['- **Illisible : ' ~ ns.x | join(', ') ~ '**'] + l.t -%}{%- endif -%}
+              {{ (l.t | join('\n') | replace('valve.', '')) if l.t else 'Aucune alerte.' }}
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: "Plan proposé"
+            icon: mdi:clock-outline
+          - type: markdown
+            content: |-
+              {%- set p = 'sensor.pont_otf_plan_semaine' -%}
+              {%- set envois = state_attr(p, 'envois') or state_attr(p, 'envois_pont') or [] -%}
+              {%- set pont = state_attr(p, 'choix_jours') == 'pont' -%}
+              {%- set l = namespace(t=['| Programme | Jours | Départ | Minutes |', '| :-- | :-- | :-- | :-- |']) -%}
+              {%- for e in envois -%}
+                {%- set nom = e.interrupteur | string | replace('switch.', '') | replace('_arrosage_active', '') | replace('_', ' ') | title -%}
+                {%- set minutes = e.durations.values() | list -%}
+                {%- set heures = e.start_times | default([], true) | join(', ') or 'inchangé' -%}
+                {%- set jours = (e.jours_texte | default('', true) | replace(' à ' ~ heures, '') or 'inchangés') if pont else 'ceux de Solem' -%}
+                {%- set actif = '' if is_state(e.interrupteur, 'on') else '<br>⏸ programmateur pas actif' -%}
+                {%- set st = namespace(t=[]) -%}
+                {%- for s, m in e.durations.items() -%}{%- set st.t = st.t + ['st. ' ~ s ~ ' : ' ~ m] -%}{%- endfor -%}
+                {%- set l.t = l.t + ['| **' ~ nom ~ '**<br>' ~ (e.programme | string | replace('|', '/')) ~ actif ~ ' | ' ~ jours ~ ' | ' ~ heures ~ ' | **' ~ (minutes | sum) ~ ' min**' ~ (('<br>' ~ st.t | join('<br>')) if minutes | length > 1 else '') ~ ' |'] -%}
+              {%- endfor -%}
+              {%- set chaines = [state_attr(p, 'enchainement'), state_attr(p, 'chaine_nuit')] | select('mapping') | map(attribute='ligne') | select | list -%}
+              {{ (l.t | join('\n')) if envois else 'Rien à proposer.' }}{{ ('\n\n' ~ chaines | join('\n\n')) if chaines else '' }}
+          - type: heading
+            heading: "Pourquoi ces durées"
+            icon: mdi:water-percent
+          - type: markdown
+            content: |-
+              {%- macro n(v) %}{{ (v | round(1) | string | replace('.', ',')) if v is number else '?' }}{% endmacro -%}
+              {%- macro total(x) %}{{ n(x | sum) if x and x | reject('number') | list | length == 0 else '?' }}{% endmacro -%}
+              {%- set p = 'sensor.pont_otf_plan_semaine' -%}
+              {%- set m = state_attr(p, 'meteo') -%}
+              {%- set l = namespace(t=['| Vanne | Besoin | ETM | Pluie utile | Sol | Arrosages |', '| :-- | --: | --: | --: | --: | --: |'], sans=[]) -%}
+              {%- for s in states.sensor | selectattr('entity_id', 'match', 'sensor[.]pont_otf_(?!dev_).*_besoin_semaine$') | sort(attribute='entity_id') -%}
+                {%- set a = s.attributes -%}
+                {%- set nom = s.entity_id | replace('sensor.pont_otf_', '') | replace('_besoin_semaine', '') | replace('_', ' ') | title -%}
+                {%- if a.get('situation') == 'proposee' and a.get('calcule_le') == state_attr(p, 'calcule_le') -%}
+                  {%- set sol = a.get('remplissage_depart_pct') -%}
+                  {%- set l.t = l.t + ['| ' ~ nom ~ (' 🌱' if a.get('semis_direct') else '') ~ (' ⚠️' if a.get('plan_juste') else '') ~ ' | **' ~ n(a.get('besoin_mm', none) if a.get('besoin_mm', none) is number else s.state | float(none)) ~ '** | ' ~ total(a.get('etm_mm')) ~ ' | ' ~ total(a.get('pluie_utile_mm')) ~ ' | ' ~ (((sol | round(0) | int | string) ~ ' %') if sol is number else '?') ~ ' | ' ~ (a.get('departs') if a.get('departs') is number else '?') ~ ' × ' ~ (a.get('duree_min') if a.get('duree_min') is number else '?') ~ ' min |'] -%}
+                {%- else -%}
+                  {%- set l.sans = l.sans + [nom ~ ' (' ~ (a.get('raison') or a.get('situation') or 'pas de plan') | string | replace('_', ' ') ~ ')'] -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {{ l.t | join('\n') if l.t | length > 2 else 'Pas de détail par vanne.' }}
+
+              {{ ('Période : ET0 ' ~ n(m.et0_mm) ~ ' mm, pluie prévue ' ~ n(m.pluie_mm) ~ ' mm, en plein air' ~ {'bilan': ' ; avec le bilan du sol', 'brut': ' ; sans bilan du sol'}.get(state_attr(p, 'methode'), '') ~ '.') if m is mapping else 'Météo de la période inconnue.' }}
+
+              {{ ('Sans durée proposée : ' ~ l.sans | join(', ') ~ '.') if l.sans else '' }}
+
+              Valeurs en mm sur la période. ETM : ce que les cultures consomment. Sol : remplissage au départ. 🌱 semis direct. ⚠️ plan juste. « ? » : inconnu.
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: "Réglages"
+            icon: mdi:tune-variant
+          - type: markdown
+            content: |-
+              Un réglage compte au **prochain calcul** : toucher ensuite « Recalculer le plan ». **La plage interdite n'arrête pas Solem.**
+
+              {% for r in state_attr('sensor.pont_otf_reglages', 'reglages') or [] %}- {{ r.nom }} : **{{ r.valeur }}** (fichier : {{ r.fichier }})
+              {% endfor %}
+          - type: entities
+            title: Heures
+            show_header_toggle: false
+            entities:
+              - entity: time.pont_otf_reglage_debut_jour
+                name: Début de la chaîne de jour
+              - entity: time.pont_otf_reglage_heure_limite
+                name: Heure limite du jour
+              - entity: time.pont_otf_reglage_debut_nuit
+                name: Début de la nuit
+              - entity: time.pont_otf_reglage_fin_nuit
+                name: Fin de la nuit
+          - type: entities
+            title: Interdictions
+            show_header_toggle: false
+            entities:
+              - entity: switch.pont_otf_reglage_plage_active
+                name: Plage interdite dans le plan
+              - entity: time.pont_otf_reglage_plage_de
+                name: "Plage : de"
+              - entity: time.pont_otf_reglage_plage_a
+                name: "Plage : à"
+              - type: section
+                label: Jours interdits
+              - entity: switch.pont_otf_reglage_interdit_lundi
+                name: Lundi
+              - entity: switch.pont_otf_reglage_interdit_mardi
+                name: Mardi
+              - entity: switch.pont_otf_reglage_interdit_mercredi
+                name: Mercredi
+              - entity: switch.pont_otf_reglage_interdit_jeudi
+                name: Jeudi
+              - entity: switch.pont_otf_reglage_interdit_vendredi
+                name: Vendredi
+              - entity: switch.pont_otf_reglage_interdit_samedi
+                name: Samedi
+              - entity: switch.pont_otf_reglage_interdit_dimanche
+                name: Dimanche
+          - type: entities
+            title: Écarts et durées max
+            show_header_toggle: false
+            entities:
+              # À ADAPTER : une ligne par système utilisé, puis une par programme.
+              - type: section
+                label: Écart max entre deux arrosages
+              - entity: number.pont_otf_reglage_ecart_max_pendulaire
+                name: Pendulaire
+              - entity: number.pont_otf_reglage_ecart_max_aspersion
+                name: Aspersion
+              - entity: number.pont_otf_reglage_ecart_max_micro_aspersion
+                name: Micro-aspersion
+              - entity: number.pont_otf_reglage_ecart_max_goutte_planche
+                name: Goutte-à-goutte des planches
+              - entity: number.pont_otf_reglage_ecart_max_goutte_verger
+                name: Goutte-à-goutte du verger
+              - type: section
+                label: Durée max d'un arrosage
+              - entity: number.pont_otf_reglage_duree_max_programmateur_a_programme_a
+                name: "Programmateur A « Programme A »"
+              - entity: number.pont_otf_reglage_duree_max_programmateur_b_programme_a
+                name: "Programmateur B « Programme A »"
+              - entity: number.pont_otf_reglage_duree_max_programmateur_b_programme_b
+                name: "Programmateur B « Programme B »"
+          - type: entities
+            title: Ordre et vergers
+            show_header_toggle: false
+            entities:
+              # À ADAPTER : un rang par programme de la chaîne, puis une ligne par verger.
+              - entity: select.pont_otf_reglage_ordre_jour_1
+                name: "Jour, n° 1"
+              - entity: select.pont_otf_reglage_ordre_jour_2
+                name: "Jour, n° 2"
+              - type: section
+                label: Surface des lignes d'arbres
+              - entity: number.pont_otf_reglage_surface_lignes_exemple_verger_1
+                name: Verger 1
+          - type: button
+            entity: button.pont_otf_reglage_revenir_au_fichier
+            name: Revenir au fichier
+            icon: mdi:file-undo-outline
+            show_state: false
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.pont_otf_reglage_revenir_au_fichier
+              confirmation:
+                text: "Effacer TOUS les réglages faits dans Home Assistant, plage interdite et jours interdits compris ?"
+            hold_action:
+              action: none
