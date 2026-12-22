@@ -7,7 +7,7 @@ import type { Zones } from '../kc/calcul.ts';
 import { validerSolem, type Solem } from '../plan/solem.ts';
 import type { NomEnv } from '../publication/sujets.ts';
 import { estObjet } from '../zones/commun.ts';
-import { definitions, lireValeur, lisible, type Cible, type Definition, type Groupe, type Valeur } from './definitions.ts';
+import { definitions, lireValeur, nonMontres, lisible, type Cible, type Definition, type Groupe, type Valeur } from './definitions.ts';
 
 export type Entree = {
   valeur: Valeur;
@@ -95,7 +95,15 @@ function poser(base: Cible, defs: Definition[], valeurs: Map<string, Valeur>): C
   for (const d of defs) if (valeurs.has(d.id)) d.poser(c, valeurs.get(d.id)!);
   return c;
 }
-const controler = (c: Cible) => validerSolem(c.solem, c.zones.vannes.map((v) => v.entite));
+/**
+ * Le contrôle du fichier. En jours déclarés, un enchaînement mal réglé n'y est qu'un avertissement (il est coupé) : ici
+ * c'est une erreur, un réglage ne doit pas couper en silence une chaîne qui marchait (`chaine`).
+ */
+function controler(c: Cible, chaine: boolean): ReturnType<typeof validerSolem> {
+  const v = validerSolem(c.solem, c.zones.vannes.map((x) => x.entite));
+  return v.solem && chaine && !v.solem.enchainement ? { ...v, solem: null, erreurs: v.avertissements.filter((a) => a.startsWith('Enchaînement')) } : v;
+}
+const aUneChaine = (c: Cible) => validerSolem(c.solem, c.zones.vannes.map((x) => x.entite)).solem?.enchainement != null;
 
 export type Reception = { memoire: Memoire; /** Pourquoi c'est refusé ; `null` : accepté. */ refus: string | null; incomplet: boolean };
 
@@ -117,13 +125,14 @@ export function recevoir(m: Memoire, defs: Definition[], base: Cible, d: Definit
   }
   n.valeurs[d.id] = { valeur: lu.valeur, le: maintenant.toISOString(), fichier: d.fichier };
   if (g) delete n.complets[g];
-  const v = controler(poser(base, defs, retenus(n, defs)));
+  const chaine = aUneChaine(base);
+  const v = controler(poser(base, defs, retenus(n, defs)), chaine);
   if (v.solem) return { memoire: n, refus: null, incomplet: false };
   if (!g) return refuser(v.erreurs.join(' ; '));
   // Le groupe ne va pas (encore) ensemble : gardé comme brouillon, l'ancien ensemble sert.
   const avant = retenus(m, defs);
   n.complets[g] = Object.fromEntries(deGroupe(defs, g).flatMap((x) => (avant.has(x.id) ? [[x.id, avant.get(x.id)!]] : [])));
-  const encore = controler(poser(base, defs, retenus(n, defs)));
+  const encore = controler(poser(base, defs, retenus(n, defs)), chaine);
   return encore.solem ? { memoire: n, refus: null, incomplet: true } : refuser(encore.erreurs.join(' ; '));
 }
 
@@ -144,8 +153,10 @@ export function appliquerReglages(m: Memoire, solemBrut: unknown, zones: Zones):
   if (!seul.solem) return { ...seul, zones, alertes: [], definitions: [] };
   const defs = definitions(seul.solem, zones);
   const cible = poser({ solem: solemBrut as Record<string, unknown>, zones }, defs, retenus(m, defs));
-  const v = controler(cible);
+  const v = controler(cible, seul.solem.enchainement !== null);
   const alertes: string[] = [];
+  const caches = nonMontres(seul.solem, zones);
+  if (caches.length) alertes.push(`Réglages pas montrés dans Home Assistant (deux noms trop proches) : ${caches.join(', ')}. Les régler dans le fichier.`);
   for (const g of ['heures', 'ordre_jour', 'ordre_nuit'] as const) {
     if (ordreDepasse(m, defs, g)) alertes.push(`Réglage de Home Assistant mis de côté (${NOMS_GROUPES[g]}) : les programmes de config/solem.yaml ont changé, l'ordre du fichier sert.`);
     else if (m.complets[g]) alertes.push(`Réglages de Home Assistant incomplets (${NOMS_GROUPES[g]}) : ils ne vont pas ensemble, les derniers réglages complets servent. Finir le changement.`);

@@ -4,7 +4,7 @@
 // Identifiants fixés au lot 29 : ne plus les changer (HA garde les entités par `unique_id`).
 import type { Zones } from '../kc/calcul.ts';
 import { ORDRE_JOURS, trierJours } from '../plan/frequence.ts';
-import type { Solem } from '../plan/solem.ts';
+import { MINUTES_MAX_PERMIS, type RefProgramme, type Solem } from '../plan/solem.ts';
 
 export type Genre = 'time' | 'switch' | 'number' | 'select';
 export type Valeur = string | number | boolean;
@@ -29,14 +29,36 @@ export type Definition = {
   options?: Array<{ valeur: string; libelle: string }>;
   /** Pourquoi le maximum est celui-là (dit dans un refus). */
   raison_max?: string;
+  /** Une conséquence à dire quand il change. */
+  note?: string;
   poser(c: Cible, v: Valeur): void;
 };
 
 const enchainement = (c: Cible) => c.solem.enchainement as Record<string, unknown>;
 const sous = (o: Record<string, unknown>, cle: string) => (o[cle] ??= {}) as Record<string, unknown>;
 
+/** Un programme dans un réglage d'ordre. */
+const cle = (r: RefProgramme) => `${r.interrupteur}|${r.programme}`;
+const programmateur = (interrupteur: string) => interrupteur.replace(/^switch\./, '').replace(/_arrosage_active$/, '');
+const nomProgramme = (r: RefProgramme) => `${programmateur(r.interrupteur).split('_').filter(Boolean).map((m) => m.charAt(0).toUpperCase() + m.slice(1)).join(' ')} « ${r.programme} »`;
+/** « Goutte à goutte » → « goutte_a_goutte ». */
+const morceau = (texte: string) => texte.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+
+/** Marge avant `ouverture_max_min` : au-delà, le bilan du sol croirait la vanne bloquée ouverte et le jour serait inconnu. */
+const MARGE_OUVERTURE_MIN = 5;
+/** Sans `ouverture_max_min` dans le programme, celle de sol.yaml sert : 240 dans son modèle. */
+const OUVERTURE_DEFAUT_MIN = 240;
+
 /** `solem` : le fichier seul, déjà vérifié. */
-export function definitions(solem: Solem, _zones: Zones): Definition[] {
+export function definitions(solem: Solem, zones: Zones): Definition[] {
+  return toutes(solem, zones).filter((d, _i, l) => l.filter((x) => x.id === d.id).length === 1);
+}
+/** Deux noms qui donnent le même identifiant : aucun des deux n'est montré, et c'est dit (jamais l'un à la place de l'autre). */
+export function nonMontres(solem: Solem, zones: Zones): string[] {
+  return toutes(solem, zones).filter((d, _i, l) => l.filter((x) => x.id === d.id).length > 1).map((d) => d.nom);
+}
+
+function toutes(solem: Solem, zones: Zones): Definition[] {
   const sortie: Definition[] = [];
   const e = solem.enchainement;
   const pont = solem.choix_jours === 'pont';
@@ -67,6 +89,53 @@ export function definitions(solem: Solem, _zones: Zones): Definition[] {
         });
       }
     }
+  }
+  if (pont) {
+    const utilises = new Set([...zones.vannes.flatMap((v) => [v.systeme, ...(v.exceptions ?? []).map((x) => x.systeme)]), zones.semis_direct?.systeme]);
+    for (const [systeme, f] of Object.entries(solem.frequence!.systemes)) {
+      if (!utilises.has(systeme)) continue;
+      sortie.push({
+        id: `ecart_max_${morceau(systeme)}`, genre: 'number', nom: `Écart max entre deux arrosages : ${systeme}`, icone: 'mdi:calendar-expand-horizontal', fichier: f.ecart_max_jours, min: 1, max: 7, unite: 'j',
+        poser: (c, v) => { ((c.solem.frequence as Record<string, unknown>).systemes as Record<string, Record<string, unknown>>)[systeme]!.ecart_max_jours = v; },
+      });
+    }
+  }
+  const enChaine = new Set([...(e?.ordre ?? []), ...(e?.nuit?.ordre ?? [])].map(cle));
+  for (const [i, p] of solem.programmes.entries()) {
+    if (p.observation_seulement || p.minutes_min === null || p.minutes_max === null || (pont && !enChaine.has(cle(p)))) continue;
+    sortie.push({
+      id: `duree_max_${morceau(programmateur(p.interrupteur))}_${morceau(p.programme)}`, genre: 'number', nom: `Durée max : ${nomProgramme(p)}`, icone: 'mdi:timer-lock-outline', fichier: p.minutes_max, unite: 'min',
+      min: p.minutes_min, max: Math.max(p.minutes_max, Math.min(MINUTES_MAX_PERMIS, (p.ouverture_max_min ?? OUVERTURE_DEFAUT_MIN) - MARGE_OUVERTURE_MIN)),
+      raison_max: 'au-delà, le bilan du sol croirait la vanne bloquée : voir « ouverture_max_min »',
+      // L'ordre des programmes validés est celui du fichier (une erreur aurait tout arrêté).
+      poser: (c, v) => { (c.solem.programmes as Array<Record<string, unknown>>)[i]!.minutes_max = v; },
+    });
+  }
+  const ordre = (groupe: 'ordre_jour' | 'ordre_nuit', nom: string, refs: RefProgramme[], ou: (c: Cible) => Record<string, unknown>) => {
+    if (refs.length < 2) return;
+    const options = refs.map((r) => ({ valeur: cle(r), libelle: nomProgramme(r) }));
+    // Dans l'ordre alphabétique : la liste ne bouge pas quand l'ordre du fichier change.
+    options.sort((a, b) => a.libelle.localeCompare(b.libelle, 'fr'));
+    for (const [i, r] of refs.entries()) {
+      sortie.push({
+        id: `${groupe}_${i + 1}`, genre: 'select', nom: `${nom} : n° ${i + 1}`, icone: 'mdi:order-numeric-ascending', fichier: cle(r), groupe, options,
+        poser: (c, v) => {
+          const ref = refs.find((x) => cle(x) === v)!;
+          (ou(c).ordre as unknown[])[i] = { interrupteur: ref.interrupteur, programme: ref.programme };
+        },
+      });
+    }
+  };
+  if (e) ordre('ordre_jour', 'Ordre du jour', e.ordre, enchainement);
+  if (e?.nuit) ordre('ordre_nuit', 'Ordre de la nuit', e.nuit.ordre, (c) => sous(enchainement(c), 'nuit'));
+  for (const v of zones.vannes) {
+    if (v.type !== 'verger' || typeof v.surface_m2 !== 'number' || v.surface_m2 < 1) continue;
+    const nom = v.entite.replace(/^valve\./, '');
+    sortie.push({
+      id: `surface_lignes_${morceau(nom)}`, genre: 'number', nom: `Surface des lignes : ${nom}`, icone: 'mdi:tree-outline', fichier: v.surface_lignes_m2 ?? null, min: 0.5, max: v.surface_m2, pas: 0.5, unite: 'm²',
+      raison_max: 'toute la bande, prairie comprise : « surface_m2 » de zones.yaml', note: "le bilan du sol relit aussi ses derniers jours avec cette surface",
+      poser: (c, x) => { c.zones.vannes.find((y) => y.entite === v.entite)!.surface_lignes_m2 = x as number; },
+    });
   }
   return sortie;
 }

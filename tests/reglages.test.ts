@@ -118,7 +118,9 @@ describe('une valeur reçue', () => {
 
 describe('heures, plage et jours interdits (8b)', () => {
   it('seuls les réglages utilisés sont montrés ; chaque discovery est permise, chaque « …/set » refusé', () => {
-    expect(banc(SOLEM).defs().map((d) => d.id)).toEqual(['heure_limite']);
+    expect(banc(SOLEM).defs().map((d) => d.id)).toEqual([
+      'heure_limite', 'duree_max_programmateur_a_programme_a', 'duree_max_programmateur_b_programme_a', 'ordre_jour_1', 'ordre_jour_2', 'surface_lignes_exemple_verger_1',
+    ]);
     const defs = banc(solemPont()).defs();
     const ids = defs.map((d) => d.id);
     expect(ids).toEqual(expect.arrayContaining(['debut_jour', 'heure_limite', 'debut_nuit', 'fin_nuit', 'plage_de', 'plage_a', 'plage_active', 'interdit_lundi', 'interdit_dimanche']));
@@ -161,6 +163,77 @@ describe('heures, plage et jours interdits (8b)', () => {
     expect(b.appliquer().solem!.frequence!.jours_interdits).toHaveLength(6);
     expect(b.mettre('interdit_dimanche', 'ON').refus).toContain('au moins un jour');
     expect(b.mettre('interdit_lundi', 'oui').refus).toBe('ON ou OFF est attendu');
+  });
+});
+
+describe('écarts, durées max, ordre, surfaces (8c)', () => {
+  it('nombres : bornes et pas, dits dans le refus ; « 3.0 » de HA vaut 3', () => {
+    const b = banc(solemPont());
+    expect(b.mettre('ecart_max_pendulaire', '3.0').refus).toBeNull();
+    expect(b.appliquer().solem!.frequence!.systemes.pendulaire!.ecart_max_jours).toBe(3);
+    for (const v of ['0', '8', '2.5', '', 'x']) expect([v, b.mettre('ecart_max_pendulaire', v).refus]).not.toEqual([v, null]);
+    // Seulement les systèmes utilisés ; une exception compte.
+    expect(b.defs().filter((d) => d.id.startsWith('ecart_max_')).map((d) => d.id).sort()).toEqual(['ecart_max_aspersion', 'ecart_max_goutte_planche', 'ecart_max_goutte_verger', 'ecart_max_micro_aspersion', 'ecart_max_pendulaire']);
+  });
+  it('durée max : de minutes_min à 5 min sous « ouverture_max_min », jamais plus de 240 ; jamais sous la valeur du fichier', () => {
+    const s = solemPont();
+    const b = banc(s);
+    expect(b.un('duree_max_programmateur_a_programme_a')).toMatchObject({ min: 2, max: 55, fichier: 40 });
+    expect(b.un('duree_max_programmateur_b_programme_b')).toMatchObject({ max: 240 });
+    expect(b.mettre('duree_max_programmateur_a_programme_a', '56').refus).toContain('vanne bloquée');
+    b.mettre('duree_max_programmateur_a_programme_a', '30');
+    expect(b.appliquer().solem!.programmes.map((p) => p.minutes_max)).toEqual([30, 40, 240]);
+    s.programmes[0].minutes_max = 60;
+    expect(b.un('duree_max_programmateur_a_programme_a').max).toBe(60);
+  });
+  it("deux noms qui donnent le même identifiant : aucun n'est montré, et c'est dit", () => {
+    const s = structuredClone(SOLEM);
+    s.programmes[1].interrupteur = s.programmes[0].interrupteur;
+    s.programmes[1].programme = 'programme-a';
+    s.enchainement.ordre[1] = { interrupteur: s.programmes[0].interrupteur, programme: 'programme-a' };
+    const a = banc(s).appliquer();
+    expect(a.definitions.some((d) => d.id.startsWith('duree_max_'))).toBe(false);
+    expect(a.alertes.join()).toContain('deux noms trop proches');
+  });
+
+  const A = 'Programmateur A « Programme A »';
+  const B = 'Programmateur B « Programme A »';
+  const ordreDe = (b: ReturnType<typeof banc>) => b.appliquer().solem!.enchainement!.ordre.map((r) => r.interrupteur);
+  it.each([['jours déclarés', () => structuredClone(SOLEM)], ['jours du pont', solemPont]])('échanger deux programmes en deux gestes (%s) : le dernier ordre complet sert entre les deux', (_n, faire) => {
+    const b = banc(faire());
+    expect(etatMqtt(b.un('ordre_jour_1'), b.montre('ordre_jour_1'))).toBe(A);
+    const avant = ordreDe(b);
+    expect(b.mettre('ordre_jour_1', B)).toMatchObject({ refus: null, incomplet: true });
+    expect([ordreDe(b), b.appliquer().alertes.join()]).toEqual([avant, expect.stringContaining('incomplets (ordre du jour)')]);
+    expect(b.mettre('ordre_jour_2', A)).toMatchObject({ refus: null, incomplet: false });
+    expect([ordreDe(b), b.appliquer().alertes]).toEqual([[...avant].reverse(), []]);
+    expect(b.mettre('ordre_jour_1', 'Autre').refus).toBe('programme inconnu');
+  });
+  it("programme renommé dans le fichier : l'ordre de HA est mis de côté, celui du fichier sert, et c'est dit ; un nouveau réglage repart du fichier", () => {
+    const s = solemPont();
+    const b = banc(s);
+    b.mettre('ordre_jour_1', B);
+    b.mettre('ordre_jour_2', A);
+    s.programmes[0].programme = s.enchainement.ordre[0].programme = 'Programme Z';
+    expect(ordreDe(b)).toEqual(['switch.programmateur_a_arrosage_active', 'switch.programmateur_b_arrosage_active']);
+    expect(b.appliquer().alertes.join()).toContain('mis de côté (ordre du jour)');
+    b.mettre('ordre_jour_1', B);
+    b.mettre('ordre_jour_2', 'Programmateur A « Programme Z »');
+    expect([ordreDe(b)[0], b.appliquer().alertes]).toEqual(['switch.programmateur_b_arrosage_active', []]);
+  });
+
+  it('surface des lignes : au plus la bande ; inconnue : « None » ; posée dans les zones du plan', () => {
+    const b = banc(solemPont());
+    const id = 'surface_lignes_exemple_verger_1';
+    expect(b.un(id)).toMatchObject({ max: 100, fichier: 40 });
+    for (const v of ['0', '100.5', '-1']) expect(b.mettre(id, v).refus).not.toBeNull();
+    expect(b.mettre(id, '50.5').refus).toBeNull();
+    expect(b.appliquer().zones.vannes.find((v) => v.type === 'verger')!.surface_lignes_m2).toBe(50.5);
+    expect(ZONES.vannes.find((v) => v.type === 'verger')!.surface_lignes_m2).toBe(40);
+    const sans = structuredClone(ZONES);
+    sans.vannes.find((v) => v.type === 'verger')!.surface_lignes_m2 = null;
+    const c = banc(solemPont(), sans);
+    expect(etatMqtt(c.un(id), c.montre(id))).toBe('None');
   });
 });
 
@@ -255,7 +328,7 @@ describe('la gestion dans la boucle', () => {
     expect(x.g.messages().some((m) => m.sujet.includes('reglage_heure_limite') && m.charge)).toBe(true);
     regler(x.d, ['enchainement', 'actif'], false);
     const m = x.g.messages();
-    expect(m.filter((y) => y.charge === '').map((y) => y.sujet)).toEqual(['homeassistant/time/pont_otf_dev/reglage_heure_limite/config', 'pont-otf-dev/reglage/heure_limite']);
+    expect(m.filter((y) => y.charge === '').map((y) => y.sujet)).toEqual(['heure_limite', 'ordre_jour_1', 'ordre_jour_2'].flatMap((id) => [`homeassistant/${id === 'heure_limite' ? 'time' : 'select'}/pont_otf_dev/reglage_${id}/config`, `pont-otf-dev/reglage/${id}`]));
     expect(x.g.messages().some((y) => y.charge === '')).toBe(false);
   });
 });
