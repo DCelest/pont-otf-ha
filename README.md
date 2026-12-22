@@ -32,6 +32,9 @@ npm run ha:retirer        # retire les capteurs de dev de Home Assistant
 ```
 `scripts/sources.ps1` (ou `.sh`) récupère les dépôts repris dans `vendor/` (non suivi par git).
 
+## Installer dans une autre ferme
+Guide pas à pas : `docs/INSTALLATION.md` (jamais essayé par une autre ferme).
+
 ## Mise en service sur un NAS
 Petit conteneur Docker (`Dockerfile`, `compose.yaml`), image construite sur le PC par `scripts/publier-nas.ps1`. Guide : `docs/MISE-EN-SERVICE.md`.
 

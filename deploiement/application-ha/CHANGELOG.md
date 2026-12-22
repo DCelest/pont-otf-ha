@@ -2,6 +2,9 @@
 
 Une section par version, la même que `version` dans `config.yaml` et que l'étiquette git `vX.Y.Z`.
 
+## 0.21.0
+- Rien ne change dans l'application. Nouveau : la même page pour une ferme sans Home Assistant OS (`docs/INSTALLATION.md`).
+
 ## 0.20.0
 - Écran « Home Assistant » : heures du calcul et de la proposition, téléphone à prévenir, package et tableau de bord à télécharger. L'application ne les pose pas elle-même.
 - Seule la copie des réglages dans `/data` change. Droits demandés : les mêmes qu'en 0.19.0.

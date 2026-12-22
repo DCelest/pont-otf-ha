@@ -1,7 +1,8 @@
 // Le serveur de la page « Réglages » (sessions 9b et 9c) : module HTTP de Node, aucun script, rien d'Internet. Lire : toute personne
-// que la porte laisse entrer. Modifier (POST, huit écrans et l'assistant de départ) : les personnes de la liste seulement. Deux portes :
+// que la porte laisse entrer. Modifier (POST, huit écrans et l'assistant de départ) : les personnes de la liste seulement. Trois portes :
 // - `ha` : dans l'application Home Assistant ; seul le Supervisor est accepté, et seulement avec un utilisateur connecté ;
-// - `essai` : sur ce PC seulement (127.0.0.1), jamais en prod.
+// - `essai` : sur ce PC seulement (127.0.0.1), jamais en prod ;
+// - `reseau` (9i) : conteneur à part, éteint par défaut, réseau local et mot de passe (`reseau.ts`). Qui l'a peut modifier.
 // Le pont du NAS (compose.yaml) ne lance pas ce serveur : il n'ouvre toujours aucun port.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -17,9 +18,10 @@ import { definitions } from '../reglages/definitions.ts';
 import { estFichierHa, FICHIERS_HA, lireModele, packageHa, tableauHa, type FichierHa } from './fichiers-ha.ts';
 import { telephoneDe } from './champs-ha.ts';
 import { lireReglages } from './lire.ts';
+import { adresseLocale, ATTENTE_MS, creerGardien, hoteLocal } from './reseau.ts';
 import { casesDe, culturesGardees, garder, lireService, ouConnu, verifier, type Service } from './modifier.ts';
 
-export type Porte = 'ha' | 'essai';
+export type Porte = 'ha' | 'essai' | 'reseau';
 /** L'adresse du Supervisor, fixée par Home Assistant (contributors.home-assistant.io, « ingress », lu le 22/12/2026). */
 export const SUPERVISEUR = '172.30.32.2';
 export const PORT_PAGE = 8099;
@@ -38,6 +40,8 @@ export function refus(porte: Porte, adresse: string | undefined, entetes: Incomi
     if (ip !== SUPERVISEUR) return 'adresse refusée';
     return typeof entetes['x-remote-user-id'] === 'string' && entetes['x-remote-user-id'].trim() ? null : 'aucun utilisateur connecté';
   }
+  // `reseau` : le mot de passe est demandé ensuite.
+  if (porte === 'reseau') return !adresseLocale(ip) ? 'adresse refusée' : hoteLocal(entetes.host) ? null : 'nom de machine refusé';
   if (ip !== '127.0.0.1' && ip !== '::1') return 'adresse refusée';
   // Un site ouvert dans le même navigateur ne doit pas atteindre la page en se faisant passer pour ce PC.
   return /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(entetes.host ?? '') ? null : 'nom de machine refusé';
@@ -52,7 +56,7 @@ const entete = (v: string | string[] | undefined) => (typeof v === 'string' ? Bu
  * Qui demande, et peut-il modifier ? Home Assistant ne dit pas qui est administrateur : la liste `personnes_autorisees` de
  * l'application décide, par nom d'utilisateur ou identifiant, jamais par le nom affiché (chacun peut changer le sien). Vide : personne.
  */
-export function personne(porte: Porte, entetes: IncomingMessage['headers'], env: Record<string, string | undefined>): Personne {
+export function personne(porte: Exclude<Porte, 'reseau'>, entetes: IncomingMessage['headers'], env: Record<string, string | undefined>): Personne {
   if (porte === 'essai') return { id: 'ce-pc', nom: 'ce PC', autorisee: true };
   const [id, nom] = [entete(entetes['x-remote-user-id']), entete(entetes['x-remote-user-name'])];
   const liste = (env.PAGE_AUTORISES ?? '').split('\n').map((x) => x.trim().toLowerCase()).filter(Boolean);
@@ -92,6 +96,7 @@ function lireCases(corps: URLSearchParams): Record<string, string> {
 
 export function creerPage(porte: Porte, c: Contexte): Server {
   if (porte === 'essai' && (c.env.PONT_ENV ?? '').trim() === 'prod') throw new Error("La page d'essai ne se lance pas avec PONT_ENV=prod.");
+  const gardien = porte === 'reseau' ? creerGardien(c.env.PAGE_MOT_DE_PASSE) : null;
   // Les secrets tels qu'ils seraient écrits dans la page.
   const echappe = Object.fromEntries(Object.entries(c.env).map(([k, v]) => [k, v === undefined ? v : e(v.trim())]));
   // Un formulaire ne vaut que pour la personne qui l'a ouvert, et jusqu'au redémarrage : un autre site ne peut pas en fabriquer un.
@@ -179,16 +184,25 @@ export function creerPage(porte: Porte, c: Contexte): Server {
       res.writeHead(code, { ...ENTETES, ...plus, 'Content-Length': Buffer.byteLength(texte) });
       res.end(req.method === 'HEAD' ? undefined : texte);
     };
-    const simple = (code: number, texte: string) => repondre(code, `<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><title>Pont OTF</title><p>${texte}</p></html>\n`);
+    const simple = (code: number, texte: string, plus: Record<string, string> = {}) => repondre(code, `<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><title>Pont OTF</title><p>${texte}</p></html>\n`, plus);
     try {
       if (refus(porte, req.socket.remoteAddress, req.headers)) return simple(403, 'Accès refusé.');
+      let entree: string | null = null;
+      if (gardien) {
+        const g = gardien(req.socket.remoteAddress, req.headers.authorization, maintenant().getTime());
+        if ('code' in g) {
+          if (req.headers.authorization) c.ecrire(g.code === 429 ? 'Page Réglages : trop d’essais, attente de 15 minutes.' : 'Page Réglages : une connexion refusée.');
+          return simple(g.code, g.message, g.code === 429 ? { 'Retry-After': String(ATTENTE_MS / 1000) } : { 'WWW-Authenticate': 'Basic realm="Pont OTF", charset="UTF-8"' });
+        }
+        entree = g.nom;
+      }
       const [chemin, question] = (req.url ?? '/').split('?');
       const nom = chemin!.replace(/^\/+/, '');
       if (nom !== '' && nom !== 'assistant' && !estPage(nom)) return simple(404, 'Page inconnue.');
       const demande = new URLSearchParams(question ?? '');
       const ou = nom === 'vannes' ? lireOu(demande.get('v')) : nom === 'sol' ? lireOuSol(demande.get('v')) : nom === 'programmes' ? lireOuProgramme(demande.get('v')) : nom === 'cultures' ? lireOuCulture(demande.get('v')) : ({ sorte: 'liste' } as const);
       if (!ou) return simple(404, 'Page inconnue.');
-      const p = personne(porte, req.headers, c.env);
+      const p = porte === 'reseau' ? { id: entree!, nom: entree!, autorisee: true } : personne(porte, req.headers, c.env);
       const lire = req.method === 'GET' || req.method === 'HEAD';
       if (!lire && (req.method !== 'POST' || (nom !== 'assistant' && !estModifiable(nom)))) return simple(405, 'Lecture seule.');
       if (!lire && !p.autorisee) return simple(403, 'Tu peux lire cette page, pas la modifier.');

@@ -1,8 +1,10 @@
 // Session 9h : quand le pont calcule, quand Home Assistant propose. Les heures se tiennent, elles sont donc réglées ensemble dans
 // solem.yaml (« reglages: heures_plan »). Le pont les publie dans son capteur « Réglages » ; le package les suit.
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
 import { cheminConfig } from '../kc/commande.ts';
 import { lireSource } from '../otf/source.ts';
-import { estObjet, lireYaml } from '../zones/commun.ts';
+import { estObjet } from '../zones/commun.ts';
 
 export type HeuresPlan = {
   /** Dimanche : le pont calcule la semaine suivante. */
@@ -51,10 +53,16 @@ export function lireHeuresPlan(solem: unknown): { heures: HeuresPlan; raison: st
   return ecart ? defaut(ecart) : { heures, raison: null };
 }
 
-/** Les heures en service. Réglages illisibles : celles d'origine, pour que l'erreur du plan soit quand même dite à temps. */
+/**
+ * Les heures en service. Réglages illisibles : celles d'origine, pour que l'erreur du plan soit quand même dite à temps.
+ * Relu chaque minute par la boucle : le YAML n'est analysé que si le texte a changé.
+ */
+let vu: { texte: string; heures: HeuresPlan } | null = null;
 export function heuresEnService(racine: string, env: Record<string, string | undefined>): HeuresPlan {
   try {
-    return lireHeuresPlan(lireYaml(cheminConfig(racine, undefined, 'solem', lireSource(env.SOURCE_OTF))).toJS()).heures;
+    const texte = readFileSync(cheminConfig(racine, undefined, 'solem', lireSource(env.SOURCE_OTF)), 'utf8');
+    if (vu?.texte !== texte) vu = { texte, heures: lireHeuresPlan(parse(texte)).heures };
+    return { ...vu.heures };
   } catch {
     return { ...HEURES_PLAN };
   }

@@ -132,3 +132,6 @@
 | 2026-12-22 | 9h : une heure changée le jour même ne fait jamais un calcul en retard. | Un second calcul remplacerait un plan peut-être déjà validé. La page conseille un autre jour. |
 | 2026-12-22 | 9h : des heures mal écrites dans le fichier donnent un avertissement et les heures d’origine, pas un plan refusé. | Un horaire ne change aucune durée. |
 | 2026-12-22 | 9h : la page donne les fichiers à télécharger, elle ne les pose pas dans HA. | PROPOSITION-9 § 3 : écrire dans la configuration de HA est trop de pouvoir pour un confort. |
+| 2026-12-22 | 9i : la page du conteneur est un fichier à part (`compose.page.yaml`), pas une option du pont. | Le pont garde zéro port. La page n’a aucun jeton : une faille de la page ne donne ni OTF, ni MQTT, ni HA. |
+| 2026-12-22 | 9i : mot de passe par la connexion HTTP simple, sans HTTPS ; réseau local seulement. **À confirmer.** | Pas de certificat à gérer pour un maraîcher. Le mot de passe passe en clair sur le réseau de la maison : dit dans le guide. |
+| 2026-12-22 | 9i : un seul mot de passe, le prénom tapé signe les changements ; qui l’a peut modifier. | Pas de comptes à gérer. Le prénom n’est pas vérifié : il aide à s’y retrouver, il ne prouve rien. |

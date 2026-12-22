@@ -2,7 +2,8 @@
 
 Une page. L'historique des lots, mot pour mot, est dans `docs/PROGRESS-ARCHIVE.md` : à ouvrir seulement pour retrouver un détail.
 
-## Où on en est (22/12/2026, version 0.20.0)
+## Où on en est (22/12/2026, version 0.21.0)
+- **Session 9i faite, sauf l'essai par une autre personne** (0.21.0, sans relecture) : page dans son conteneur, éteinte par défaut, mot de passe et réseau local (`compose.page.yaml`, `src/page/reseau.ts`, `conteneur.ts`), guide `docs/INSTALLATION.md`. Le pont et `compose.yaml` ne changent pas. Essayée dans Docker sur le PC avec le faux plan (40 Mo) ; **jamais sur un NAS ni avec le vrai plan**.
 - **Session 9h faite** (0.20.0, relue : rien de bloquant, 2 corrections faites) : heures du calcul et de la proposition réglées ensemble (`src/plan/heures-plan.ts`), téléphone, package et tableau de bord préparés par la page (`src/page/champs-ha.ts`, `fichiers-ha.ts`). Package HA **changé** (copie dans `prive/ha/`, à reposer), config de la ferme et tableau inchangés. **Jamais dans un vrai Home Assistant** ; textes Jinja du package relus, pas exécutés.
 - **Session 9g faite** (0.19.0, sans relecture : l'envoi n'est pas touché) : assistant de départ en dix étapes (`src/page/assistant.ts`, `assistant-ecrans.ts`), seulement pour une ferme sans aucun réglage. Package HA et config de la ferme inchangés. Vu sur le PC en taille téléphone avec une ferme inventée ; **jamais dans un vrai Home Assistant**.
 - **Session 9f faite** (0.18.0, relue : aucun bloquant, 5 « à corriger » traités, **corrections non relues**) : cultures, engrais verts et méthodes OTF dans la page (`src/page/champs-cultures.ts`). Le Kc vient toujours d'une culture des tables, jamais tapé. Package HA et config de la ferme inchangés. Vue sur le PC avec une ferme inventée ; **jamais dans un vrai Home Assistant**.
@@ -23,8 +24,8 @@ Une page. L'historique des lots, mot pour mot, est dans `docs/PROGRESS-ARCHIVE.m
 - Commits non poussés : le maraîcher pousse lui-même.
 
 ## Prochaine action exacte
-**Essai de 9b par le maraîcher** (`docs/ha/PAGE-REGLAGES.md`). Réussi : déménagement du pont dans l'application (jetons, service MQTT, détection de deux ponts). Raté : porte B de PROPOSITION-9. Avant l'essai : le maraîcher publie `dist/application-ha/` dans un dépôt à part (étiquette `v0.20.0`), Domotique le relit et l'installe.
-**Session suivante** : 9i (version conteneur et guide) (tableau des sessions de PROPOSITION-9).
+**Essai de 9b par le maraîcher** (`docs/ha/PAGE-REGLAGES.md`). Réussi : déménagement du pont dans l'application (jetons, service MQTT, détection de deux ponts). Raté : porte B de PROPOSITION-9. Avant l'essai : le maraîcher publie `dist/application-ha/` dans un dépôt à part (étiquette `v0.21.0`), Domotique le relit et l'installe.
+**Sessions de PROPOSITION-9** : toutes écrites. Reste l'essai de `docs/INSTALLATION.md` par quelqu'un qui ne connaît pas le projet ; ses retours font la suite. Conseillé avant : une relecture sécurité de la porte `reseau`.
 **Sur place** : le maraîcher vérifie que HA est en 2026.5 ou plus, met en service la dernière version (image d'abord, sinon le package de la 0.15.0 reste à blanc ; puis `config/zones.yaml`, puis package : `docs/ha/PLAN-SEMAINE.md`), fait « L'essayer (à blanc) » des réglages, une semaine **à blanc**, puis « Premier envoi réel d'un programme complet ». Ses retours font le lot suivant. La migration de 9a attend la fin de cette semaine à blanc.
 Après la mise en service de la 0.16.0 : remplacer le tableau de bord « Irrigation » et la carte du plan des jardins (détail dans `prive/PROGRESS.md`), et répondre aux 4 questions de `docs/PROPOSITION-CARTE.md`.
 

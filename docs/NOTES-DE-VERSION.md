@@ -1,5 +1,12 @@
 # Notes de version
 
+## 0.21.0 (décembre 2026) : la page sans Home Assistant OS, et le guide d'installation
+- **`docs/INSTALLATION.md`** : installer le pont dans une autre ferme, du dossier vide à la semaine à blanc.
+- **`compose.page.yaml`** : la page « Réglages » dans son propre conteneur. **Éteinte par défaut.** Mot de passe obligatoire (12 signes), 15 minutes d'attente après cinq erreurs, réseau de la maison seulement. Elle ne reçoit aucun jeton.
+- **Ne jamais ouvrir le port 8099 sur la box** : la page n'est pas chiffrée.
+- Le pont (`compose.yaml`) ne change pas et n'ouvre toujours aucun port. Rien à faire si tu n'utilises pas cette page. Package et tableau de bord : ceux de la 0.20.0.
+- Essayée dans Docker sur le PC avec le faux plan. **Jamais sur un NAS, ni par une autre ferme. Pas relue.**
+
 ## 0.20.0 (décembre 2026) : heures du plan, téléphone et fichiers Home Assistant dans la page
 - **Écran « Home Assistant »** : l'heure du calcul et celle de la proposition se règlent ensemble (dimanche, mercredi). La page refuse des heures qui ne se tiennent pas.
 - **Le package suit ces heures tout seul** : le pont les publie, Home Assistant les garde (elles servent même pont arrêté). Changer d'heure ne demande plus de toucher au package.

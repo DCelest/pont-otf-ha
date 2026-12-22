@@ -1,0 +1,36 @@
+# La page « Réglages » pour une ferme SANS Home Assistant OS (docs/INSTALLATION.md). ÉTEINTE par défaut : rien ici ne tourne tant
+# qu'on ne lance pas ce fichier. compose.yaml (le pont) ne change pas et n'ouvre toujours aucun port.
+#   docker compose -f compose.page.yaml up -d      (pour l'arrêter : … down)
+# À remplir avant dans .env : PAGE_MOT_DE_PASSE (12 signes au moins) et PAGE_ADRESSE (l'adresse de cette machine à la maison).
+# Ne jamais ouvrir ce port sur la box : la page est faite pour le réseau de la maison, sans HTTPS.
+name: pont-otf-ha-page
+
+services:
+  page:
+    image: pont-otf-ha:local
+    container_name: pont-otf-ha-page
+    pull_policy: never
+    restart: unless-stopped
+    command: ["node", "src/page/conteneur.ts"]
+    # Pas de « env_file » : cette page ne reçoit aucun jeton. « oui » dit seulement que la ligne de .env est remplie.
+    environment:
+      PONT_ENV: prod
+      TZ: Europe/Paris
+      SOURCE_OTF: ${SOURCE_OTF:-faux}
+      OTF_SAISON: ${OTF_SAISON:-}
+      PAGE_MOT_DE_PASSE: ${PAGE_MOT_DE_PASSE:?à remplir dans .env, 12 signes au moins}
+      OTF_API_TOKEN: ${OTF_API_TOKEN:+oui}
+      MQTT_URL: ${MQTT_URL:+oui}
+      HA_URL: ${HA_URL:+oui}
+      HA_JETON: ${HA_JETON:+oui}
+      METEO_LATITUDE: ${METEO_LATITUDE:+0}
+      METEO_LONGITUDE: ${METEO_LONGITUDE:+0}
+    ports:
+      - "${PAGE_ADRESSE:?à remplir dans .env, l'adresse de cette machine sur le réseau de la maison}:8099:8099"
+    volumes:
+      - ./donnees:/app/donnees
+      - ./config:/app/config:ro
+    mem_limit: 128m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
