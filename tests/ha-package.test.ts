@@ -230,6 +230,23 @@ describe('package HA du plan de la semaine', () => {
     expect(pv.detail).toContain('ligne_heures');
   });
 
+  it('lot 27b : jours choisis par le pont montrés ; toujours à blanc, envoi réel refusé, aucun champ « weekdays » envoyé à Solem', () => {
+    const variables = (s: Objet) => Object.assign({}, ...(s.sequence as Objet[]).map((o) => o.variables ?? {})) as Record<string, string>;
+    const p = variables(modele.script.ferme_plan_proposer!);
+    expect(p.plan).toContain("state_attr('sensor.pont_otf_plan_semaine', 'envois') or state_attr('sensor.pont_otf_plan_semaine', 'envois_pont') or []");
+    expect(p.plan).toContain("'choix_jours': state_attr('sensor.pont_otf_plan_semaine', 'choix_jours')");
+    // Deux verrous : à blanc dès la proposition, et refus à l'envoi.
+    expect(p.a_blanc).toContain("or plan.choix_jours == 'pont'");
+    const e = variables(modele.script.ferme_plan_envoyer!);
+    expect(e.reel).toContain('a_blanc | default(true) is false');
+    expect(e.refus).toMatch(/\{% if plan\.choix_jours \| default\('', true\) == 'pont' %\}jours choisis par le pont/);
+    expect(p.lignes).toContain('e.jours_texte');
+    for (const t of [p.texte_court, p.detail]) expect(t).toContain('ligne_jours');
+    expect(e.prevus).toContain('p.jours_texte');
+    // L'appel à Solem ne connaît pas les jours avant la session 27d.
+    expect(JSON.stringify(modele.script.ferme_plan_appeler_solem)).not.toMatch(/weekdays|schedule_type|enabled|water_budget/);
+  });
+
   const prive = path.join(RACINE, 'prive', 'ha', 'ferme_plan_semaine.yaml');
   it.skipIf(!existsSync(prive))('version de la ferme : le modèle, au téléphone près', () => {
     const ferme = JSON.stringify(lire('prive', 'ha', 'ferme_plan_semaine.yaml')).replace(/notify\.mobile_app_[a-z0-9_]+/, 'notify.mobile_app_exemple');

@@ -1,7 +1,8 @@
 # Package Home Assistant : plan d'arrosage de la semaine (session 6c de docs/PROPOSITION-6.md, lot 22 : bouton « Recalculer » ;
 # lot 24, pont 0.4.0 : méthode du besoin et remplissage du sol par station dans la notification ; lot 25, pont 0.4.1 :
 # recalcul hors dimanche et mercredi proposé pour les jours restants de la semaine en cours, période dans la notification ;
-# lot 26, pont 0.5.0 : heures de départ enchaînées (start_times), envoyées avec les durées, seulement si tout le permet).
+# lot 26, pont 0.5.0 : heures de départ enchaînées (start_times), envoyées avec les durées, seulement si tout le permet ;
+# lot 27b, pont 0.6.0 : jours d'arrosage choisis par le pont, montrés dans la notification, jamais envoyés à Solem).
 # MODÈLE GÉNÉRIQUE : une seule ligne à adapter, marquée « À ADAPTER » (le téléphone). Pose et essai : PLAN-SEMAINE.md.
 #
 # Le pont calcule et publie sensor.pont_otf_plan_semaine ; ce package le propose, et n'envoie qu'après « Valider ».
@@ -315,14 +316,17 @@ script:
               'methode': state_attr('sensor.pont_otf_plan_semaine', 'methode'),
               'origine': state_attr('sensor.pont_otf_plan_semaine', 'origine'),
               'meteo': state_attr('sensor.pont_otf_plan_semaine', 'meteo'),
-              'envois': state_attr('sensor.pont_otf_plan_semaine', 'envois') or [],
+              'envois': state_attr('sensor.pont_otf_plan_semaine', 'envois') or state_attr('sensor.pont_otf_plan_semaine', 'envois_pont') or [],
+              'choix_jours': state_attr('sensor.pont_otf_plan_semaine', 'choix_jours'),
+              'resume': state_attr('sensor.pont_otf_plan_semaine', 'resume'),
               'enchainement': state_attr('sensor.pont_otf_plan_semaine', 'enchainement'),
               'alertes': state_attr('sensor.pont_otf_plan_semaine', 'alertes') or [],
               'sans_proposition': state_attr('sensor.pont_otf_plan_semaine', 'sans_proposition') or []
             } }}
       - variables:
+          # Lot 27b (pont 0.6.0) : un plan dont le pont a choisi les jours est toujours à blanc (envoi des jours : session 27d).
           a_blanc: >-
-            {{ not (is_state('input_boolean.ferme_plan_a_blanc', 'off') and is_state('input_boolean.ferme_plan_initialise', 'on')) }}
+            {{ not (is_state('input_boolean.ferme_plan_a_blanc', 'off') and is_state('input_boolean.ferme_plan_initialise', 'on')) or plan.choix_jours == 'pont' }}
           age_h: "{{ ((as_timestamp(now()) - as_timestamp(plan.calcule_le, 0)) / 3600) | round(2) }}"
           # Lot 25 : plusieurs recalculs possibles dans une semaine : leur clé porte l'heure du calcul.
           cle: "{{ plan.semaine }}_{{ plan.type }}{{ ('_' ~ (as_timestamp(plan.calcule_le, 0) | int)) if plan.type == 'recalcul' else '' }}"
@@ -353,7 +357,7 @@ script:
             {% elif plan.type != type_plan | default('') %}le plan du pont est celui du {{ plan.type }}, pas celui du {{ type_plan | default('?') }}
             {% elif age_h < -0.1 or age_h >= 6 %}plan calculé il y a {{ age_h }} h (moins de 6 h demandé)
             {% elif maintenu %}plan maintenu, aucun écart au-delà des seuils
-            {% elif not a_proposer_ha or plan.envois | length == 0 %}rien à proposer (aucune station)
+            {% elif not a_proposer_ha or plan.envois | length == 0 %}rien à proposer (aucune station){{ (' : ' ~ plan.resume) if plan.choix_jours == 'pont' and plan.resume else '' }}
             {% elif secondes < 60 %}trop tard pour répondre
             {% else %}ok
             {% endif %}
@@ -449,6 +453,9 @@ script:
             {% if plan.meteo %}{{ (periode | capitalize) if periode else 'Période' }}{{ methode }} : ET0 {{ n(plan.meteo.et0_mm) }} mm, pluie prévue {{ n(plan.meteo.pluie_mm) }} mm (utile {{ n(plan.meteo.pluie_utile_mm) }}){% endif %}
           ligne_validation: >-
             {{ 'Plan du dimanche pas validé (ou absent) : plan corrigé proposé en entier' if plan.type == 'mercredi' and not ref_validee else '' }}
+          # Lot 27b : les jours sont montrés, jamais envoyés pour le moment.
+          ligne_jours: >-
+            {{ "Jours choisis par le pont : pour lecture, rien ne partira vers Solem même après « Valider »" if plan.choix_jours == 'pont' else '' }}
           ligne_filtre: >-
             {% if filtre in ['unknown', 'unavailable'] %}{{ '' if a_blanc else 'Filtre des stations pas réglé : rien ne partira' }}
             {% elif filtre | string | trim %}Filtre, seulement : {{ filtre }}
@@ -475,7 +482,7 @@ script:
                 {% set garde = entrees | length == 0 or (id_court ~ '/' ~ entree) in entrees or (seul and entree in entrees) %}
                 {% set d.l = d.l + ['st. ' ~ s ~ ' = ' ~ m ~ ' min' ~ (' (' ~ (b | string | replace('.', ',')) ~ ' mm' ~ ((', sol ' ~ r ~ ' %') if r is number else '') ~ ')' if b is number else '') ~ ('' if garde else ' [non envoyée : filtre]')] %}
               {% endfor %}
-              {% set ns.l = ns.l + [{'nom': complet if plusieurs else court, 'complet': complet, 'stations': d.l | join(', '), 'zero': e.durations.values() | select('ne', 0) | list | length == 0, 'actif': is_state(e.interrupteur, 'on')}] %}
+              {% set ns.l = ns.l + [{'nom': complet if plusieurs else court, 'complet': complet, 'stations': ((e.jours_texte ~ ' : ') if e.jours_texte | default('', true) else '') ~ (d.l | join(', ')), 'zero': e.durations.values() | select('ne', 0) | list | length == 0, 'actif': is_state(e.interrupteur, 'on')}] %}
             {% endfor %}
             {{ ns.l }}
           # Lot 26 (pont 0.5.0) : les heures de départ enchaînées, en une ligne (« Heures : Exemple Nord 09:00, … → fin 10:38 »).
@@ -488,7 +495,7 @@ script:
       - variables:
           # Téléphone : une ligne par programme, pas de ligne vide ; le plus utile d'abord, car la fin peut être coupée.
           texte_court: >-
-            {% set ns = namespace(l=[ligne_meteo, ligne_validation, ligne_filtre, ligne_heures]) %}
+            {% set ns = namespace(l=[ligne_meteo, ligne_jours, ligne_validation, ligne_filtre, ligne_heures]) %}
             {% for p in lignes if p.actif and not p.zero %}{% set ns.l = ns.l + [p.nom ~ ' : ' ~ p.stations] %}{% endfor %}
             {% set zeros = lignes | selectattr('zero') | map(attribute='nom') | list %}
             {% set inactifs = lignes | rejectattr('actif') | map(attribute='nom') | list %}
@@ -499,7 +506,7 @@ script:
             {{ ns.l | select('ne', '') | join('\n') }}
           # Home Assistant : le texte complet, avec les noms exacts des programmes.
           detail: >-
-            {% set ns = namespace(l=['Du ' ~ plan.debut ~ ' au ' ~ plan.fin ~ ', minutes par départ.', ligne_meteo, ligne_validation, ligne_filtre, ligne_heures], p=[]) %}
+            {% set ns = namespace(l=['Du ' ~ plan.debut ~ ' au ' ~ plan.fin ~ ', minutes par départ.', ligne_meteo, ligne_jours, ligne_validation, ligne_filtre, ligne_heures], p=[]) %}
             {% for p in lignes %}{% set ns.p = ns.p + ['- ' ~ p.complet ~ ('' if p.actif else ' (programmateur pas actif : sera sauté)') ~ ' : ' ~ p.stations] %}{% endfor %}
             {% set ns.l = ns.l + [ns.p | join('\n')] %}
             {% if plan.alertes %}{% set ns.l = ns.l + ['Alertes : ' ~ plan.alertes | join(' / ')] %}{% endif %}
@@ -768,13 +775,13 @@ script:
             {% set avec = heures_prevues and motif_heures == '' %}
             {% for p in programmes | selectattr('motif', 'eq', '') %}
               {% set e = plan.envois | selectattr('interrupteur', 'eq', p.interrupteur) | selectattr('programme', 'eq', p.programme) | first %}
-              {% set ns.l = ns.l + [dict(p, start_times=(e.start_times | default([], true) | list if avec else []))] %}
+              {% set ns.l = ns.l + [dict(p, jours_texte=e.jours_texte | default('', true), start_times=(e.start_times | default([], true) | list if avec else []))] %}
             {% endfor %}
             {{ ns.l }}
           sautes: >-
             {% set ns = namespace(l=[]) %}{% for p in programmes if p.motif not in ['', 'filtre'] %}{% set ns.l = ns.l + [p.nom ~ ' (' ~ p.motif ~ ')'] %}{% endfor %}{{ ns.l }}
           prevus: >-
-            {% set ns = namespace(l=[]) %}{% for p in a_envoyer %}{% set d = namespace(l=[]) %}{% for s, m in p.durations.items() %}{% set d.l = d.l + ['st. ' ~ s ~ ' = ' ~ m ~ ' min'] %}{% endfor %}{% set ns.l = ns.l + [p.nom ~ ' : ' ~ d.l | join(', ') ~ ((', départ ' ~ p.start_times | join(' et ')) if p.start_times else '')] %}{% endfor %}{{ ns.l }}
+            {% set ns = namespace(l=[]) %}{% for p in a_envoyer %}{% set d = namespace(l=[]) %}{% for s, m in p.durations.items() %}{% set d.l = d.l + ['st. ' ~ s ~ ' = ' ~ m ~ ' min'] %}{% endfor %}{% set ns.l = ns.l + [p.nom ~ ' : ' ~ ((p.jours_texte ~ ' : ') if p.jours_texte else '') ~ d.l | join(', ') ~ ((', départ ' ~ p.start_times | join(' et ')) if p.start_times else '')] %}{% endfor %}{{ ns.l }}
           # Lot 26 : heures calculées mais pas envoyées : dit, avec la raison.
           fin_heures: >-
             {{ ['Heures de départ non envoyées (' ~ motif_heures ~ ') : Solem garde ses heures.'] if heures_prevues and motif_heures != '' else [] }}
@@ -794,7 +801,8 @@ script:
           # Bloque en réel, seulement signalé à blanc. Un plan de la semaine suivante validé trop tôt changerait l'arrosage en cours.
           refus: >-
             {% set aujourdhui = now().strftime('%Y-%m-%d') %}
-            {% if is_state('input_text.ferme_plan_dernier_envoi', cle) %}ce plan a déjà été envoyé
+            {% if plan.choix_jours | default('', true) == 'pont' %}jours choisis par le pont, leur envoi à Solem n'existe pas encore
+            {% elif is_state('input_text.ferme_plan_dernier_envoi', cle) %}ce plan a déjà été envoyé
             {% elif filtre in ['unknown', 'unavailable'] %}le filtre des stations n'a jamais été réglé (input_text.ferme_plan_stations_autorisees)
             {% elif filtre | string | trim and not entrees %}le filtre des stations est illisible
             {% elif states('input_text.ferme_plan_stations_autorisees') | string | trim != filtre | string | trim %}le filtre des stations a changé depuis la proposition
