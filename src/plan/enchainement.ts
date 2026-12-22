@@ -78,7 +78,7 @@ export const AVANCE_PLAGE_MIN = 15;
 
 const memeProgramme = (a: RefProgramme, b: RefProgramme) => a.interrupteur === b.interrupteur && a.programme === b.programme;
 
-/** `switch.serre_nord_arrosage_active` → « Serre Nord » (le programme en plus si le programmateur en a plusieurs dans la chaîne). */
+/** `switch.exemple_nord_arrosage_active` → « Exemple Nord » (le programme en plus si le programmateur en a plusieurs dans la chaîne). */
 function nomCourt(r: RefProgramme, tous: RefProgramme[]): string {
   const mots = r.interrupteur.replace(/^switch\./, '').replace(/_arrosage_active$/, '').split('_').filter(Boolean);
   const nom = mots.map((m) => m.charAt(0).toUpperCase() + m.slice(1)).join(' ');

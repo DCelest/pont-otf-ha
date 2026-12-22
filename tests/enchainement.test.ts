@@ -7,9 +7,9 @@ import { validerSolem, type Solem } from '../src/plan/solem.ts';
 const VANNES = ['valve.n1', 'valve.n2', 'valve.s1', 'valve.s2', 'valve.d1a', 'valve.d1b', 'valve.d1c', 'valve.d2a', 'valve.verger'];
 const NORD = { interrupteur: 'switch.nord_arrosage_active', programme: 'Nord' };
 const SUD = { interrupteur: 'switch.sud_arrosage_active', programme: 'Sud' };
-const D1 = { interrupteur: 'switch.drone_1_arrosage_active', programme: 'A' };
-const D2 = { interrupteur: 'switch.drone_2_arrosage_active', programme: 'A' };
-const VERGER = { interrupteur: 'switch.drone_1_arrosage_active', programme: 'Verger' };
+const D1 = { interrupteur: 'switch.champ_1_arrosage_active', programme: 'A' };
+const D2 = { interrupteur: 'switch.champ_2_arrosage_active', programme: 'A' };
+const VERGER = { interrupteur: 'switch.champ_1_arrosage_active', programme: 'Verger' };
 
 type Brut = { reglages: unknown; programmes: Array<Record<string, unknown>>; enchainement?: Record<string, unknown> };
 function brut(): Brut {
@@ -36,14 +36,14 @@ function solem(modifier: (b: Brut) => void = () => {}): Solem {
 }
 const prog = (b: Brut, r: { interrupteur: string; programme: string }) => b.programmes.find((p) => p.interrupteur === r.interrupteur && p.programme === r.programme)!;
 
-/** Durées : Nord 10 + 15 = 25 min ; Sud 20 + 5 = 25 ; Drone 1 3 × 10 = 30 ; Drone 2 12. */
+/** Durées : Nord 10 + 15 = 25 min ; Sud 20 + 5 = 25 ; Champ 1 3 × 10 = 30 ; Champ 2 12. */
 const ENVOIS: EntreeEnchainement['envois'] = [
   { ...NORD, durations: { 1: 10, 2: 15 } },
   { ...SUD, durations: { 1: 20, 2: 5 } },
   { ...D1, durations: { 1: 10, 2: 10, 3: 10 } },
   { ...D2, durations: { 1: 12 } },
 ];
-/** Lundi 14/06/2027 (Drone 1 arrose ce jour-là). */
+/** Lundi 14/06/2027 (Champ 1 arrose ce jour-là). */
 const JOURS = ['2027-06-14', '2027-06-15', '2027-06-16'];
 const calcul = (s = solem(), envois = ENVOIS, jours = JOURS) => enchainer({ solem: s, envois, jours, depuis: null });
 const heuresDe = (r: ReturnType<typeof calcul>) => Object.fromEntries(r.startTimes);
@@ -56,18 +56,18 @@ describe('heures', () => {
 });
 
 describe('enchaînement (réponses par défaut : ordre, marge 2 min, toujours enchaîné)', () => {
-  it('Nord 09:00–09:25, Sud 09:27–09:52, Drone 1 09:54–10:24, Drone 2 10:26–10:38', () => {
+  it('Nord 09:00–09:25, Sud 09:27–09:52, Champ 1 09:54–10:24, Champ 2 10:26–10:38', () => {
     const r = calcul();
     expect(heuresDe(r)).toEqual({
       'switch.nord_arrosage_active|Nord': ['09:00'],
       'switch.sud_arrosage_active|Sud': ['09:27'],
-      'switch.drone_1_arrosage_active|A': ['09:54'],
-      'switch.drone_2_arrosage_active|A': ['10:26'],
+      'switch.champ_1_arrosage_active|A': ['09:54'],
+      'switch.champ_2_arrosage_active|A': ['10:26'],
     });
     expect(r.plan!.programmes.map((p) => [p.statut, p.duree_min, p.departs, p.fins])).toEqual([
       ['enchaine', 25, ['09:00'], ['09:25']], ['enchaine', 25, ['09:27'], ['09:52']], ['enchaine', 30, ['09:54'], ['10:24']], ['enchaine', 12, ['10:26'], ['10:38']],
     ]);
-    expect(r.plan!.ligne).toBe('Heures : Nord 09:00, Sud 09:27, Drone 1 09:54, Drone 2 10:26 → fin 10:38');
+    expect(r.plan!.ligne).toBe('Heures : Nord 09:00, Sud 09:27, Champ 1 09:54, Champ 2 10:26 → fin 10:38');
     expect(r.plan!.refus).toBeNull();
     expect(r.alertes).toEqual([]);
   });
@@ -80,7 +80,7 @@ describe('enchaînement (réponses par défaut : ordre, marge 2 min, toujours en
     }
   });
 
-  it('marge 5 : Sud 09:30, Drone 1 10:00, Drone 2 10:35, fin 10:47', () => {
+  it('marge 5 : Sud 09:30, Champ 1 10:00, Champ 2 10:35, fin 10:47', () => {
     const r = calcul(solem((b) => (b.enchainement!.marge_min = 5)));
     expect(r.plan!.programmes.map((p) => p.departs[0])).toEqual(['09:00', '09:30', '10:00', '10:35']);
     expect(r.plan!.ligne).toContain('→ fin 10:47');
@@ -106,7 +106,7 @@ describe('enchaînement (réponses par défaut : ordre, marge 2 min, toujours en
 });
 
 describe('programmes sautés', () => {
-  it('programme dont toutes les durées valent 0 : ne compte pas, Drone 1 part à 09:27', () => {
+  it('programme dont toutes les durées valent 0 : ne compte pas, Champ 1 part à 09:27', () => {
     const envois = ENVOIS.map((e) => (e.programme === 'Sud' ? { ...e, durations: { 1: 0, 2: 0 } } : e));
     const r = calcul(solem(), envois);
     expect(r.plan!.programmes.map((p) => [p.statut, p.departs[0] ?? null])).toEqual([
@@ -121,7 +121,7 @@ describe('programmes sautés', () => {
   });
 
   it('programme inactif (aucun départ dans la période) : sauté sans casser la chaîne', () => {
-    // Drone 1 arrose tous les 3 jours depuis le 14/06 : pas le 15 ni le 16.
+    // Champ 1 arrose tous les 3 jours depuis le 14/06 : pas le 15 ni le 16.
     const r = calcul(solem(), ENVOIS.filter((e) => e.interrupteur !== D1.interrupteur), ['2027-06-15', '2027-06-16']);
     expect(r.plan!.programmes.map((p) => [p.statut, p.departs[0] ?? null])).toEqual([
       ['enchaine', '09:00'], ['enchaine', '09:27'], ['sans_depart', null], ['enchaine', '09:54'],
@@ -129,7 +129,7 @@ describe('programmes sautés', () => {
     expect(r.alertes).toEqual([]);
   });
 
-  it('départs du jour déjà passés (recalcul le jour même à 09:40) : Nord, Drone 1 et Drone 2 sautés ; Sud à 09:00, déjà passé, mais son heure ne part pas (09:40 dans la plage)', () => {
+  it('départs du jour déjà passés (recalcul le jour même à 09:40) : Nord, Champ 1 et Champ 2 sautés ; Sud à 09:00, déjà passé, mais son heure ne part pas (09:40 dans la plage)', () => {
     const r = enchainer({ solem: solem(), envois: ENVOIS, jours: ['2027-06-14'], depuis: { date: '2027-06-14', heure: '09:40' } });
     expect(r.plan!.programmes.map((p) => [p.statut, p.departs[0] ?? null])).toEqual([
       ['sans_depart', null], ['enchaine', '09:00'], ['sans_depart', null], ['sans_depart', null],
@@ -149,8 +149,8 @@ describe('programmes sautés', () => {
     const r = calcul(solem(), envois);
     expect(r.plan!.programmes.map((p) => p.statut)).toEqual(['enchaine', 'enchaine', 'arret', 'apres_arret']);
     expect(Object.keys(heuresDe(r))).toEqual(['switch.nord_arrosage_active|Nord', 'switch.sud_arrosage_active|Sud']);
-    expect(r.alertes).toEqual([expect.stringContaining('Enchaînement arrêté avant Drone 1 : durée inconnue pour la station 3')]);
-    expect(r.plan!.ligne).toBe('Heures : Nord 09:00, Sud 09:27 → fin 09:52 ; Drone 1 et suivants inchangés');
+    expect(r.alertes).toEqual([expect.stringContaining('Enchaînement arrêté avant Champ 1 : durée inconnue pour la station 3')]);
+    expect(r.plan!.ligne).toBe('Heures : Nord 09:00, Sud 09:27 → fin 09:52 ; Champ 1 et suivants inchangés');
   });
 
   it('programme sans envoi mais qui arrose (jours connus, aucune proposition) : arrêt aussi', () => {
@@ -168,7 +168,7 @@ describe('programmes sautés', () => {
 });
 
 describe('refus : aucune heure proposée', () => {
-  it('passage de minuit refusé (départ 23:00, 25 + 2 + 25 min : fin 23:52 ; avec Drone 1, après minuit)', () => {
+  it('passage de minuit refusé (départ 23:00, 25 + 2 + 25 min : fin 23:52 ; avec Champ 1, après minuit)', () => {
     const r = calcul(solem((b) => (b.enchainement!.debut = '23:00')));
     expect(r.startTimes.size).toBe(0);
     expect(r.plan!.refus).toBe('la chaîne finirait après minuit (départ 23:00, 98 min en tout)');
@@ -201,13 +201,13 @@ describe('refus : aucune heure proposée', () => {
 
   it('un programme avec plus de départs que de vagues : refusé', () => {
     const r = calcul(solem((b) => ((prog(b, D2).departs as Record<string, unknown>).heures = ['09:30', '15:00'])));
-    expect(r.plan!.refus).toBe('Drone 2 a 2 départs par jour, la chaîne 1 vague (« debut »)');
+    expect(r.plan!.refus).toBe('Champ 2 a 2 départs par jour, la chaîne 1 vague (« debut »)');
     expect(r.startTimes.size).toBe(0);
   });
 });
 
 describe('deux départs par jour : chaque vague enchaînée à part (Q-GE6)', () => {
-  it('vagues 09:00 et 13:00 (heures de Nord) ; Drone 2 à 2 départs dans les deux, les autres dans la première', () => {
+  it('vagues 09:00 et 13:00 (heures de Nord) ; Champ 2 à 2 départs dans les deux, les autres dans la première', () => {
     const r = calcul(solem((b) => {
       (prog(b, NORD).departs as Record<string, unknown>).heures = ['09:00', '13:00'];
       (prog(b, D2).departs as Record<string, unknown>).heures = ['09:30', '14:00'];
@@ -216,19 +216,19 @@ describe('deux départs par jour : chaque vague enchaînée à part (Q-GE6)', ()
     expect(heuresDe(r)).toEqual({
       'switch.nord_arrosage_active|Nord': ['09:00', '13:00'],
       'switch.sud_arrosage_active|Sud': ['09:27'],
-      'switch.drone_1_arrosage_active|A': ['09:54'],
-      'switch.drone_2_arrosage_active|A': ['10:26', '13:27'],
+      'switch.champ_1_arrosage_active|A': ['09:54'],
+      'switch.champ_2_arrosage_active|A': ['10:26', '13:27'],
     });
-    expect(r.plan!.ligne).toBe('Heures : Nord 09:00 et 13:00, Sud 09:27, Drone 1 09:54, Drone 2 10:26 et 13:27 → fins 10:38 et 13:39');
+    expect(r.plan!.ligne).toBe('Heures : Nord 09:00 et 13:00, Sud 09:27, Champ 1 09:54, Champ 2 10:26 et 13:27 → fins 10:38 et 13:39');
     expect(r.plan!.fenetre).toEqual({ debut: '08:45', fin: '14:00' });
   });
 });
 
 describe('programmes exclus', () => {
   it('jamais d\'heure pour un exclu ; un exclu qui part pendant la chaîne est signalé', () => {
-    expect(calcul().startTimes.has('switch.drone_1_arrosage_active|Verger')).toBe(false);
+    expect(calcul().startTimes.has('switch.champ_1_arrosage_active|Verger')).toBe(false);
     const r = calcul(solem((b) => ((prog(b, VERGER).departs as Record<string, unknown>).heures = ['10:00'])));
-    expect(r.alertes).toEqual(['switch.drone_1_arrosage_active « Verger » (exclu de l\'enchaînement) part à 10:00, pendant la chaîne : deux programmes en même temps sur la pompe.']);
+    expect(r.alertes).toEqual(['switch.champ_1_arrosage_active « Verger » (exclu de l\'enchaînement) part à 10:00, pendant la chaîne : deux programmes en même temps sur la pompe.']);
     expect(r.startTimes.size).toBe(4);
   });
 
@@ -239,8 +239,8 @@ describe('programmes exclus', () => {
       prog(b, VERGER).observation_seulement = false;
       Object.assign(prog(b, VERGER), { minutes_min: 2, minutes_max: 30, departs: { heures: ['09:00'], jours: 'tous' } });
     }), [...ENVOIS, { ...VERGER, durations: { 4: 20 } }]);
-    expect(r.plan!.ligne).toContain('Drone 1 « A » 09:54');
-    expect(r.plan!.ligne).toContain('Drone 1 « Verger » 10:40');
+    expect(r.plan!.ligne).toContain('Champ 1 « A » 09:54');
+    expect(r.plan!.ligne).toContain('Champ 1 « Verger » 10:40');
   });
 });
 

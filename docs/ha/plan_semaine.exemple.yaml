@@ -478,7 +478,7 @@ script:
               {% set ns.l = ns.l + [{'nom': complet if plusieurs else court, 'complet': complet, 'stations': d.l | join(', '), 'zero': e.durations.values() | select('ne', 0) | list | length == 0, 'actif': is_state(e.interrupteur, 'on')}] %}
             {% endfor %}
             {{ ns.l }}
-          # Lot 26 (pont 0.5.0) : les heures de départ enchaînées, en une ligne (« Heures : Serre Nord 09:00, … → fin 10:38 »).
+          # Lot 26 (pont 0.5.0) : les heures de départ enchaînées, en une ligne (« Heures : Exemple Nord 09:00, … → fin 10:38 »).
           # Une station écartée par le filtre : les heures ne partiront pas (durées de la chaîne incomplètes). Pont plus ancien : rien.
           ligne_heures: >-
             {% set en = plan.enchainement %}
