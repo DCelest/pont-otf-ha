@@ -215,6 +215,20 @@ views:
               - entity: switch.pont_otf_reglage_interdit_dimanche
                 name: Dimanche
           - type: entities
+            title: Cultures et types d'arrosage
+            show_header_toggle: false
+            entities:
+              # Seulement si config/zones.yaml a le bloc « semis_direct ».
+              - entity: number.pont_otf_reglage_semis_jours
+                name: "Levée des semis directs : durée"
+              # À ADAPTER : une ligne par programme qui arrose des jardins (pas les vergers).
+              - type: section
+                label: Type d'arrosage
+              - entity: select.pont_otf_reglage_type_arrosage_programmateur_a_programme_a
+                name: "Programmateur A « Programme A »"
+              - entity: select.pont_otf_reglage_type_arrosage_programmateur_b_programme_a
+                name: "Programmateur B « Programme A »"
+          - type: entities
             title: Écarts et durées max
             show_header_toggle: false
             entities:

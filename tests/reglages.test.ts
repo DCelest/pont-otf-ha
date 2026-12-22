@@ -122,7 +122,7 @@ describe('une valeur reçue', () => {
 describe('heures, plage et jours interdits (8b)', () => {
   it('seuls les réglages utilisés sont montrés ; chaque discovery est permise, chaque « …/set » refusé', () => {
     expect(banc(SOLEM).defs().map((d) => d.id)).toEqual([
-      'heure_limite', 'duree_max_programmateur_a_programme_a', 'duree_max_programmateur_b_programme_a', 'ordre_jour_1', 'ordre_jour_2', 'surface_lignes_exemple_verger_1',
+      'heure_limite', 'duree_max_programmateur_a_programme_a', 'duree_max_programmateur_b_programme_a', 'type_arrosage_programmateur_a_programme_a', 'type_arrosage_programmateur_b_programme_a', 'ordre_jour_1', 'ordre_jour_2', 'surface_lignes_exemple_verger_1',
     ]);
     const defs = banc(solemPont()).defs();
     const ids = defs.map((d) => d.id);
@@ -237,6 +237,48 @@ describe('écarts, durées max, ordre, surfaces (8c)', () => {
     sans.vannes.find((v) => v.type === 'verger')!.surface_lignes_m2 = null;
     const c = banc(solemPont(), sans);
     expect(etatMqtt(c.un(id), c.montre(id))).toBe('None');
+  });
+});
+
+describe("type d'arrosage par programme (suite du lot 29)", () => {
+  const id = 'type_arrosage_programmateur_a_programme_a';
+  const systemes = (b: ReturnType<typeof banc>) => Object.fromEntries(b.appliquer().zones.vannes.map((v) => [v.entite, v.systeme]));
+  it('jardins seulement, serres comprises ; « Selon le fichier » au départ ; jamais le système des seuls vergers', () => {
+    const b = banc(solemPont());
+    expect(b.defs().filter((d) => d.id.startsWith('type_arrosage_')).map((d) => d.id)).toEqual([id, 'type_arrosage_programmateur_b_programme_a']);
+    expect(b.un(id).options!.map((o) => o.libelle)).toEqual(['Selon le fichier', 'goutte_planche', 'aspersion', 'micro_aspersion', 'pendulaire']);
+    expect(etatMqtt(b.un(id), b.montre(id))).toBe('Selon le fichier');
+    expect(sujetPermis(prod, discoveryReglage(prod, b.un(id)).sujet)).toBe(true);
+  });
+  it('la serre passe en micro-aspersion, les autres vannes ne bougent pas ; retour au fichier possible', () => {
+    const b = banc(solemPont());
+    const avant = systemes(b);
+    expect(b.mettre(id, 'micro_aspersion').refus).toBeNull();
+    expect(systemes(b)).toEqual({ ...avant, 'valve.exemple_serre_1': 'micro_aspersion' });
+    expect(b.mettre(id, 'brume').refus).toBe('choix inconnu');
+    b.mettre(id, 'Selon le fichier');
+    expect(systemes(b)).toEqual(avant);
+  });
+  it("intensité inconnue : pas proposé ; choix disparu de la config : le fichier sert, et c'est dit", () => {
+    const b = banc(solemPont());
+    b.mettre(id, 'micro_aspersion');
+    const z = structuredClone(ZONES);
+    z.systemes.micro_aspersion = null;
+    const a = appliquerReglages(b.memoire(), solemPont(), z);
+    expect(a.zones.vannes[0]!.systeme).toBe('pendulaire');
+    expect(a.alertes.join()).toContain("n'est plus possible");
+  });
+  it('le plan suit : intensité du type choisi, sinon celle mesurée sur la vanne', async () => {
+    const d = racine();
+    const serre = async () => (await preparerPlan({ racine: d, env: ENV, type: 'dimanche', date: '2027-06-13', lecture: 'charger' })).vannes.find((v) => v.vanne === 'valve.exemple_serre_1')!;
+    expect(await serre()).toMatchObject({ systeme: 'pendulaire', intensite_mm_h: 14 });
+    const b = banc(SOLEM);
+    b.mettre(id, 'micro_aspersion');
+    ecrireMemoire(d, 'dev', b.memoire());
+    expect(await serre()).toMatchObject({ systeme: 'micro_aspersion', intensite_mm_h: 25 });
+    const f = path.join(d, 'config', 'zones.exemple.yaml');
+    writeFileSync(f, readFileSync(f, 'utf8').replace('    systeme: pendulaire\n', '    systeme: pendulaire\n    intensites: { micro_aspersion: 30 }\n'));
+    expect(await serre()).toMatchObject({ systeme: 'micro_aspersion', intensite_mm_h: 30 });
   });
 });
 

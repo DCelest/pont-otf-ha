@@ -1,11 +1,12 @@
 // Réglages de l'arrosage depuis Home Assistant (docs/PROPOSITION-8.md) : lesquels existent, leurs bornes, et où chacun
 // s'écrit dans la config. Fonctions pures. Seuls les réglages utilisés sont montrés ; la valeur du fichier est le départ.
-// Ce qui dit OÙ va l'eau (interrupteurs, programmes, stations, intensités) n'est jamais réglable ici.
+// Ce qui dit OÙ va l'eau (interrupteurs, programmes, stations) et les intensités (mesures) ne sont jamais réglables ici.
 // Identifiants fixés au lot 29 : ne plus les changer (HA garde les entités par `unique_id`).
 import type { Zones } from '../kc/calcul.ts';
 import { JOURS_LEVEE_DEFAUT } from '../kc/semis.ts';
 import { ORDRE_JOURS, trierJours } from '../plan/frequence.ts';
 import { MINUTES_MAX_PERMIS, type RefProgramme, type Solem } from '../plan/solem.ts';
+import { intensiteSysteme } from '../zones/intensite.ts';
 import { JOURS_LEVEE_MAX } from '../zones/valider.ts';
 
 export type Genre = 'time' | 'switch' | 'number' | 'select';
@@ -51,6 +52,8 @@ const MARGE_OUVERTURE_MIN = 5;
 /** Sans `ouverture_max_min` dans le programme, celle de sol.yaml sert : 240 dans son modèle. */
 const OUVERTURE_DEFAUT_MIN = 240;
 
+/** Type d'arrosage pas réglé dans HA : le « systeme » de chaque vanne de zones.yaml. */
+const SELON_FICHIER = 'fichier';
 const RELIT = 'le bilan du sol relit aussi ses derniers jours avec ce réglage';
 
 /** `solem` : le fichier seul, déjà vérifié. */
@@ -66,6 +69,10 @@ function toutes(solem: Solem, zones: Zones): Definition[] {
   const sortie: Definition[] = [];
   const e = solem.enchainement;
   const pont = solem.choix_jours === 'pont';
+  // Types d'arrosage qu'un programme de jardins peut prendre : intensité connue (et fréquence, en jours du pont) ; pas ceux des seuls vergers.
+  const jardins = zones.vannes.filter((v) => v.type !== 'verger');
+  const types = Object.keys(zones.systemes).filter((s) => jardins.every((v) => intensiteSysteme(v, zones.systemes, s) !== null)
+    && (!pont || solem.frequence!.systemes[s]) && (jardins.some((v) => v.systeme === s) || !zones.vannes.some((v) => v.type === 'verger' && v.systeme === s)));
   if (e) {
     if (e.debut?.length === 1) {
       sortie.push({ id: 'debut_jour', genre: 'time', nom: 'Début de la chaîne de jour', icone: 'mdi:clock-start', fichier: e.debut[0]!, groupe: 'heures', poser: (c, v) => { enchainement(c).debut = v; } });
@@ -95,7 +102,7 @@ function toutes(solem: Solem, zones: Zones): Definition[] {
     }
   }
   if (pont) {
-    const utilises = new Set([...zones.vannes.flatMap((v) => [v.systeme, ...(v.exceptions ?? []).map((x) => x.systeme)]), zones.semis_direct?.systeme]);
+    const utilises = new Set([...zones.vannes.flatMap((v) => [v.systeme, ...(v.exceptions ?? []).map((x) => x.systeme)]), zones.semis_direct?.systeme, ...types]);
     for (const [systeme, f] of Object.entries(solem.frequence!.systemes)) {
       if (!utilises.has(systeme)) continue;
       sortie.push({
@@ -113,6 +120,17 @@ function toutes(solem: Solem, zones: Zones): Definition[] {
       raison_max: 'au-delà, le bilan du sol croirait la vanne bloquée : voir « ouverture_max_min »',
       // L'ordre des programmes validés est celui du fichier (une erreur aurait tout arrêté).
       poser: (c, v) => { (c.solem.programmes as Array<Record<string, unknown>>)[i]!.minutes_max = v; },
+    });
+  }
+  // Type d'arrosage par programme (serres : pendulaires ou micro-aspersion selon la saison). Il remplace le « systeme » de ses
+  // vannes ; une exception de planche et un système noté dans OTF passent toujours devant.
+  for (const p of solem.programmes) {
+    const siennes = p.stations.map((s) => s.vanne).filter((x) => jardins.some((v) => v.entite === x));
+    if (!siennes.length || (pont && !enChaine.has(cle(p)) && !p.observation_seulement)) continue;
+    sortie.push({
+      id: `type_arrosage_${morceau(programmateur(p.interrupteur))}_${morceau(p.programme)}`, genre: 'select', nom: `Type d'arrosage : ${nomProgramme(p)}`, icone: 'mdi:sprinkler', fichier: SELON_FICHIER, note: RELIT,
+      options: [{ valeur: SELON_FICHIER, libelle: 'Selon le fichier' }, ...types.map((s) => ({ valeur: s, libelle: s }))],
+      poser: (c, v) => { if (v !== SELON_FICHIER) for (const x of c.zones.vannes) if (siennes.includes(x.entite)) x.systeme = v as string; },
     });
   }
   const ordre = (groupe: 'ordre_jour' | 'ordre_nuit', nom: string, refs: RefProgramme[], ou: (c: Cible) => Record<string, unknown>) => {
@@ -154,7 +172,7 @@ function toutes(solem: Solem, zones: Zones): Definition[] {
 export function lisible(d: Definition, v: Valeur | null): string {
   if (v === null) return 'pas réglé';
   if (typeof v === 'boolean') return v ? 'oui' : 'non';
-  if (d.genre === 'select') return d.options?.find((o) => o.valeur === v)?.libelle ?? 'programme inconnu';
+  if (d.genre === 'select') return d.options?.find((o) => o.valeur === v)?.libelle ?? (d.groupe ? 'programme inconnu' : `${v} (inconnu)`);
   return `${String(v).replace('.', ',')}${d.unite ? ` ${d.unite}` : ''}`;
 }
 
@@ -176,7 +194,7 @@ export function lireValeur(d: Definition, charge: string): { valeur: Valeur } | 
   if (d.genre === 'switch') return texte === 'ON' ? { valeur: true } : texte === 'OFF' ? { valeur: false } : { raison: 'ON ou OFF est attendu' };
   if (d.genre === 'select') {
     const o = d.options?.filter((x) => x.libelle === texte) ?? [];
-    return o.length === 1 ? { valeur: o[0]!.valeur } : { raison: 'programme inconnu' };
+    return o.length === 1 ? { valeur: o[0]!.valeur } : { raison: d.groupe ? 'programme inconnu' : 'choix inconnu' };
   }
   const n = /^-?\d+(\.\d+)?$/.test(texte) ? Number(texte) : NaN;
   const { min = -Infinity, max = Infinity, pas = 1 } = d;

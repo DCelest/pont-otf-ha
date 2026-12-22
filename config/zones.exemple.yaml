@@ -12,6 +12,8 @@ systemes:                 # intensité en mm/h sur la surface arrosée (null = i
   aspersion: 8
   micro_aspersion: 25
   pendulaire: 14
+# Type d'arrosage : « systeme » de chaque vanne ci-dessous, serres comprises. Il se change aussi par programme dans Home Assistant.
+# Intensité mesurée sur une vanne : « intensites: { pendulaire: 9 } » dans la vanne ; elle passe devant ce tableau.
 
 # Lot 28 : micro-aspersion pendant la levée des semis directs. Le pont les lit dans OTF (tâche « Semis direct » de la série).
 # Une seule planche en levée suffit : toute la station est alors calculée dans ce système (intensité, durée max du sol, écart).

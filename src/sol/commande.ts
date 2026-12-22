@@ -8,7 +8,7 @@
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import type { ResultatKc, Zones } from '../kc/calcul.ts';
+import type { ResultatKc, VanneZones, Zones } from '../kc/calcul.ts';
 import { aujourdhui, cheminConfig } from '../kc/commande.ts';
 import { lireMeteo, lireSourceMeteo, type Meteo, type RequeteMeteo } from '../meteo/client.ts';
 import { lireSource } from '../otf/source.ts';
@@ -20,7 +20,7 @@ import { addDaysToDateKey, isValidDateKey } from '../repris/dates.ts';
 import { bornesDuJour } from '../repris/moteur/moteur-hydrique.mjs';
 import type { Appel } from '../zones/commandes.ts';
 import { lireYaml } from '../zones/commun.ts';
-import { intensiteVanne } from '../zones/intensite.ts';
+import { intensiteSysteme, intensiteVanne } from '../zones/intensite.ts';
 import { arrosagesDesJours, departsReels, ouverteDepuis, type ArrosagesJour } from './arrosages.ts';
 import { bilanEnErreur, calculerBilanSol, jeuDuSol, type BilanSol } from './calcul.ts';
 import { validerSol } from './config.ts';
@@ -134,13 +134,14 @@ export async function preparerBilanSol(d: DemandeBilan): Promise<BilanSol> {
     }
     const programme = (entite: string) => d.entrees.solem?.programmes.find((p) => p.stations.some((s) => s.vanne === entite)) ?? null;
     const systemeDuJour = (entite: string, defaut: string, jour: string) => kc.get(jour)?.vannes.find((x) => x.entite === entite)?.systeme ?? defaut;
+    const intensiteDe = (vz: VanneZones, jour: string) => intensiteVanne(vz, intensiteSysteme(vz, zones.systemes, systemeDuJour(vz.entite, vz.systeme, jour)));
     const arrosages = new Map<string, Record<string, ArrosagesJour>>();
     for (const vz of zones.vannes) {
       const p = programme(vz.entite);
       arrosages.set(vz.entite, arrosagesDesJours({
         etats: historique.vannes[vz.entite], nonLu: historique.statut === 'lu' ? null : (historique.message ?? 'historique de HA non lu'), jours: luAujourdhui ? [...relus, d.date] : relus, finLecture,
         ouvertureMaxMin: p?.ouverture_max_min ?? sol.ouverture_max_min, indisponibleMaxMin: sol.indisponible_max_min, departs: p && !p.departs_absents ? p.departs : null, reels: (jour) => (p ? reelsDe(p, jour) : null),
-        intensite: (jour) => intensiteVanne(vz, zones.systemes[systemeDuJour(vz.entite, vz.systeme, jour)] ?? null),
+        intensite: (jour) => intensiteDe(vz, jour),
       }));
     }
     const lu_le = d.maintenant.toISOString();
@@ -152,7 +153,7 @@ export async function preparerBilanSol(d: DemandeBilan): Promise<BilanSol> {
         const systeme = systemeDuJour(vz.entite, vz.systeme, jour);
         vannes[vz.entite] = {
           type: vz.type, kc: vj?.kc ?? null, k_abri: vj?.kAbri ?? 1, aucune_culture: vj?.aucuneCulture ?? false, systeme,
-          intensite_mm_h: intensiteVanne(vz, zones.systemes[systeme] ?? null), arrosages: arrosages.get(vz.entite)![jour]!,
+          intensite_mm_h: intensiteDe(vz, jour), arrosages: arrosages.get(vz.entite)![jour]!,
         };
       }
       return {

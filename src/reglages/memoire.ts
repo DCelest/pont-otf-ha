@@ -74,9 +74,12 @@ function ordreDepasse(m: Memoire, defs: Definition[], g: Groupe): boolean {
   return ids.length !== rangs.length || rangs.some((d) => !d.options!.some((o) => o.valeur === m.valeurs[d.id]?.valeur));
 }
 
+/** Un choix de HA qui n'existe plus dans les fichiers (système retiré) : ignoré et dit, jamais posé. */
+const choixDisparu = (d: Definition, v: Valeur | undefined) => d.genre === 'select' && !d.groupe && v !== undefined && !d.options!.some((o) => o.valeur === v);
+
 /** Ce que HA montre pour ce réglage : la valeur réglée, même incomplète, sinon celle du fichier. */
 export function valeurMontree(m: Memoire, defs: Definition[], d: Definition): Valeur | null {
-  if (d.groupe && ordreDepasse(m, defs, d.groupe)) return d.fichier;
+  if ((d.groupe && ordreDepasse(m, defs, d.groupe)) || choixDisparu(d, m.valeurs[d.id]?.valeur)) return d.fichier;
   return m.valeurs[d.id]?.valeur ?? d.fichier;
 }
 
@@ -87,7 +90,7 @@ function retenus(m: Memoire, defs: Definition[]): Map<string, Valeur> {
     if (d.groupe && ordreDepasse(m, defs, d.groupe)) continue;
     const complet = d.groupe ? m.complets[d.groupe] : undefined;
     const v = complet ? complet[d.id] : m.valeurs[d.id]?.valeur;
-    if (v !== undefined) sortie.set(d.id, v);
+    if (v !== undefined && !choixDisparu(d, v)) sortie.set(d.id, v);
   }
   return sortie;
 }
@@ -198,6 +201,10 @@ export function appliquerReglages(m: Memoire, solemBrut: unknown, zones: Zones):
   }
   for (const d of defs) {
     const e = m.valeurs[d.id];
+    if (e && choixDisparu(d, e.valeur)) {
+      alertes.push(`${d.nom} : « ${String(e.valeur)} », choisi dans Home Assistant, n'est plus possible dans la config ; le fichier sert.`);
+      continue;
+    }
     if (!e || d.fichier === null || (d.groupe && ordreDepasse(m, defs, d.groupe))) continue;
     if (e.fichier !== d.fichier && e.valeur !== d.fichier) alertes.push(`${d.nom} : le fichier dit ${lisible(d, d.fichier)}, Home Assistant dit ${lisible(d, e.valeur)} (Home Assistant passe devant).`);
   }

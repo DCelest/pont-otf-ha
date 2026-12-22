@@ -1,6 +1,12 @@
 // Intensité d'arrosage d'une vanne (mm/h). Fonctions pures. Une valeur inconnue reste `null`, jamais 0.
 import type { VanneZones } from '../kc/calcul.ts';
 
+/**
+ * Intensité d'un système sur une vanne (mm/h) : celle mesurée sur cette vanne (`intensites` de la vanne), sinon celle de
+ * `systemes`. Inconnue : `null`.
+ */
+export const intensiteSysteme = (v: Pick<VanneZones, 'intensites'>, systemes: Record<string, number | null>, systeme: string): number | null => v.intensites?.[systeme] ?? systemes[systeme] ?? null;
+
 /** Vrai si la surface des lignes d'arbres d'un verger est connue (et la surface totale, à laquelle se rapporte l'intensité). */
 export const lignesConnues = (v: VanneZones): boolean => v.type === 'verger' && typeof v.surface_lignes_m2 === 'number' && typeof v.surface_m2 === 'number';
 

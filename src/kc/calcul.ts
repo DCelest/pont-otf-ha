@@ -22,6 +22,8 @@ export type VanneZones = {
   surface_lignes_m2?: number | null;
   /** Lot 28 : micro-aspersion des semis, à la main (`auto` si absent). */
   semis_direct?: SemisManuel | null;
+  /** Suite du lot 29 : intensités mesurées sur cette vanne (système → mm/h) ; elles passent devant `systemes`. */
+  intensites?: Record<string, number> | null;
 };
 /** `config/zones.yaml`, déjà vérifié par validerZones. */
 export type Zones = {

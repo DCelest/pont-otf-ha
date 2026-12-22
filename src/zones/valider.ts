@@ -78,6 +78,19 @@ export function validerZones(zones: unknown, { plan, entitesConnues }: Contexte)
     if (!dates && !['auto', 'oui', 'non'].includes(s as string)) erreurs.push(`${ou} : semis_direct vaut auto, oui, non, ou { du: AAAA-MM-JJ, au: AAAA-MM-JJ }.`);
   };
 
+  /** Un nombre par système : `{ pendulaire: 9 }`. */
+  const verifierParSysteme = (x: unknown, ou: string, cle: string, unite: string) => {
+    if (x === undefined || x === null) return;
+    if (!estObjet(x) || !Object.keys(x).length) {
+      erreurs.push(`${ou} : « ${cle} » donne un nombre de ${unite} par système, par exemple { pendulaire: 9 }.`);
+      return;
+    }
+    for (const [s, n] of Object.entries(x)) {
+      if (!Object.hasOwn(systemes, s)) erreurs.push(`${ou}, ${cle} : système inconnu ${q(s)} (déclarés dans « systemes » : ${Object.keys(systemes).join(', ')}).`);
+      if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0) erreurs.push(`${ou}, ${cle} : ${s} doit être un nombre de ${unite} plus grand que 0.`);
+    }
+  };
+
   const parNom = new Map<string, JardinPlan[]>();
   for (const j of plan.jardins) parNom.set(j.nom, [...(parNom.get(j.nom) ?? []), j]);
   const noms = [...parNom.keys()];
@@ -137,7 +150,7 @@ export function validerZones(zones: unknown, { plan, entitesConnues }: Contexte)
     }
     const entite = typeof v.entite === 'string' ? v.entite : '';
     const ou = entite || `Vanne n° ${i + 1}`;
-    clesPermises(v, ['entite', 'programmateur', 'type', 'jardins_otf', 'systeme', 'exceptions', 'kc_fixe', 'surface_m2', 'surface_lignes_m2', 'semis_direct'], ou);
+    clesPermises(v, ['entite', 'programmateur', 'type', 'jardins_otf', 'systeme', 'exceptions', 'kc_fixe', 'surface_m2', 'surface_lignes_m2', 'semis_direct', 'intensites'], ou);
     if (!entite) erreurs.push(`${ou} : « entite » manque.`);
     else if (!entitesConnues.includes(entite)) erreurs.push(`${ou} : vanne inconnue (absente de la liste des vannes).`);
     if (entite && vues.has(entite)) erreurs.push(`${ou} : vanne écrite deux fois.`);
@@ -147,6 +160,7 @@ export function validerZones(zones: unknown, { plan, entitesConnues }: Contexte)
     if (!TYPES.includes(type)) erreurs.push(`${ou} : « type » doit valoir ${TYPES.join(', ')}.`);
     verifierSysteme(v.systeme, ou);
     verifierSemis(v.semis_direct, type, ou);
+    verifierParSysteme(v.intensites, ou, 'intensites', 'mm/h');
 
     const jardins: string[] = [];
     if (!Array.isArray(v.jardins_otf)) erreurs.push(`${ou} : « jardins_otf » doit être une liste, par exemple ["Nom"] ou [].`);
@@ -214,7 +228,7 @@ export function validerZones(zones: unknown, { plan, entitesConnues }: Contexte)
     if (!vues.has(entite)) avertissements.push(`${entite} : dans la liste des vannes mais absente de zones.yaml.`);
   }
   for (const s of systemesUtilises) {
-    if (systemes[s] === null) avertissements.push(`systemes : intensité de ${s} non renseignée (nécessaire à l'étape 7).`);
+    if (systemes[s] === null && !vannes.every((v: unknown) => !estObjet(v) || v.systeme !== s || (estObjet(v.intensites) && v.intensites[s] !== undefined))) avertissements.push(`systemes : intensité de ${s} non renseignée (nécessaire à l'étape 7).`);
   }
   return bilan;
 }

@@ -102,5 +102,7 @@ describe('zones.yaml vérifié', () => {
     ['dates à l\'envers', () => zones(SEMIS, { semis_direct: { du: '2027-05-09', au: '2027-04-19' } }), 'vaut auto, oui, non'],
     ['vanne réglée sans le bloc', () => zones(null, { semis_direct: 'oui' }), 'demande le bloc'],
     ['verger', () => zones(SEMIS, { semis_direct: 'oui' }, 'valve.exemple_verger_1'), 'verger'],
+    ['intensité à 0', () => zones(null, { intensites: { aspersion: 0 } }), 'plus grand que 0'],
+    ["intensité d'un système inconnu", () => zones(null, { intensites: { brume: 5 } }), 'système inconnu'],
   ])('%s : erreur dite', (_n, z, texte) => expect(erreurs(z())).toContain(texte));
 });

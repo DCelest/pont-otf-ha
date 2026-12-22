@@ -35,6 +35,9 @@ function solemPont(): Objet {
   return s;
 }
 
+/** Le modèle de zones.yaml avec le bloc « semis_direct », en commentaire dans le modèle. */
+const zonesSemis = () => ({ ...lire('config', 'zones.exemple.yaml'), semis_direct: { systeme: 'micro_aspersion', jours: 14, types: ['plein_champ'] } }) as unknown as Zones;
+
 const versions: Array<[string, string[]]> = [['modèle', MODELE], ...(existsSync(path.join(RACINE, ...PRIVE)) ? [['version de la ferme', PRIVE] as [string, string[]]] : [])];
 
 describe.each(versions)('tableau de bord : %s', (_nom, fichier) => {
@@ -63,7 +66,7 @@ describe.each(versions)('tableau de bord : %s', (_nom, fichier) => {
 
 describe('réglages montrés', () => {
   it('modèle : exactement les entités que le pont publie avec les modèles de config', () => {
-    expect(reglages(lire(...MODELE))).toEqual(attendus(solemPont(), lire('config', 'zones.exemple.yaml') as Zones));
+    expect(reglages(lire(...MODELE))).toEqual(attendus(solemPont(), zonesSemis()));
   });
   const la = [PRIVE, ['prive', 'solem.yaml'], ['prive', 'zones.yaml']].every((f) => existsSync(path.join(RACINE, ...f)));
   it.skipIf(!la)('version de la ferme : exactement ses entités, et les mêmes textes que le modèle', () => {

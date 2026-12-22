@@ -56,7 +56,7 @@ const REGLAGES_PERMIS: ReadonlyArray<[GenreEntite, string]> = [
   ['time', 'heure_limite|debut_jour|debut_nuit|fin_nuit|plage_de|plage_a'],
   ['switch', 'plage_active|interdit_(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)'],
   ['number', 'ecart_max_[a-z0-9_]+|duree_max_[a-z0-9_]+|surface_lignes_[a-z0-9_]+|semis_jours'],
-  ['select', 'ordre_(?:jour|nuit)_[1-9][0-9]?'],
+  ['select', 'ordre_(?:jour|nuit)_[1-9][0-9]?|type_arrosage_[a-z0-9_]+'],
   ['button', 'revenir_au_fichier'],
 ];
 

@@ -19,7 +19,7 @@ import { arrosagesDeNuit, chaineNuitPlan, choisirNuits, joursSolem, nuitDeChange
 import type { ReglageEffectif } from '../reglages/memoire.ts';
 import { plageActive } from './plage.ts';
 import { semisLisible, type SemisVanne } from '../kc/semis.ts';
-import { intensiteVanne, lignesConnues } from '../zones/intensite.ts';
+import { intensiteSysteme, intensiteVanne, lignesConnues } from '../zones/intensite.ts';
 import type { ArrosageDuJour } from '../repris/moteur/moteur-hydrique.mjs';
 
 /**
@@ -467,7 +467,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
     if (systemes.length > 1) alertes.push(`${v.entite} : système d'arrosage qui change dans la semaine (${systemes.join(', ')}) ; le premier est retenu.`);
     const systeme = systemes[0] ?? v.systeme;
     // Lot 27c : verger ramené à ses lignes d'arbres (même eau, moins de surface).
-    const intensite = intensiteVanne(v, e.zones.systemes[systeme] ?? null);
+    const intensite = intensiteVanne(v, intensiteSysteme(v, e.zones.systemes, systeme));
     // Lot 28 : dit quand c'est le système retenu ; l'intensité et le plafond suivent `systeme`.
     const semis = js.find((j) => j.systeme === systeme && j.semis_direct)?.semis_direct;
     if (semis && !aucuneCulture) alertes.push(`Pour information : ${v.entite} calculée en ${systeme} (${semisLisible(semis)}) : ${intensite === null ? 'intensité inconnue' : `${mmLisible(intensite)} mm/h`}.`);
