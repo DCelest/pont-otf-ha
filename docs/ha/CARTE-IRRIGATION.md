@@ -33,7 +33,8 @@ Tableau « Irrigation » déjà posé : garder d'abord une copie de son texte (l
 - **Besoin** : l'eau à apporter sur la période, en mm. **ETM** : ce que les cultures consomment. **Pluie utile** : la part de pluie prévue comptée.
 - **Sol** : remplissage au départ. Avec le bilan du sol, le besoin tient compte du manque de départ : ce n'est pas seulement ETM moins pluie.
 - « ? » : inconnu, jamais zéro. 🌱 : semis direct. ⚠️ : la durée ne suffira peut-être pas.
-- « Programmateur pas actif » : il sera sauté à l'envoi.
+- **Plan proposé** : trois colonnes, pour le téléphone. « Quand » : les jours, puis l'heure de départ. « st. 1 : 12 · 2 : 15 » : minutes de chaque station.
+- « ⏸ inactif » : ce programmateur sera sauté à l'envoi.
 - Un programme de nuit est compté au soir où la nuit commence.
 
 ## Retirer

@@ -125,16 +125,16 @@ views:
               {%- set p = 'sensor.pont_otf_plan_semaine' -%}
               {%- set envois = state_attr(p, 'envois') or state_attr(p, 'envois_pont') or [] -%}
               {%- set pont = state_attr(p, 'choix_jours') == 'pont' -%}
-              {%- set l = namespace(t=['| Programme | Jours | Départ | Minutes |', '| :-- | :-- | :-- | :-- |']) -%}
+              {%- set l = namespace(t=['| Programme | Quand | Minutes |', '| :-- | :-- | :-- |']) -%}
               {%- for e in envois -%}
                 {%- set nom = e.interrupteur | string | replace('switch.', '') | replace('_arrosage_active', '') | replace('_', ' ') | title -%}
                 {%- set minutes = e.durations.values() | list -%}
                 {%- set heures = e.start_times | default([], true) | join(', ') or 'inchangé' -%}
                 {%- set jours = (e.jours_texte | default('', true) | replace(' à ' ~ heures, '') or 'inchangés') if pont else 'ceux de Solem' -%}
-                {%- set actif = '' if is_state(e.interrupteur, 'on') else '<br>⏸ programmateur pas actif' -%}
+                {%- set actif = '' if is_state(e.interrupteur, 'on') else '<br>⏸ <small>inactif</small>' -%}
                 {%- set st = namespace(t=[]) -%}
-                {%- for s, m in e.durations.items() -%}{%- set st.t = st.t + ['st. ' ~ s ~ ' : ' ~ m] -%}{%- endfor -%}
-                {%- set l.t = l.t + ['| **' ~ nom ~ '**<br>' ~ (e.programme | string | replace('|', '/')) ~ actif ~ ' | ' ~ jours ~ ' | ' ~ heures ~ ' | **' ~ (minutes | sum) ~ ' min**' ~ (('<br>' ~ st.t | join('<br>')) if minutes | length > 1 else '') ~ ' |'] -%}
+                {%- for s, m in e.durations.items() -%}{%- set st.t = st.t + [s ~ '&nbsp;:&nbsp;' ~ m] -%}{%- endfor -%}
+                {%- set l.t = l.t + ['| **' ~ nom ~ '**<br>' ~ '<font color=grey>' ~ (e.programme | string | replace('|', '/')) ~ '</font>' ~ actif ~ ' | ' ~ ('inchangé' if jours == 'inchangés' and heures == 'inchangé' else jours ~ '<br>' ~ heures) ~ ' | **' ~ (minutes | sum) ~ '&nbsp;min**' ~ (('<br><font color=grey><small>st. ' ~ st.t | join(' · ') ~ '</small></font>') if minutes | length > 1 else '') ~ ' |'] -%}
               {%- endfor -%}
               {%- set chaines = [state_attr(p, 'enchainement'), state_attr(p, 'chaine_nuit')] | select('mapping') | map(attribute='ligne') | select | list -%}
               {{ (l.t | join('\n')) if envois else 'Rien à proposer.' }}{{ ('\n\n' ~ chaines | join('\n\n')) if chaines else '' }}
@@ -170,7 +170,7 @@ views:
             grid_options:
               columns: 12
             content: |-
-              {%- set p = 'sensor.pont_otf_plan_semaine' -%}{%- set m = state_attr(p, 'meteo') -%}<center>🧮 <big><big><b>{{ {'bilan': 'Bilan du sol', 'brut': 'Sans bilan'}.get(state_attr(p, 'methode'), '?') }}</b></big></big><br><font color=grey>Méthode de calcul</font></center>
+              {%- set p = 'sensor.pont_otf_plan_semaine' -%}{%- set m = state_attr(p, 'meteo') -%}<center>🧮 <big><big><b>{{ {'bilan': 'Réserve du sol suivie', 'brut': 'Besoin brut'}.get(state_attr(p, 'methode'), '?') }}</b></big></big><br><font color=grey>{{ {'bilan': 'arrose seulement ce que le sol ne couvre pas', 'brut': 'ETM − pluie, sans tenir compte du sol'}.get(state_attr(p, 'methode'), 'Méthode de calcul') }}</font></center>
           - type: markdown
             grid_options:
               columns: full

@@ -5,7 +5,7 @@
 - **Rien de décrit** : le réglage commun de `config/sol.yaml` sert, comme avant. S'il est vide aussi : une valeur prudente, 44 mm pour les jardins et 88 mm pour les vergers. D'où vient le nombre est toujours écrit à côté. **Une ferme déjà réglée garde ses valeurs et ses durées.**
 - **Dans le fichier** : bloc `sol` d'une vanne de `config/zones.yaml` (exemples dans le modèle).
 - **Kc** : le plan publie le Kc retenu (la moyenne, qui fait la durée), la culture au Kc le plus haut et la part de son besoin qu'elle reçoit. **Alerte sous 80 %**, réglable dans la page et dans HA (`kc_max_part_min_pct` ; 0 : jamais). La durée ne change pas. Relu : 1 bloquant corrigé (correction non relue).
-- **Tableau de bord** : onglets Plan, Détail et Réglages, avec ces nombres. À recoller (`docs/ha/CARTE-IRRIGATION.md`).
+- **Tableau de bord** : onglets Plan, Détail et Réglages, avec ces nombres. « Plan proposé » tient en trois colonnes sur un téléphone (Programme, Quand, Minutes). À recoller (`docs/ha/CARTE-IRRIGATION.md`).
 - **Avant de revenir à une version plus ancienne** : remettre tous les sols sur « comme le réglage commun ». Sinon l'ancien pont refuse `zones.yaml` (« mot inconnu »). Le retour change alors les durées des vannes décrites.
 - Limites : texture et analyse donnent un ordre de grandeur, pas une mesure. Formule de l'analyse (Saxton et Rawls 2006) relue dans deux codes, pas dans l'article.
 - Le package HA du plan ne change pas depuis la 0.15.0. **Jamais essayé dans un vrai Home Assistant.**

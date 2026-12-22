@@ -3,6 +3,7 @@
 Une page. L'historique des lots, mot pour mot, est dans `docs/PROGRESS-ARCHIVE.md` : à ouvrir seulement pour retrouver un détail.
 
 ## Où on en est (22/12/2026, version 0.16.0)
+- **Lot 32 fait** (22/12, sans relecture, pas de nouvelle version : le code du pont ne change pas) : « Plan proposé » en trois colonnes dans le modèle du tableau de bord, repris de la version posée dans HA ; la carte du plan des jardins, hors du dépôt, lit maintenant les capteurs du pont (cumuls sur la période du plan) au lieu de Smart Irrigation. Carte vue dans Edge avec des données inventées ; **jamais dans un vrai Home Assistant**. Aucun modèle générique de cette carte dans le dépôt.
 - **0.16.0 faite** (relue : 1 bloquant et 5 autres points corrigés, **corrections non relues**) : réserve du sol par vanne, trois façons, dans l'écran « Sol » (`src/sol/reserve.ts`, `src/page/champs-sol.ts`) ; Kc retenu, culture au Kc le plus haut, part reçue et alerte (`src/plan/kc-max.ts`) ; tableau de bord en trois onglets (`docs/ha/carte_irrigation.exemple.yaml`). Les textes du tableau ont été essayés avec Jinja et des données inventées ; **rien n'a tourné dans un vrai Home Assistant**. Le package ne change pas depuis la 0.15.0.
 - **Session 9d faite** (0.15.0, relue : 2 bloquants corrigés, **corrections non relues**) : vannes, jardins, planches à part et vergers dans la page (`src/page/champs-vannes.ts`) ; « où va l'eau » relu en toutes lettres, ancien plan refusé, retour au mode à blanc (`src/zones/destination.ts`, package HA **changé**, copie dans `prive/ha/`). Vue sur le PC avec une ferme inventée ; **jamais dans un vrai Home Assistant**. **9e pas commencée.**
 - **Session 9c faite** (0.14.0, relue : aucun bloquant, 4 « à corriger » traités, **corrections non relues**) : modifier dans la page la semaine, les types et débits, le sol, la saison ; effet montré avant d'enregistrer ; `personnes_autorisees` (vide : personne) ; culture au Kc le plus haut par jardin (`src/page/champs.ts`, `apercu.ts`, `modifier.ts`, `formulaires.ts`). Conditions de Domotique remplies (`docs/ha/PAGE-REGLAGES.md`, « Pour la relecture de Domotique »). Vue sur le PC avec une ferme inventée ; **jamais dans un vrai Home Assistant**.
@@ -21,7 +22,7 @@ Une page. L'historique des lots, mot pour mot, est dans `docs/PROGRESS-ARCHIVE.m
 **Essai de 9b par le maraîcher** (`docs/ha/PAGE-REGLAGES.md`). Réussi : déménagement du pont dans l'application (jetons, service MQTT, détection de deux ponts), puis 9e. Raté : porte B de PROPOSITION-9. Avant l'essai : le maraîcher publie `dist/application-ha/` dans un dépôt à part (étiquette `v0.16.0`), Domotique le relit et l'installe.
 **9e** (programmes, stations, ordre, nuit), seulement si on la demande : PROPOSITION-9 § 4.3. Le plan périmé et le retour à blanc sont déjà faits (9d) et couvrent les stations. Une vanne de plus reste sans durée tant que 9e n'existe pas (ou station ajoutée dans `solem.yaml`).
 **Sur place** : le maraîcher vérifie que HA est en 2026.5 ou plus, met en service la dernière version (image d'abord, sinon le package de la 0.15.0 reste à blanc ; puis `config/zones.yaml`, puis package : `docs/ha/PLAN-SEMAINE.md`), fait « L'essayer (à blanc) » des réglages, une semaine **à blanc**, puis « Premier envoi réel d'un programme complet ». Ses retours font le lot suivant. La migration de 9a attend la fin de cette semaine à blanc.
-Après la pose du package : poser le tableau de bord « Irrigation » (`docs/ha/CARTE-IRRIGATION.md`) et répondre aux 4 questions de `docs/PROPOSITION-CARTE.md`.
+Après la mise en service de la 0.16.0 : remplacer le tableau de bord « Irrigation » et la carte du plan des jardins (détail dans `prive/PROGRESS.md`), et répondre aux 4 questions de `docs/PROPOSITION-CARTE.md`.
 
 ## À confirmer sur place (27a)
 - Intégration Solem 0.12.0 ou plus ; `sensor.<programmateur>_programmation` existe pour chacun, avec `programs`, `occurrences` et `pending_push`.
@@ -45,4 +46,5 @@ Après la pose du package : poser le tableau de bord « Irrigation » (`docs/ha/
 - Entité de réglage retirée pendant une coupure du broker : elle peut rester affichée dans HA, sans effet ; à retirer à la main.
 - `config/sol.yaml` n'a pas de copie dans `prive/`.
 - Tableau de bord : la liste des réglages est écrite à la main ; un programme ou un verger ajouté dans la config demande une ligne de plus (le test `ha-carte` le dit).
+- Lot 32 : avant d'arrêter Smart Irrigation, chercher ce qui lit encore ses capteurs dans HA (cartes, automatisations).
 - La simulation du package et celle du tableau de bord ne sont pas dans le dépôt.
