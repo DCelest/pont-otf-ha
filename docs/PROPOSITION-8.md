@@ -30,7 +30,7 @@
 
 ### Type des heures
 D'après la documentation de HA (lue le 22/12), l'entité MQTT `time` existe depuis **HA 2026.5** ; `text` depuis 2022.12, `select` depuis 2021.7, `number` depuis 2021.2.
-**Par défaut : `time`** (vrai sélecteur d'heure). HA plus ancien : `text`, contrôlé au format HH:MM. La version de HA de la ferme est à vérifier avant 8b.
+**Par défaut : `time`** (vrai sélecteur d'heure). HA plus ancien : `text`, contrôlé au format HH:MM. Le package du plan ne demande que HA 2025.6 : la version de HA de la ferme est à vérifier avant 8a.
 
 ## 2. Ce qui reste dans les fichiers
 - `solem.yaml` : interrupteurs, noms exacts des programmes, stations, capteurs, exclusions, `choix_jours`, `minutes_min`, seuils du mercredi, infiltration.
@@ -102,7 +102,7 @@ Règles :
 | **8c** | Écarts max, durées max, ordre, surfaces des lignes | non | non |
 | **8d** | « Valider » refuse un plan d'avant une nouvelle interdiction ; réglages changés dans la notification | **oui** (un refus de plus) | oui |
 
-**Tant que 8d n'est pas fait**, après un nouvel interdit : toucher « Ignorer », puis « Recalculer le plan ».
+**Tant que 8d n'est pas fait**, après un nouvel interdit : toucher « Refuser », puis « Recalculer le plan ».
 **Avant 8a** : la semaine à blanc de la 0.8.0 ou plus, et ses retours. Changer les réglages et la méthode en même temps rendrait les écarts illisibles.
 
 ## 8. Questions au maraîcher

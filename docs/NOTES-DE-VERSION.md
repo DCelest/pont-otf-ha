@@ -1,5 +1,16 @@
 # Notes de version
 
+## 0.9.0 (décembre 2026) : micro-aspersion des semis directs, alertes de recalcul
+- **Micro-aspersion pendant la levée.** Le pont lit dans OTF les séries en semis direct (lecture seule). Pendant les 21 jours après le semis, toute la station est calculée avec le système `micro_aspersion` : son intensité, sa dose max, son écart max. Une seule planche en levée suffit. Pas pour les engrais verts, ni pour une série dont OTF note déjà le système. Dit dans le plan à blanc et dans ses alertes ; attribut `semis_direct`.
+- **Réglage dans `config/zones.yaml`**, bloc `semis_direct` (`systeme`, `jours`, `types`) : absent, rien n'est déduit. **Secours à la main**, par vanne : `semis_direct: oui`, `non`, `auto` ou `{ du: …, au: … }`. Il passe devant OTF. Les 21 jours sont une hypothèse, à confirmer.
+- **Calcul pendant un arrosage** : première alerte du plan, avec la vanne et l'heure d'ouverture. Seule l'eau déjà coulée est comptée ; recalculer quand l'arrosage est fini. Pas vu entre deux stations, ni si l'historique de HA n'est pas lu.
+- **Un seul jour et une seule nuit ajoutés par semaine**, même quand un recalcul en a écrasé un autre : le plan garde les jours choisis depuis le début de la semaine (`donnees/`, pas publié).
+- **Programmateur « en attente »** (changement gardé par Solem, pas encore reçu, Bluetooth ?) : dit en première ligne de la notification.
+- **Envoi à Solem : textes seulement.** Le motif « en attente » est séparé de « on ne sait pas ». Conditions et appels inchangés.
+- Réglages depuis Home Assistant : proposition écrite (`docs/PROPOSITION-8.md`), à valider, aucun code.
+- Mise à jour, **dans cet ordre** : l'image (`MISE-EN-SERVICE.md`, § J), puis `config/zones.yaml` (§ M ; une version plus ancienne refuse `semis_direct`), puis le package (`docs/ha/PLAN-SEMAINE.md`). **Paquet NAS pas publié avec ce lot.**
+- **Jamais essayé dans un vrai Home Assistant** : le nouveau texte du package n'a pas été exécuté.
+
 ## 0.8.0 (décembre 2026) : envoi des jours, heures et durées par Home Assistant
 - **« Valider » peut envoyer le programme entier** (`choix_jours: pont`) : jours, heure et durées en un seul appel à Solem par programme, budget eau à 100 %. Programme complet ou rien. Toujours derrière le mode à blanc, le filtre des stations et « Valider ». Le pont, lui, n'envoie toujours rien.
 - **Contrôles avant l'envoi** dans `sensor.<programmateur>_programmation` (intégration Solem 0.12.0 ou plus) : nom exact, programme pas désactivé à la main, pas d'autre programme actif inconnu, rien en cours d'arrosage ni dans les 15 min, plan encore à jour. Un arrosage d'avant le premier jour du plan n'est ni doublé ni sauté. Un doute retient toute la chaîne (jour ou nuit) ; un échec arrête la suite de la chaîne.

@@ -49,6 +49,7 @@ Fini quand : `npm test` passe (un test vide), `vendor/` contient les trois dép�
 - **6d** (fait, lot 23, relecture) : reprise du moteur, historique HA (relu le dimanche sur 7 jours), journal `donnees/bilan/`, `config/sol.yaml`, manque et remplissage ; plan toujours en version 1.
 - **7** (relecture) : besoin version 2 (bilan), vérification.
 - **Lot 27** (docs/PROPOSITION-7.md, validée le 22/12) : le pont choisit aussi les jours. **27a** : vérifications dans HA et Solem par le maraîcher (lecture seule). **27b** (fait, version 0.6.0, relecture) : calcul des jours et chaîne de jour, montrés, jamais envoyés. **27c** (fait, version 0.7.0, relecture) : chaîne de nuit, minuit, vergers sur les lignes d'arbres, montrés, jamais envoyés. **27c-bis** (fait, version 0.7.1, relecture) : eau du jour du calcul, vrais départs de Solem dans le bilan, nuit de plus en semaine. **27d** (fait, version 0.8.0, relecture) : envoi complet par HA, contrôles avant et après ; simulé, jamais essayé en vrai.
+- **Lot 28** (fait, version 0.9.0, sans relecture) : alertes de recalcul, micro-aspersion selon les semis directs d'OTF, `docs/PROPOSITION-8.md` (réglages depuis HA, sans code, à valider).
 - **8b** : premier envoi réel sur une station.
 Les deux paragraphes ci-dessous sont l'ancien découpage, gardés pour mémoire.
 

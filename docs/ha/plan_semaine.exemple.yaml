@@ -3,7 +3,8 @@
 # recalcul hors dimanche et mercredi proposé pour les jours restants de la semaine en cours, période dans la notification ;
 # lot 26, pont 0.5.0 : heures de départ enchaînées (start_times), envoyées avec les durées, seulement si tout le permet ;
 # lot 27d, pont 0.8.0 : jours d'arrosage choisis par le pont, envoyés avec heures et durées, programme complet ou rien,
-# contrôlés avant et relus après dans le capteur de programmation du programmateur, intégration Solem 0.12.0 ou plus).
+# contrôlés avant et relus après dans le capteur de programmation du programmateur, intégration Solem 0.12.0 ou plus ;
+# lot 28, pont 0.9.0 : programmateur « en attente » (Bluetooth ?) dit en première ligne de la notification).
 # MODÈLE GÉNÉRIQUE : une seule ligne à adapter, marquée « À ADAPTER » (le téléphone). Pose et essai : PLAN-SEMAINE.md.
 #
 # Le pont calcule et publie sensor.pont_otf_plan_semaine ; ce package le propose, et n'envoie qu'après « Valider ».
