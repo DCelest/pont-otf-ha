@@ -1,6 +1,6 @@
 # PROPOSITION-7 : le pont choisit aussi les jours (programme complet)
 
-22/12/2026, lot 27. **Proposition, sans code, à valider par le maraîcher.** Suite de `docs/PROPOSITION-6.md` (§ 3, 4 et 10). Les noms et chiffres de la ferme sont dans un fichier privé. Ici, tout exemple est inventé ou générique.
+22/12/2026, lot 27. **Validée par le maraîcher le 22/12** avec les réponses par défaut, sauf les vergers (besoin sur les seules lignes d'arbres, au lieu de `part_arrosee` 0,5) et la micro-aspersion (elle suit les semis directs, pas un jardin fixe). **27b fait** (version 0.6.0) : le bloc `enchainement` garde sa forme du lot 26 (la chaîne de nuit s'y ajoutera en 27c), la dose max vide est calculée. Suite de `docs/PROPOSITION-6.md` (§ 3, 4 et 10). Les noms et chiffres de la ferme sont dans un fichier privé. Ici, tout exemple est inventé ou générique.
 
 ## 0. En bref
 - Le pont calcule **jours + heures + durées** de chaque programme Solem. Le maraîcher ne déclare plus les jours.
