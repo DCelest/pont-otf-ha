@@ -21,13 +21,15 @@ export const VERSIONS_GARDEES = 50;
 /** Le même réglage changé plusieurs fois de suite dans HA : une seule version (sinon une automatisation en boucle viderait l'historique). */
 export const REGROUPER_MS = 10 * 60_000;
 
-export type QuiVersion = 'migration' | 'import' | 'Home Assistant' | 'retour';
+export type QuiVersion = 'migration' | 'import' | 'Home Assistant' | 'retour' | 'page';
 export type InfoVersion = {
   numero: number;
   /** Quand (ISO). */
   le: string;
   qui: QuiVersion;
   quoi: string[];
+  /** Session 9c, `page` : l'utilisateur de Home Assistant qui a enregistré. */
+  par?: string;
   /** Changements de HA : identifiants des réglages, et heure du premier (regroupement). */
   reglages?: string[];
   debut?: string;

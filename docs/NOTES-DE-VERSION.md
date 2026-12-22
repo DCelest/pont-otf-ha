@@ -1,5 +1,15 @@
 # Notes de version
 
+## 0.14.0 (décembre 2026) : modifier dans la page « Réglages »
+- **Quatre écrans se modifient** : la semaine, les types d'arrosage (débits), le sol, la saison (type par jardin, levée, engrais verts, vergers). « Vérifier » montre l'effet sur les minutes, puis « Enregistrer » crée une version, avec le nom de la personne.
+- **Pour chaque jardin, la culture au Kc le plus haut de la saison** est affichée à côté du type d'arrosage. C'est une aide : le calcul planche par planche et le plafond de 120 % ne changent pas.
+- **Qui peut modifier** : dans HA, seulement les noms d'utilisateur de `personnes_autorisees` (vide : personne). Sur le PC (`npm run page`) : celui qui est devant.
+- **Sans la migration de la 0.12.0** (`npm run reglages -- migrer`), la page montre l'effet mais n'enregistre rien. Le conteneur du NAS ne change pas.
+- L'effet est un **calcul d'essai** : semaine sans pluie, ET0 de 5 mm par jour (hypothèse). Sans plan OTF (application d'essai), seulement les minutes pour apporter 10 mm.
+- L'application d'essai modifie **sa copie**, pas le pont qui arrose. Rien n'est envoyé à Solem.
+- Pas encore : vannes, planches et vergers (9d), cultures et programmes (9e), annuler depuis la page.
+- **Jamais essayé dans un vrai Home Assistant.**
+
 ## 0.13.0 (décembre 2026) : page « Réglages » en lecture seule, à essayer
 - **Page « Réglages »** : accueil avec ce qui est à vérifier, semaine, vannes, programmes, types d'arrosage, sol, cultures, saison, versions. Rien ne se modifie, aucun script, rien d'Internet.
 - **Sur le PC** : `npm run page`. **Dans Home Assistant** : une application d'essai qui ne sert que cette page, sans aucun mot de passe. Guide : `docs/ha/PAGE-REGLAGES.md`.

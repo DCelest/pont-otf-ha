@@ -65,7 +65,7 @@ describe('les portes', () => {
     expect(() => creerPage('essai', { racine: RACINE, env: { PONT_ENV: 'prod' }, ecrire: () => {} })).toThrow('prod');
     expect((await demander(racine(), '/', { host: 'site.example' })).code).toBe(403);
   });
-  it('lecture seule : GET et HEAD ; page inconnue ou chemin tordu : 404', async () => {
+  it('GET et HEAD, et POST sur quatre écrans seulement ; page inconnue ou chemin tordu : 404', async () => {
     const d = racine();
     for (const method of ['POST', 'PUT', 'DELETE', 'PATCH']) expect((await demander(d, '/', { method })).code).toBe(405);
     expect(await demander(d, '/', { method: 'HEAD' })).toMatchObject({ code: 200, texte: '' });
@@ -74,15 +74,15 @@ describe('les portes', () => {
 });
 
 describe('les écrans', () => {
-  it('tous s’affichent avec le faux plan : liens relatifs, ni script, ni formulaire, ni adresse extérieure', async () => {
+  it('tous s’affichent avec le faux plan : liens relatifs, ni script, ni adresse extérieure', async () => {
     const d = racine();
     await chargerPlan(ENV, d);
     for (const p of PAGES) {
       const r = await demander(d, p === 'accueil' ? '/' : `/${p}`);
       expect([p, r.code]).toEqual([p, 200]);
-      expect(r.texte).not.toMatch(/<script|<form|<input|<button|https?:|undefined|NaN|\[object|\son\w+=/i);
+      expect(r.texte).not.toMatch(/<script|https?:|undefined|NaN|\[object|\son\w+=/i);
       for (const [, lien] of r.texte.matchAll(/href="([^"]*)"/g)) expect(lien).toMatch(/^\.\/[a-z]*$/);
-      expect(r.entetes['content-security-policy']).toMatch(/default-src 'none'.*form-action 'none'/);
+      expect(r.entetes['content-security-policy']).toMatch(/default-src 'none'.*form-action 'self'/);
     }
     expect(readdirSync(path.join(d, 'donnees'))).toEqual(['plan-otf-faux.json']);
   });
@@ -159,7 +159,8 @@ describe("l'application Home Assistant d'essai", () => {
     expect(app).toMatchObject({ ingress: true, ingress_port: 8099, panel_admin: true, homeassistant_api: false, hassio_api: false, boot: 'manual', backup: 'cold' });
     for (const cle of ['ports', 'host_network', 'privileged', 'full_access', 'services', 'hassio_role', 'auth_api', 'docker_api', 'devices']) expect(app).not.toHaveProperty(cle);
     expect(app.map).toEqual([{ type: 'app_config', read_only: false, path: '/config' }]);
-    expect(Object.keys(app.schema)).toEqual(['reglages', 'saison']);
+    expect(Object.keys(app.schema)).toEqual(['reglages', 'saison', 'personnes_autorisees']);
+    expect(app.options.personnes_autorisees).toEqual([]);
     expect(app.version).toBe(JSON.parse(readFileSync(path.join(RACINE, 'package.json'), 'utf8')).version);
     // Condition de Domotique : chaque version a son paragraphe, la plus récente en premier.
     expect(/^## (\S+)/m.exec(readFileSync(path.join(RACINE, 'deploiement', 'application-ha', 'CHANGELOG.md'), 'utf8'))![1]).toBe(app.version);
@@ -186,7 +187,13 @@ describe("l'application Home Assistant d'essai", () => {
     const f = path.join(d, 'options.json');
     writeFileSync(f, '{"reglages":"exemple","saison":2027,"autre":"x"}');
     const env = lireOptions(f);
-    expect(env).toEqual({ SOURCE_OTF: 'faux', OTF_SAISON: '2027', PONT_ENV: 'dev', PAGE_COPIE: 'oui' });
+    expect(env).toEqual({ SOURCE_OTF: 'faux', OTF_SAISON: '2027', PONT_ENV: 'dev', PAGE_COPIE: 'oui', PAGE_AUTORISES: '' });
+    writeFileSync(f, '{"reglages":"exemple","saison":2027,"personnes_autorisees":["marai","abc"]}');
+    expect(lireOptions(f).PAGE_AUTORISES).toBe('marai\nabc');
+    for (const x of ['"marai"', '[1]', '["a\\nb"]']) {
+      writeFileSync(f, `{"reglages":"exemple","saison":2027,"personnes_autorisees":${x}}`);
+      expect(() => lireOptions(f)).toThrow('personnes_autorisees');
+    }
     writeFileSync(f, '{"reglages":"exemple"}');
     expect(() => lireOptions(f)).toThrow('illisible');
     const depose = path.join(d, 'a-importer.json');

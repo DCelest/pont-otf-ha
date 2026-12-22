@@ -2,6 +2,11 @@
 
 Une section par version, la même que `version` dans `config.yaml` et que l'étiquette git `vX.Y.Z`.
 
+## 0.14.0
+- La page peut modifier la semaine, les types d'arrosage et débits, le sol et la saison, après un écran qui montre l'effet.
+- Nouvelle option `personnes_autorisees` : noms d'utilisateur Home Assistant qui peuvent modifier. Vide : personne.
+- Seule la copie des réglages dans `/data` change. Droits demandés : les mêmes qu'en 0.13.0.
+
 ## 0.13.0
 - Première application d'essai : la page « Réglages » en lecture seule.
 - Droits : aucun port, aucun jeton, ni l'API de Home Assistant, ni celle du Supervisor. Menu réservé aux administrateurs.

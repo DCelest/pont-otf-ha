@@ -1,7 +1,7 @@
-# Essayer la page « Réglages » dans Home Assistant (session 9b)
+# Essayer la page « Réglages » dans Home Assistant (sessions 9b et 9c)
 
-La page est en **lecture seule**. L'application d'essai ne fait que l'afficher : ni MQTT, ni OTF, ni Solem, aucun mot de passe. **Le pont reste dans son conteneur** ; ne pas l'arrêter.
-But de l'essai : savoir si la page s'ouvre bien dans HA, sur le téléphone et à distance, avant d'écrire les écrans qui modifient.
+L'application d'essai ne fait que servir la page : ni MQTT, ni OTF, ni Solem, aucun mot de passe. Ce qu'on y change change **sa copie** des réglages, pas l'arrosage. **Le pont reste dans son conteneur** ; ne pas l'arrêter.
+But de l'essai : savoir si la page s'ouvre bien dans HA, sur le téléphone et à distance, et si les écrans qui modifient sont clairs.
 
 ## La regarder sur le PC (sans Home Assistant)
 ```powershell
@@ -23,7 +23,19 @@ Il faut : **Home Assistant OS** (Paramètres → À propos), version 2026.5 ou p
 
 C'est une **copie du jour** : un réglage changé ensuite dans HA n'y est pas. La liste des cultures sans Kc n'y est pas non plus (il faut le plan OTF).
 
+## Modifier
+1. Configuration de l'application, `personnes_autorisees` : ajouter ton **nom d'utilisateur** HA (celui de la connexion, pas le nom affiché ; il est écrit en bas de chaque écran de la page). Redémarrer l'application. Liste vide : personne ne modifie.
+2. Ouvrir **Cette semaine**, **Types d'arrosage**, **Sol** ou **Saison**, changer une case, **Vérifier**. L'écran dit avant et après, les nouvelles alertes, et les vannes où l'effet n'est pas calculé.
+3. **Enregistrer** crée une version (écran Versions). **Corriger** ou **Annuler** ne changent rien.
+
+- L'effet est un calcul d'essai : sans pluie, ET0 de 5 mm par jour, une hypothèse. Dans l'application d'essai il n'y a pas de plan OTF : ni cultures, ni jours, seulement les minutes pour apporter 10 mm.
+- Avec `reglages: exemple`, la page montre l'effet mais n'enregistre rien. Avec `ferme` (copie importée), elle enregistre dans la copie.
+- Sur le PC, enregistrer demande la migration (`docs/MISE-EN-SERVICE.md`, § P). Ne pas modifier depuis le PC et dans HA en même temps.
+- « Les réglages ont changé » ou « page trop ancienne » : rouvrir l'écran et recommencer. Rien n'a été enregistré.
+- Revenir en arrière : pas encore dans la page ; `npm run reglages` ou le bouton HA (`docs/MISE-EN-SERVICE.md`, § P).
+
 ## À vérifier
+- Avec ton nom dans la liste, « Vérifier » apparaît ; avec un autre compte, non.
 - La page s'ouvre dans l'application HA du téléphone, à la maison **et à distance**.
 - On lit sans zoomer, « ‹ Accueil » ramène à l'accueil.
 - Un utilisateur non administrateur ne voit pas « Pont OTF ».
@@ -36,6 +48,7 @@ Ce que demande l'application, et où le vérifier (`deploiement/application-ha/`
 | --- | --- |
 | Droits minimaux | `homeassistant_api: false`, `hassio_api: false`. Ni `hassio_role`, ni `full_access`, ni `docker_api`, ni `host_network`, ni `privileged`, ni port, ni service MQTT. Seul dossier vu en plus de `/data` : le sien (`app_config`), pour y déposer un export |
 | Entrée | `ingress: true`, `panel_admin: true`. Le serveur refuse toute adresse autre que le Supervisor, et une demande sans utilisateur |
+| Qui modifie | seulement les noms de `personnes_autorisees` (vide par défaut : personne). Formulaires simples, jeton par personne, aucun script. N'écrit que dans `/data/pont` |
 | Mises à jour | rien dans l'application ne les lance. **Laisser « Mise à jour automatique » éteint** sur sa page ; sauvegarde avant chaque mise à jour |
 | Versions et changements | `version` = celle du pont ; `CHANGELOG.md` pour chaque version ; étiquette git `vX.Y.Z` à poser à la publication |
 | Sauvegarde, restauration, changement de machine | toutes les données dans `/data/pont`. `backup: cold` : l'application s'arrête pendant la copie. Rien ne dépend de la machine (`amd64` et `aarch64`). Restauration **jamais essayée** |

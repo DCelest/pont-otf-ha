@@ -21,7 +21,7 @@ import { appliquerReglages, ecrireMemoire, estMemoire, fichierDeCote, fichierReg
 
 export type Lieu = { racine: string; env: Record<string, string | undefined>; environnement: NomEnv; source: Source; maintenant: Date };
 
-type Calculee = { solem: unknown; zones: unknown; especes: unknown; methodes: unknown; sol: unknown; interdictions: string | null };
+export type Calculee = { solem: unknown; zones: unknown; especes: unknown; methodes: unknown; sol: unknown; interdictions: string | null };
 type Controle = { calculee: Calculee; alertes: string[]; base: { solem: Record<string, unknown>; zones: Zones }; definitions: ReturnType<typeof appliquerReglages>['definitions']; effectifs: ReglageEffectif[] };
 
 function lireTexte(nom: string, texte: string): unknown {
@@ -112,6 +112,18 @@ function rangerMemoire(l: Lieu, reste: Memoire): void {
 }
 
 const texteMemoire = (l: Lieu) => (existsSync(fichierReglages(l.racine, l.environnement)) ? readFileSync(fichierReglages(l.racine, l.environnement), 'utf8') : null);
+
+/**
+ * Session 9c : les réglages en service, prêts à être modifiés par la page. Ceux de HA sont posés dans les textes, comme si la
+ * migration était faite ; `depot` dit si elle l'est vraiment (sinon la page ne peut pas enregistrer). N'écrit rien.
+ */
+export function pourModifier(l: Lieu): { textes: Textes; depot: boolean; enAttente: boolean; plan: PlanOtf | null; calculee: Calculee } {
+  const depot = dossierActif(l.racine, l.source) !== null;
+  const memoire = lireMemoire(l.racine, l.environnement, depot);
+  const plan = planGarde(l);
+  const p = preparer(depot ? lireActuelle(l.racine) : lireFichiers(l).textes, memoire, plan, depot);
+  return { textes: p.textes, depot, enAttente: Object.keys((depot ? memoire : p.reste).valeurs).length > 0, plan, calculee: p.avant };
+}
 
 export function migrer(l: Lieu, aBlanc: boolean): Prepare {
   if (existsSync(dossierDepot(l.racine))) throw new ErreurDepot('donnees/config/ existe déjà : la migration est déjà faite.');

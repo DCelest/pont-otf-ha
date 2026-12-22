@@ -1,4 +1,5 @@
-// Les écrans de la page « Réglages » (docs/PROPOSITION-9.md § 4, session 9b) : lecture seule, aucun formulaire, aucun script.
+// Les écrans de la page « Réglages » (docs/PROPOSITION-9.md § 4, session 9b) : aucun script. En lecture seule ici ; quand la
+// personne peut modifier (session 9c), `formulaires.ts` donne le contenu de l'écran à la place.
 // Fonction pure sur ce que `lireReglages` a lu. Tout texte passe par `e()`. Une valeur inconnue s'écrit « inconnu », jamais 0.
 import type { ExceptionZones, VanneZones, Zones } from '../kc/calcul.ts';
 import type { Especes } from '../kc/especes.ts';
@@ -39,7 +40,7 @@ const nomProgramme = (r: RefProgramme) => `${programmateur(r.interrupteur)} « $
 /** Une ligne : intitulé, valeur, précision. */
 const ligne = (nom: string, valeur: string, note = '') => `<li><div><b>${e(nom)}</b>${note ? `<small>${e(note)}</small>` : ''}</div><span>${e(valeur)}</span></li>`;
 const liste = (lignes: string[], vide: string) => (lignes.length ? `<ul>${lignes.join('')}</ul>` : `<p class="vide">${e(vide)}</p>`);
-const bloc = (titre: string, contenu: string) => `<section><h2>${e(titre)}</h2>${contenu}</section>`;
+export const bloc = (titre: string, contenu: string) => `<section><h2>${e(titre)}</h2>${contenu}</section>`;
 const PAS_LU = '<p class="vide">Pas lisible : voir « À vérifier » sur l’accueil.</p>';
 
 const PAGES = {
@@ -112,7 +113,7 @@ const ECRANS: Record<NomPage, (l: Lecture) => string> = {
     + bloc('Levée des semis directs', l.zones.semis_direct ? liste([...reglages(l, /^semis_jours$/), ligne('Type', nomSysteme(l.zones.semis_direct.systeme))], '') : '<p class="vide">Rien n’est déduit des semis.</p>')
     + bloc('Engrais verts et vergers', liste(reglages(l, /^(arroser_engrais_verts|surface_lignes_)/), 'Aucun.'))),
   versions: (l) => (l.ou === 'config' ? bloc('Versions', '<p>Les réglages sont dans les fichiers de config/. Les versions commencent avec la migration.</p>')
-    : bloc('Versions', liste([...l.versions].reverse().map((v) => ligne(`${v.numero} · ${v.quoi.join(' ; ')}`, v.actuelle ? 'sert' : '', `${v.le.slice(0, 16).replace('T', ' ')} UTC · ${v.qui}`)), 'Aucune.'))),
+    : bloc('Versions', liste([...l.versions].reverse().map((v) => ligne(`${v.numero} · ${v.quoi.join(' ; ')}`, v.actuelle ? 'sert' : '', `${v.le.slice(0, 16).replace('T', ' ')} UTC · ${v.qui}${v.par ? ` · ${v.par}` : ''}`)), 'Aucune.'))),
 };
 
 const resumes: Record<NomPage, (l: Lecture) => string> = {
@@ -127,20 +128,27 @@ export const STYLE = `:root{color-scheme:light dark;--f:#f4f6f3;--c:#fff;--t:#1d
 h1{font-size:1.3rem;margin:4px 0 12px}h2{font-size:1rem;margin:0 0 6px;color:var(--v)}section{background:var(--c);border:1px solid var(--b);border-radius:12px;padding:12px 14px;margin:0 0 12px}
 ul{list-style:none;margin:0 0 8px;padding:0}li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--b)}li:first-child{border-top:0}li div{min-width:0;overflow-wrap:anywhere}li span{text-align:right;overflow-wrap:break-word;max-width:50%;flex-shrink:0}
 small{display:block;color:var(--d)}p{margin:4px 0;overflow-wrap:anywhere}.vide,.note{color:var(--d)}a{color:var(--v)}
+li.case{align-items:center;flex-wrap:wrap}.cultures{flex:1 1 100%}.cultures small{display:block}li label{flex:1 1 45%;min-width:0;overflow-wrap:anywhere}input,select,button{font:inherit;color:inherit;background:var(--f);border:1px solid var(--d);border-radius:8px;min-height:44px;padding:6px 10px;max-width:100%}
+li input[type=text]{width:6.5em;text-align:right}li select{flex:0 1 auto;max-width:55%}input[type=checkbox]{width:26px;height:26px;min-height:0}button{background:var(--v);color:var(--f);border:0;font-weight:600;padding:10px 18px;margin:0 8px 8px 0}button.second{background:none;color:var(--v);border:1px solid var(--v)}
+.alerte{border-color:#c0392b}.alerte h2,.refus{color:#c0392b}.refus{flex-basis:100%;font-size:.9rem}@media(prefers-color-scheme:dark){.alerte h2,.refus{color:#ff9d8f}}
 nav a{display:flex;justify-content:space-between;align-items:center;min-height:48px;gap:12px;text-decoration:none;color:var(--t);border-top:1px solid var(--b)}nav a:first-child{border-top:0}nav span{color:var(--d)}.retour{display:inline-block;padding:10px 12px 10px 0}`;
 
-const page = (titre: string, contenu: string) => `<!DOCTYPE html>
+/** Ce que la page dit en bas, et ce qui remplace ou précède l'écran (session 9c). */
+export type Modification = { bas: string; avant: string; contenu: string | null };
+const LECTURE_SEULE: Modification = { bas: 'Lecture seule : rien ne se change ici, rien n’est envoyé à Solem.', avant: '', contenu: null };
+
+const page = (titre: string, contenu: string, bas: string) => `<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(titre)}</title><style>${STYLE}</style></head>
-<body><main>${contenu}<p class="note">Lecture seule : rien ne se change ici, rien n’est envoyé à Solem.</p></main></body></html>
+<body><main>${contenu}<p class="note">${e(bas)}</p></main></body></html>
 `;
 
-export function rendre(l: Lecture, nom: NomPage | 'accueil'): string {
+export function rendre(l: Lecture, nom: NomPage | 'accueil', m: Modification = LECTURE_SEULE): string {
   // Liens relatifs, sans « / » devant : la page marche sous n'importe quel préfixe donné par Home Assistant.
-  if (nom !== 'accueil') return page(PAGES[nom], `<a class="retour" href="./">‹ Accueil</a><h1>${e(PAGES[nom])}</h1>${ECRANS[nom](l)}`);
-  return page('Pont OTF · Réglages', `<h1>Pont OTF · Réglages</h1>`
+  if (nom !== 'accueil') return page(PAGES[nom], `<a class="retour" href="./">‹ Accueil</a><h1>${e(PAGES[nom])}</h1>${m.avant}${m.contenu ?? ECRANS[nom](l)}`, m.bas);
+  return page('Pont OTF · Réglages', `<h1>Pont OTF · Réglages</h1>${m.avant}`
     + bloc(l.aVerifier.length ? `À vérifier (${l.aVerifier.length})` : 'Tout est lisible', (l.aVerifier.length ? `<ul>${l.aVerifier.map((a) => `<li><div>${e(a)}</div></li>`).join('')}</ul>` : '')
       + (l.planLu ? '' : '<p class="note">Aucun plan OTF gardé ici : les noms des jardins ne sont pas vérifiés.</p>')
       + (l.copie ? `<p><b>${l.copie === 'aucune' ? 'Aucune copie des réglages de la ferme n’est importée.' : `Copie importée le ${e(l.copie)}.`}</b> Le pont qui arrose ne lit pas cette copie.</p>` : '')
       + `<p class="note">${l.source === 'faux' ? 'Essai avec le faux plan : données inventées.' : 'Réglages de la ferme.'} À blanc ou en réel : c’est Home Assistant qui le dit.</p>`)
-    + `<section><nav>${(Object.keys(PAGES) as NomPage[]).map((n) => `<a href="./${n}"><b>${e(PAGES[n])}</b><span>${e(resumes[n](l))} ›</span></a>`).join('')}</nav></section>`);
+    + `<section><nav>${(Object.keys(PAGES) as NomPage[]).map((n) => `<a href="./${n}"><b>${e(PAGES[n])}</b><span>${e(resumes[n](l))} ›</span></a>`).join('')}</nav></section>`, m.bas);
 }

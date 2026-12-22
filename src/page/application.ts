@@ -7,10 +7,13 @@ import { estObjet } from '../zones/commun.ts';
 import { ouvrirPage } from './serveur.ts';
 
 /** Le formulaire de l'application (/data/options.json). Rien d'autre n'y est lu. */
-export function lireOptions(fichier: string): { SOURCE_OTF: 'vrai' | 'faux'; OTF_SAISON: string; PONT_ENV: 'dev'; PAGE_COPIE: 'oui' } {
+export function lireOptions(fichier: string): { SOURCE_OTF: 'vrai' | 'faux'; OTF_SAISON: string; PONT_ENV: 'dev'; PAGE_COPIE: 'oui'; PAGE_AUTORISES: string } {
   const o = JSON.parse(readFileSync(fichier, 'utf8')) as unknown;
   if (!estObjet(o) || (o.reglages !== 'exemple' && o.reglages !== 'ferme') || !Number.isInteger(o.saison)) throw new Error("Configuration de l'application illisible : « reglages » et « saison » sont attendus.");
-  return { SOURCE_OTF: o.reglages === 'ferme' ? 'vrai' : 'faux', OTF_SAISON: String(o.saison), PONT_ENV: 'dev', PAGE_COPIE: 'oui' };
+  // Session 9c : qui peut modifier. Absent ou vide : personne.
+  const qui: unknown = o.personnes_autorisees ?? [];
+  if (!Array.isArray(qui) || !qui.every((x) => typeof x === 'string' && !/[\r\n]/.test(x))) throw new Error("Configuration de l'application illisible : « personnes_autorisees » est une liste de noms d'utilisateur.");
+  return { SOURCE_OTF: o.reglages === 'ferme' ? 'vrai' : 'faux', OTF_SAISON: String(o.saison), PONT_ENV: 'dev', PAGE_COPIE: 'oui', PAGE_AUTORISES: qui.join('\n') };
 }
 
 /** Un export posé dans le dossier de l'application : importé une fois, puis renommé (jamais effacé). */
@@ -47,7 +50,7 @@ if (import.meta.main) {
     process.setgid!(gid);
     process.setuid!(uid);
     await ouvrirPage('ha', { racine, env, ecrire });
-    ecrire('Page « Réglages » prête (lecture seule). Le pont ne tourne pas ici : ni MQTT, ni OTF, ni Solem.');
+    ecrire(`Page « Réglages » prête ${env.PAGE_AUTORISES.trim() ? '(modifications permises aux personnes de la liste)' : '(lecture seule : « personnes_autorisees » est vide)'}. Le pont ne tourne pas ici : ni MQTT, ni OTF, ni Solem.`);
     for (const s of ['SIGTERM', 'SIGINT'] as const) process.once(s, () => process.exit(0));
   } catch (x) {
     console.error(`Échec : ${x instanceof Error ? x.message : 'erreur inconnue'}`);

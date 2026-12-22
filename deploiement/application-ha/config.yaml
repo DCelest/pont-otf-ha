@@ -1,9 +1,9 @@
-# Application Home Assistant d'ESSAI (session 9b) : la page « Réglages » du pont, en lecture seule. Le pont n'y tourne pas.
+# Application Home Assistant d'ESSAI (sessions 9b et 9c) : la page « Réglages » du pont, sur une copie. Le pont n'y tourne pas.
 # Aucun port, aucun jeton, aucun accès à l'API de Home Assistant ni du Supervisor, aucun service MQTT.
 name: Pont OTF (essai de la page)
-version: "0.13.0"
+version: "0.14.0"
 slug: pont_otf_ha
-description: "Page Réglages du pont OTF, en lecture seule. N'arrose rien, n'envoie rien."
+description: "Page Réglages du pont OTF, sur une copie. N'arrose rien, n'envoie rien."
 arch: [amd64, aarch64]
 startup: application
 boot: manual
@@ -24,6 +24,10 @@ map:
 options:
   reglages: exemple
   saison: 2027
+  # Noms d'utilisateur Home Assistant qui peuvent modifier. Vide : personne, la page est en lecture seule.
+  personnes_autorisees: []
 schema:
   reglages: list(exemple|ferme)
   saison: int(2020,2100)
+  personnes_autorisees:
+    - str

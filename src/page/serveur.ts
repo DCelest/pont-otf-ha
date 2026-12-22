@@ -1,13 +1,17 @@
-// Le serveur de la page « Réglages » (session 9b) : module HTTP de Node, lecture seule (GET et HEAD), aucun script, rien
-// d'Internet. Deux portes seulement :
+// Le serveur de la page « Réglages » (sessions 9b et 9c) : module HTTP de Node, aucun script, rien d'Internet. Lire : toute personne
+// que la porte laisse entrer. Modifier (POST, quatre écrans) : les personnes de la liste seulement. Deux portes :
 // - `ha` : dans l'application Home Assistant ; seul le Supervisor est accepté, et seulement avec un utilisateur connecté ;
 // - `essai` : sur ce PC seulement (127.0.0.1), jamais en prod.
 // Le pont du NAS (compose.yaml) ne lance pas ce serveur : il n'ouvre toujours aucun port.
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { contientSecret, masquer } from '../publication/suivi.ts';
-import { e, estPage, rendre, STYLE } from './ecrans.ts';
+import { ErreurDepot } from '../reglages/depot.ts';
+import { champs, estModifiable, type PageModifiable } from './champs.ts';
+import { e, estPage, rendre, STYLE, type Modification, type NomPage } from './ecrans.ts';
+import { ecranVerifier, formulaire, PREFIXE, type Tete } from './formulaires.ts';
 import { lireReglages } from './lire.ts';
+import { culturesGardees, garder, lireService, verifier, type Service } from './modifier.ts';
 
 export type Porte = 'ha' | 'essai';
 /** L'adresse du Supervisor, fixée par Home Assistant (contributors.home-assistant.io, « ingress », lu le 22/12/2026). */
@@ -16,7 +20,7 @@ export const PORT_PAGE = 8099;
 
 const ENTETES = {
   'Content-Type': 'text/html; charset=utf-8',
-  'Content-Security-Policy': `default-src 'none'; style-src 'sha256-${createHash('sha256').update(STYLE).digest('base64')}'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`,
+  'Content-Security-Policy': `default-src 'none'; style-src 'sha256-${createHash('sha256').update(STYLE).digest('base64')}'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'`,
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store',
 };
 
@@ -32,28 +36,141 @@ export function refus(porte: Porte, adresse: string | undefined, entetes: Incomi
   return /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(entetes.host ?? '') ? null : 'nom de machine refusé';
 }
 
-type Contexte = { racine: string; env: Record<string, string | undefined>; ecrire: (l: string) => void };
+type Contexte = { racine: string; env: Record<string, string | undefined>; ecrire: (l: string) => void; /** Tests seulement. */ maintenant?: () => Date };
+
+export type Personne = { id: string; nom: string; autorisee: boolean };
+/** Node lit les en-têtes en latin1 : « é » y arrive en deux signes. */
+const entete = (v: string | string[] | undefined) => (typeof v === 'string' ? Buffer.from(v, 'latin1').toString('utf8').trim() : '');
+/**
+ * Qui demande, et peut-il modifier ? Home Assistant ne dit pas qui est administrateur : la liste `personnes_autorisees` de
+ * l'application décide, par nom d'utilisateur ou identifiant, jamais par le nom affiché (chacun peut changer le sien). Vide : personne.
+ */
+export function personne(porte: Porte, entetes: IncomingMessage['headers'], env: Record<string, string | undefined>): Personne {
+  if (porte === 'essai') return { id: 'ce-pc', nom: 'ce PC', autorisee: true };
+  const [id, nom] = [entete(entetes['x-remote-user-id']), entete(entetes['x-remote-user-name'])];
+  const liste = (env.PAGE_AUTORISES ?? '').split('\n').map((x) => x.trim().toLowerCase()).filter(Boolean);
+  return { id, nom: nom || id, autorisee: [id, nom].some((x) => x !== '' && liste.includes(x.toLowerCase())) };
+}
+
+export const CORPS_MAX = 64 * 1024;
+class Refus extends Error {
+  readonly code: number;
+  constructor(code: number, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+async function lireCorps(req: IncomingMessage): Promise<URLSearchParams> {
+  if (!/^application\/x-www-form-urlencoded\s*(;|$)/i.test(req.headers['content-type'] ?? '')) throw new Refus(415, 'Formulaire attendu.');
+  const morceaux: Buffer[] = [];
+  let taille = 0;
+  for await (const m of req as AsyncIterable<Buffer>) {
+    taille += m.length;
+    if (taille > CORPS_MAX) throw new Refus(413, 'Formulaire trop long.');
+    morceaux.push(m);
+  }
+  return new URLSearchParams(Buffer.concat(morceaux).toString('utf8'));
+}
+/** Les cases envoyées. Une case en double n'est permise que pour une case cochée (« non » caché, puis « oui »). */
+function lireCases(corps: URLSearchParams): Record<string, string> {
+  const valeurs: Record<string, string> = Object.create(null) as Record<string, string>;
+  for (const cle of new Set(corps.keys())) {
+    if (!cle.startsWith(PREFIXE)) continue;
+    const l = corps.getAll(cle);
+    if (l.length > 1 && !(l.length === 2 && l[0] === 'non' && l[1] === 'oui')) throw new Refus(400, 'Formulaire illisible.');
+    valeurs[cle.slice(PREFIXE.length)] = l.at(-1)!;
+  }
+  return valeurs;
+}
 
 export function creerPage(porte: Porte, c: Contexte): Server {
   if (porte === 'essai' && (c.env.PONT_ENV ?? '').trim() === 'prod') throw new Error("La page d'essai ne se lance pas avec PONT_ENV=prod.");
   // Les secrets tels qu'ils seraient écrits dans la page.
   const echappe = Object.fromEntries(Object.entries(c.env).map(([k, v]) => [k, v === undefined ? v : e(v.trim())]));
-  const serveur = createServer({ requestTimeout: 10_000, headersTimeout: 5_000, connectionsCheckingInterval: 1_000, maxHeaderSize: 16_384 }, (req, res) => {
-    const repondre = (code: number, texte: string) => {
-      res.writeHead(code, { ...ENTETES, 'Content-Length': Buffer.byteLength(texte) });
+  // Un formulaire ne vaut que pour la personne qui l'a ouvert, et jusqu'au redémarrage : un autre site ne peut pas en fabriquer un.
+  const cle = randomBytes(32);
+  const jetonDe = (p: Personne) => createHmac('sha256', cle).update(p.id).digest('hex');
+  const maintenant = () => c.maintenant?.() ?? new Date();
+  const contexte = () => ({ racine: c.racine, env: c.env, maintenant: maintenant() });
+  const court = (x: unknown) => (x instanceof Error ? x.message : 'erreur inconnue').split(c.racine).join('');
+
+  /** Ce que la personne peut faire sur cet écran, en lecture (GET). */
+  function pourLire(nom: NomPage | 'accueil', p: Personne, fait: string | null): Modification {
+    const dit = `Connecté : ${p.nom}. Rien n’est envoyé à Solem depuis cette page.`;
+    if (!p.autorisee) return { bas: `${dit} Lecture seule : pour modifier, ce nom d’utilisateur doit être dans « personnes_autorisees » (configuration de l’application).`, avant: '', contenu: null };
+    const avant = fait && /^\d{1,9}$/.test(fait) ? `<section><h2>Enregistré</h2><p>C’est la version ${fait} des réglages.</p></section>` : '';
+    if (nom === 'accueil' || !estModifiable(nom)) return { bas: `${dit} Se modifient ici : semaine, types d’arrosage, sol, saison.`, avant, contenu: null };
+    try {
+      const s = lireService(contexte());
+      return { bas: dit, avant: avant + (s.blocage ? `<p class="note">Essai seulement, sans enregistrer : ${e(s.blocage)}.</p>` : ''), contenu: ecran(nom, p, s, {}, {}, null) };
+    } catch (x) {
+      return { bas: dit, avant: `${avant}<section class="alerte"><h2>Modifier n’est pas possible</h2><p>${e(court(x))}</p></section>`, contenu: null };
+    }
+  }
+  const teteDe = (page: PageModifiable, p: Personne, s: Service): Tete => ({ page, jeton: jetonDe(p), version: s.version });
+  const ecran = (page: PageModifiable, p: Personne, s: Service, valeurs: Record<string, string>, refuses: Record<string, string>, erreur: string | null) =>
+    formulaire(teteDe(page, p, s), s, champs(page, s.reglages), valeurs, refuses, erreur, page === 'saison' ? culturesGardees(s) : null);
+
+  /** Un formulaire reçu. Rend la page à montrer, ou l'adresse où aller après l'enregistrement. */
+  async function modifier(page: PageModifiable, p: Personne, req: IncomingMessage): Promise<{ code: number; contenu: string } | { aller: string }> {
+    const corps = await lireCorps(req);
+    const jeton = Buffer.from(corps.get('jeton') ?? '');
+    const attendu = Buffer.from(jetonDe(p));
+    if (jeton.length !== attendu.length || !timingSafeEqual(jeton, attendu)) throw new Refus(409, 'Page trop vieille : la rouvrir, puis recommencer.');
+    const action = corps.get('action');
+    if (action !== 'verifier' && action !== 'corriger' && action !== 'enregistrer') throw new Refus(400, 'Action inconnue.');
+    const valeurs = lireCases(corps);
+    // Tout ce qui suit est d'un trait : aucun autre changement ne peut se glisser entre le contrôle et l'écriture.
+    const ctx = contexte();
+    const s = lireService(ctx);
+    if (corps.get('version') !== s.version) return { code: 409, contenu: ecran(page, p, s, {}, {}, 'Un réglage a changé depuis l’ouverture de cette page. Voici les valeurs d’aujourd’hui : refaire le changement.') };
+    if (action === 'corriger') return { code: 200, contenu: ecran(page, p, s, valeurs, {}, null) };
+    const v = verifier(ctx, s, page, valeurs);
+    if (Object.keys(v.saisie.refus).length || v.erreur) return { code: 422, contenu: ecran(page, p, s, valeurs, v.saisie.refus, v.erreur) };
+    if (!v.saisie.changes.length) return { code: 200, contenu: ecran(page, p, s, valeurs, {}, 'Rien n’a changé.') };
+    if (action === 'verifier') return { code: 200, contenu: ecranVerifier(teteDe(page, p, s), s, v, valeurs, c.env.PAGE_COPIE === 'oui') };
+    try {
+      const info = garder(ctx, s, v, p.nom);
+      c.ecrire(masquer(`Page Réglages : version ${info.numero} enregistrée par ${p.nom} (${info.quoi.join(' ; ')}).`, c.env));
+      return { aller: `./${page}?fait=${info.numero}` };
+    } catch (x) {
+      if (!(x instanceof ErreurDepot)) throw x;
+      return { code: 409, contenu: ecran(page, p, s, valeurs, {}, x.message) };
+    }
+  }
+
+  const serveur = createServer({ requestTimeout: 10_000, headersTimeout: 5_000, connectionsCheckingInterval: 1_000, maxHeaderSize: 16_384 }, async (req, res) => {
+    const repondre = (code: number, texte: string, plus: Record<string, string> = {}) => {
+      res.writeHead(code, { ...ENTETES, ...plus, 'Content-Length': Buffer.byteLength(texte) });
       res.end(req.method === 'HEAD' ? undefined : texte);
     };
     const simple = (code: number, texte: string) => repondre(code, `<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><title>Pont OTF</title><p>${texte}</p></html>\n`);
     try {
       if (refus(porte, req.socket.remoteAddress, req.headers)) return simple(403, 'Accès refusé.');
-      if (req.method !== 'GET' && req.method !== 'HEAD') return simple(405, 'Lecture seule.');
-      const nom = (req.url ?? '/').split('?')[0]!.replace(/^\/+/, '');
+      const [chemin, question] = (req.url ?? '/').split('?');
+      const nom = chemin!.replace(/^\/+/, '');
       if (nom !== '' && !estPage(nom)) return simple(404, 'Page inconnue.');
-      const html = rendre(lireReglages(c.racine, c.env), nom === '' ? 'accueil' : nom);
+      const p = personne(porte, req.headers, c.env);
+      const lire = req.method === 'GET' || req.method === 'HEAD';
+      if (!lire && (req.method !== 'POST' || !estModifiable(nom))) return simple(405, 'Lecture seule.');
+      if (!lire && !p.autorisee) return simple(403, 'Tu peux lire cette page, pas la modifier.');
+      let code = 200;
+      let m: Modification;
+      if (lire) m = pourLire(nom === '' ? 'accueil' : nom, p, new URLSearchParams(question ?? '').get('fait'));
+      else {
+        const fait = await modifier(nom as PageModifiable, p, req);
+        if ('aller' in fait) return repondre(303, '', { Location: fait.aller });
+        code = fait.code;
+        m = { bas: `Connecté : ${p.nom}. Rien n’est envoyé à Solem depuis cette page.`, avant: '', contenu: fait.contenu };
+      }
+      const html = rendre(lireReglages(c.racine, c.env), nom === '' ? 'accueil' : nom, m);
       // Dernier filet : un mot de passe recopié dans un réglage ne sort pas.
       if (contientSecret(html, c.env) || contientSecret(html, echappe)) return simple(500, 'Un mot de passe se trouve dans les réglages : page bloquée.');
-      return repondre(200, html);
+      return repondre(code, html);
     } catch (x) {
+      if (x instanceof Refus) return simple(x.code, x.message);
+      // `req.destroyed` est vrai dès que le formulaire est lu : c'est la réponse qui dit si la personne est partie.
+      if (res.headersSent || res.destroyed) return;
       c.ecrire(masquer(`Page Réglages : ${x instanceof Error ? x.message : 'erreur inconnue'}`, c.env));
       return simple(500, 'La page n’a pas pu être faite. Voir le journal.');
     }
