@@ -1,5 +1,17 @@
 # Notes de version
 
+## 0.7.0 (décembre 2026) : chaîne de nuit des vergers (montrée, pas envoyée)
+- **Chaîne de nuit**, seulement avec `choix_jours: pont` : nouveau bloc `enchainement: nuit` de `config/solem.yaml` (`debut`, `fin`, `marge_min`, `ordre`). Les vergers arrosent les mêmes nuits, l'un après l'autre ; le plus exigeant décide du nombre de nuits. Règles : `docs/PROPOSITION-7.md` § 3.2 et 3.3.
+- **Une nuit porte le nom de son soir.** Solem range un programme au jour de son heure de départ : un départ après minuit est donc écrit **le lendemain** (nuit du lundi, départ à 00:34 → mardi dans Solem). Jours et heures sont toujours calculés ensemble.
+- **Jamais** la nuit du dimanche au lundi (le plan change), ni une nuit de changement d'heure, ni la nuit d'un jour interdit ou de sa veille.
+- **Chaîne complète ou rien** : un verger inconnu, et aucun verger n'est proposé. Chaîne trop longue pour la nuit : une nuit de plus pour tous ; toujours trop longue : rien, et une alerte.
+- **Mercredi et recalcul** : mêmes nuits, une seule ajoutée au plus. La nuit de ce soir compte tant que la chaîne n'a pas commencé.
+- **Besoin des lignes d'arbres seulement** : nouveau réglage `surface_lignes_m2` par verger dans `config/zones.yaml`. L'eau tombe sur les lignes, pas sur la prairie : intensité sur les lignes = intensité × `surface_m2` / `surface_lignes_m2`, dans le plan **et** dans le bilan du sol. Absent : pas de proposition pour ce verger dans la chaîne de nuit (`surface_des_lignes_inconnue`), jamais une valeur devinée.
+- **Rien ne part vers Solem** : comme en 0.6.0, tout est dans `envois_pont`, `envois` reste vide. L'envoi viendra avec la session 27d.
+- **Limite connue** : l'eau coulée après minuit la nuit juste avant un calcul n'est pas encore comptée (le bilan s'arrête la veille à minuit) ; le manque du verger est alors surestimé. À régler avant tout envoi réel (27d).
+- Pas encore là : vrais départs de Solem lus par le capteur *Schedule* (le bilan du sol regarde encore les `departs` déclarés), détection des semis directs, deuxième vague.
+- Mise à jour : publier et importer l'image (`MISE-EN-SERVICE.md`, § J), puis recopier **`config/zones.yaml` et `config/solem.yaml`** (§ M). L'image d'abord : une version plus ancienne refuse `surface_lignes_m2`. Le package ne change pas depuis la 0.6.0. **Paquet NAS pas publié avec ce lot.**
+
 ## 0.6.0 (décembre 2026) : le pont choisit les jours d'arrosage (montrés, pas envoyés)
 - **Nouveau réglage `choix_jours`** dans `config/solem.yaml` : `declare` (ou ligne absente) = comme avant, les jours sont ceux de `departs` ; `pont` = le pont choisit jours, heures et durées des programmes de la chaîne (`enchainement: ordre`). Règles : `docs/PROPOSITION-7.md` § 2.
 - **Combien de jours** : pour chaque station, le plus grand de trois nombres : besoin / dose max par arrosage ; consommation / réserve facile au-delà de la cible ; période / écart max entre deux arrosages. Arrosages plus petits que la dose mini : moins de jours. Le programme suit sa station la plus exigeante. **Lesquels** : table fixe (1 : lun ; 2 : lun, jeu ; 3 : lun, jeu, sam ; 4 : + mar ; 5 : + ven ; 6 : + mer ; 7 : tous), sans les jours interdits.
