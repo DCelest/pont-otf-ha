@@ -102,7 +102,9 @@ export async function retirer(reglages: ReglagesMqtt, env: Environnement, connus
     c.on('message', (sujet, charge) => {
       if (charge.length > 0 && sujetPermis(env, sujet)) sujets.add(sujet);
     });
-    await c.subscribeAsync([`${PREFIXE_DISCOVERY}/sensor/${env.noeud}/+/config`, `${PREFIXE_DISCOVERY}/button/${env.noeud}/+/config`, `${env.racine}/etat`, `${env.racine}/plan_semaine`, `${env.racine}/plan/+`], { qos: 1 });
+    await c.subscribeAsync([`${PREFIXE_DISCOVERY}/sensor/${env.noeud}/+/config`, `${PREFIXE_DISCOVERY}/button/${env.noeud}/+/config`, `${env.racine}/etat`, `${env.racine}/plan_semaine`, `${env.racine}/plan/+`,
+      // Réglages (lot 29). Jamais les `…/set` : le pont n'y écrit pas, et rien n'y est retenu.
+      ...['time', 'switch', 'number', 'select'].map((g) => `${PREFIXE_DISCOVERY}/${g}/${env.noeud}/+/config`), `${env.racine}/reglage/+`, `${env.racine}/reglages`, `${env.racine}/reglages_ecoute`], { qos: 1 });
     await new Promise((r) => setTimeout(r, attenteMs));
     const liste = [...sujets].sort();
     const vides = liste.map((sujet) => ({ sujet, charge: '', retain: true }));

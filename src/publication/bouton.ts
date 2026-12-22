@@ -2,10 +2,12 @@
 // 1. Le bouton « Recalculer le plan » de Home Assistant (lot 20, HC ; décision FA) : un appui relance le CALCUL du
 //    plan de la semaine et sa publication. Il n'arrose rien, n'envoie rien à Solem et n'appelle pas OTF.
 // 2. « online » de Home Assistant (lot 21, IB) : il a redémarré et a perdu les états non retenus ; le pont les republie.
+// 3. Les réglages (lot 29, PROPOSITION-8) : `reglage/<id>/set`, traités par src/reglages/gestion.ts. Ils ne lancent rien.
 import mqtt from 'mqtt';
 import { erreurPropre, type ReglagesMqtt } from './mqtt.ts';
-import type { Message } from './messages.ts';
-import { SUJET_STATUT_HA, sujetBoutonPlan, sujetDiscoveryBouton, sujetPermis, type Environnement } from './sujets.ts';
+import { APPAREIL_MODELE, type Message } from './messages.ts';
+import type { Gestion } from '../reglages/gestion.ts';
+import { SUJET_STATUT_HA, sujetBoutonPlan, sujetDiscoveryBouton, sujetEcouteReglages, sujetPermis, sujetReglageSet, type Environnement } from './sujets.ts';
 
 export const APPUI = 'PRESS';
 const REPRISE_MS = 60_000;
@@ -20,7 +22,7 @@ export function discoveryBoutonPlan(env: Environnement): Message {
     payload_press: APPUI,
     retain: false,
     icon: 'mdi:calculator-variant-outline',
-    device: { identifiers: [env.noeud], name: env.appareil, manufacturer: 'pont-otf-ha', model: 'Capteurs seulement' },
+    device: { identifiers: [env.noeud], name: env.appareil, manufacturer: 'pont-otf-ha', model: APPAREIL_MODELE },
     origin: { name: 'pont-otf-ha' },
   };
   return { sujet: sujetDiscoveryBouton(env), charge: JSON.stringify(config), retain: true };
@@ -42,11 +44,13 @@ export type Ecoute = { fermer(): Promise<void> };
 export type Reactions = { appui(): void; retour(): void };
 
 /** S'abonne au sujet du bouton, puis publie sa discovery : le bouton n'apparaît dans HA que si quelqu'un l'écoute. */
-export function ecouter(reglages: ReglagesMqtt, env: Environnement, sur: Reactions, ecrire: (l: string) => void, repriseMs = REPRISE_MS): Ecoute {
+export function ecouter(reglages: ReglagesMqtt, env: Environnement, sur: Reactions, ecrire: (l: string) => void, repriseMs = REPRISE_MS, gestion: Gestion | null = null): Ecoute {
   const client = mqtt.connect(reglages.url, {
     clientId: `${env.racine}-bouton-${Math.random().toString(16).slice(2, 10)}`,
     reconnectPeriod: repriseMs,
     resubscribe: false,
+    // Pont arrêté ou coupé : le broker dit « offline », les réglages deviennent indisponibles dans HA.
+    ...(gestion ? { will: { topic: sujetEcouteReglages(env), payload: Buffer.from('offline'), qos: 1 as const, retain: true } } : {}),
     ...(reglages.utilisateur ? { username: reglages.utilisateur } : {}),
     ...(reglages.motDePasse ? { password: reglages.motDePasse } : {}),
   });
@@ -69,10 +73,25 @@ export function ecouter(reglages: ReglagesMqtt, env: Environnement, sur: Reactio
     const bouton = discoveryBoutonPlan(env);
     if (!sujetPermis(env, bouton.sujet)) return;
     client.subscribeAsync(sujetBoutonPlan(env), { qos: 1 }).then(() => client.publishAsync(bouton.sujet, bouton.charge, { qos: 1, retain: true })).catch(signaler);
+    if (gestion) {
+      client.subscribeAsync(sujetReglageSet(env, '+'), { qos: 1 }).then(() => envoyer([...gestion.messages(), { sujet: sujetEcouteReglages(env), charge: 'online', retain: true }])).catch(signaler);
+    }
   });
+  // Réglages : seulement des sujets permis, donc jamais un `…/set`.
+  const envoyer = async (messages: Message[]) => {
+    for (const m of messages) if (sujetPermis(env, m.sujet)) await client.publishAsync(m.sujet, m.charge, { qos: 1, retain: m.retain });
+  };
+  gestion?.brancher((m) => { if (client.connected) envoyer(m).catch(signaler); });
   client.on('message', (sujet, charge, paquet) => {
+    gestion?.recu(sujet, charge.toString(), paquet.retain);
     if (estAppui(env, sujet, charge.toString(), paquet.retain)) sur.appui();
     if (estRetourDeHa(sujet, charge.toString(), paquet.retain)) sur.retour();
   });
-  return { fermer: async () => void (await client.endAsync(true)) };
+  return {
+    fermer: async () => {
+      gestion?.fermer();
+      if (gestion && client.connected) await Promise.race([envoyer([{ sujet: sujetEcouteReglages(env), charge: 'offline', retain: true }]).catch(() => {}), new Promise((r) => setTimeout(r, 1000))]);
+      await client.endAsync(true);
+    },
+  };
 }

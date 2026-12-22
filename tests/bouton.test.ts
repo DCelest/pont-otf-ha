@@ -171,10 +171,12 @@ describe('redémarrage de Home Assistant (lot 21, IB)', () => {
     const vannes = suite.filter((m) => m.sujet.startsWith('pont-otf-dev/vanne/'));
     expect(vannes).toHaveLength(4);
     expect(suite.some((m) => m.sujet === 'homeassistant/sensor/pont_otf_dev/plan_semaine/config')).toBe(true);
-    expect(suite.at(-1)!.sujet).toBe('pont-otf-dev/etat');
+    // Lot 29 : les réglages passent par la connexion du bouton, à part.
+    const passage = suite.filter((m) => !m.sujet.includes('/reglage'));
+    expect(passage.at(-1)!.sujet).toBe('pont-otf-dev/etat');
     // Lot 25 : un redémarrage de HA republie, il ne recalcule jamais le plan.
     expect(broker.recus.filter((m) => m.sujet === 'pont-otf-dev/plan_semaine').every((m) => (JSON.parse(m.charge) as PlanSemaine).calcule_le === null)).toBe(true);
-    expect((JSON.parse(suite.at(-1)!.charge) as { calcule_le: string }).calcule_le).toBe('2027-06-17T10:00:00.000Z');
+    expect((JSON.parse(passage.at(-1)!.charge) as { calcule_le: string }).calcule_le).toBe('2027-06-17T10:00:00.000Z');
     expect(broker.recus.every((m) => sujetPermis(dev, m.sujet))).toBe(true);
     await broker.fermer();
   });

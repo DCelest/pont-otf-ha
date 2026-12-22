@@ -230,6 +230,8 @@ export function validerSolem(brut: unknown, vannesConnues: string[]): Validation
       if (debut?.length !== 1) erreurs.push('« choix_jours: pont » demande une seule heure dans « enchainement: debut » (par exemple "09:00").');
       const cites = new Set([...ordre, ...exclus, ...(nuit?.ordre ?? [])].map(cleRef));
       for (const p of programmes) if (!p.observation_seulement && !cites.has(cleRef(p))) erreurs.push(`${nomRef(p)} n'est ni dans « ordre » ni dans « exclus » (ni dans « nuit: ordre »).`);
+      const limite = ench.reglages.heure_limite;
+      if (limite !== null && debut?.length === 1 && limite <= debut[0]!) erreurs.push(`« heure_limite » (${limite}) doit venir après « debut » (${debut[0]}).`);
       if (nuit && debut?.length === 1) erreurs.push(...controleCroise(nuit, debut[0]!, ench.reglages.heure_limite));
     }
     const f = lireFrequence(brut.frequence);

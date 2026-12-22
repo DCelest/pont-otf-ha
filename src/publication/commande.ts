@@ -14,6 +14,7 @@ import { discoveryPlanCommune, discoveryPlanVanne } from '../plan/messages.ts';
 import { messagesPlanPublie, tachePlan } from '../plan/commande.ts';
 import type { RequeteHa } from '../sol/historique-ha.ts';
 import { discoveryBilanVanne, messagesBilanPublie } from '../sol/messages.ts';
+import { creerGestion } from '../reglages/gestion.ts';
 import { discoveryBoutonPlan, ecouter } from './bouton.ts';
 import { ECART_MIN_MS, finDeNuit, prochainCalculPlan, prochainPassage, surveiller, type HorlogeBoucle } from './boucle.ts';
 import { discoveryCommune, discoveryVanne, nomVanne } from './messages.ts';
@@ -298,12 +299,16 @@ async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
   let appui = false;
   // Au démarrage, après le premier passage : le plan seulement. Après un redémarrage de HA : tout (lot 21, IB).
   let aRepublier: 'plan' | 'tout' | null = reglages ? 'plan' : null;
-  const ecoute = reglages ? ecouter(reglages, environnement, { appui: () => { appui = true; }, retour: () => { aRepublier = 'tout'; } }, appel.ecrire) : null;
+  // Lot 29 : les réglages faits dans HA, reçus par la même connexion que le bouton, même pendant un calcul.
+  const gestion = reglages ? creerGestion({ racine: appel.racine, env: appel.env, environnement, maintenant: () => new Date((options.horloge ?? horlogeSysteme).maintenant()), ecrire: appel.ecrire }) : null;
+  /** Après un passage ou un calcul, la config a pu changer : les entités suivent. */
+  const puisActualiser = async (travail: Promise<void>) => { try { await travail; } finally { gestion?.actualiser(); } };
+  const ecoute = reglages ? ecouter(reglages, environnement, { appui: () => { appui = true; }, retour: () => { aRepublier = 'tout'; gestion?.actualiser(); } }, appel.ecrire, undefined, gestion) : null;
   const boucle = surveiller(
     () => {
       const premier = demarrage;
       demarrage = false;
-      return passageDeBoucle(appel, memoire, aBlanc, options, premier);
+      return puisActualiser(passageDeBoucle(appel, memoire, aBlanc, options, premier));
     },
     appel.ecrire,
     options.horloge,
@@ -314,7 +319,7 @@ async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
       prochain: prochainCalculPlan,
       // Lot 22, IE : Open-Meteo en panne → nouvelles tentatives (jusqu'à 19 h 45 le dimanche, 9 h le mercredi).
       // Lot 24 : le bilan du sol (7 jours relus) avant le plan, le dimanche ET le mercredi (besoin version 2).
-      lancer: (instant) => tachePlan(appel, environnement, reglages, instant, { ...optionsPlan, reprises: true, bilan: true }),
+      lancer: (instant) => puisActualiser(tachePlan(appel, environnement, reglages, instant, { ...optionsPlan, reprises: true, bilan: true })),
     }],
     [{
       nom: 'Calcul du plan à la main',
@@ -326,7 +331,7 @@ async function executer(appel: Appel, options: OptionsEnvoi): Promise<number> {
         // (mercredi : comparé au plan du dimanche), comme `npm run plan`. Sans proposition, un plan valide est gardé.
         // Sans nouvelle tentative si Open-Meteo est en panne : HA attend le résultat 5 min au plus (lot 22, IF).
         // Lot 23 : chaque appui relit aussi les 7 jours d'avant pour le bilan du sol.
-        return tachePlan(appel, environnement, reglages, new Date((options.horloge ?? horlogeSysteme).maintenant()), { ...optionsPlan, bilan: true, origine: 'bouton' });
+        return puisActualiser(tachePlan(appel, environnement, reglages, new Date((options.horloge ?? horlogeSysteme).maintenant()), { ...optionsPlan, bilan: true, origine: 'bouton' }));
       },
     }, {
       nom: 'Envoi à Home Assistant',

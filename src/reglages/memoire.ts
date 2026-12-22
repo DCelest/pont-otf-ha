@@ -1,0 +1,162 @@
+// Les réglages faits dans Home Assistant (docs/PROPOSITION-8.md § 4) : gardés dans donnees/reglages-<env>.json, posés
+// par-dessus les fichiers de config, puis contrôlés comme eux. Le plan ne fait que lire ; seule la boucle écrit (gestion.ts).
+// Fichier abîmé : jamais « aucun réglage », car une interdiction d'arroser était peut-être dedans.
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import type { Zones } from '../kc/calcul.ts';
+import { validerSolem, type Solem } from '../plan/solem.ts';
+import type { NomEnv } from '../publication/sujets.ts';
+import { estObjet } from '../zones/commun.ts';
+import { definitions, lireValeur, lisible, type Cible, type Definition, type Groupe, type Valeur } from './definitions.ts';
+
+export type Entree = {
+  valeur: Valeur;
+  /** Quand (ISO). */
+  le: string;
+  /** Ce que disait le fichier ce jour-là : s'il change ensuite, c'est dit. */
+  fichier: Valeur | null;
+};
+export type Memoire = {
+  version: 1;
+  /** Ce que HA montre. */
+  valeurs: Record<string, Entree>;
+  /** Présent : les valeurs de ce groupe ne vont pas ensemble ; ce dernier ensemble complet sert à leur place. */
+  complets: Partial<Record<Groupe, Record<string, Valeur>>>;
+};
+export const memoireVide = (): Memoire => ({ version: 1, valeurs: {}, complets: {} });
+
+export class ReglagesAbimes extends Error {}
+
+export const fichierReglages = (racine: string, env: NomEnv) => path.join(racine, 'donnees', `reglages-${env}.json`);
+
+const estValeur = (v: unknown): v is Valeur => typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v));
+
+/** Absent : aucun réglage. Illisible ou de forme inconnue : `ReglagesAbimes`. */
+export function lireMemoire(racine: string, env: NomEnv): Memoire {
+  const fichier = fichierReglages(racine, env);
+  if (!existsSync(fichier)) return memoireVide();
+  try {
+    const m = JSON.parse(readFileSync(fichier, 'utf8')) as unknown;
+    if (estObjet(m) && m.version === 1 && estObjet(m.valeurs) && estObjet(m.complets)
+      && Object.values(m.valeurs).every((e) => estObjet(e) && estValeur(e.valeur) && typeof e.le === 'string' && (e.fichier === null || estValeur(e.fichier)))
+      && Object.values(m.complets).every((g) => estObjet(g) && Object.values(g).every(estValeur))) return m as Memoire;
+  } catch {
+    // dit plus bas
+  }
+  throw new ReglagesAbimes(`donnees/${path.basename(fichier)} est abîmé : une interdiction d'arroser était peut-être dedans, donc pas de plan. Toucher « Revenir au fichier » dans Home Assistant, puis refaire les réglages.`);
+}
+
+/** Écriture atomique. Lève une erreur si donnees/ refuse : l'appelant doit alors refuser le réglage. */
+export function ecrireMemoire(racine: string, env: NomEnv, m: Memoire): void {
+  const fichier = fichierReglages(racine, env);
+  mkdirSync(path.dirname(fichier), { recursive: true });
+  writeFileSync(`${fichier}.tmp`, `${JSON.stringify(m, null, 2)}\n`, 'utf8');
+  renameSync(`${fichier}.tmp`, fichier);
+}
+
+/** « Revenir au fichier » : les réglages (même abîmés) sont mis de côté, pas effacés. */
+export function mettreDeCote(racine: string, env: NomEnv, maintenant: Date): void {
+  const fichier = fichierReglages(racine, env);
+  if (existsSync(fichier)) renameSync(fichier, fichier.replace(/\.json$/, `.avant-${maintenant.toISOString().replace(/[:.]/g, '-')}.json`));
+}
+
+const deGroupe = (defs: Definition[], g: Groupe) => defs.filter((d) => d.groupe === g);
+const NOMS_GROUPES: Record<Groupe, string> = { heures: 'heures', ordre_jour: 'ordre du jour', ordre_nuit: 'ordre de la nuit' };
+
+/** Un ordre réglé dans HA ne colle plus à la chaîne du fichier (programme ajouté, retiré ou renommé) : mis de côté. */
+function ordreDepasse(m: Memoire, defs: Definition[], g: Groupe): boolean {
+  if (g === 'heures') return false;
+  const ids = Object.keys(m.valeurs).filter((id) => id.startsWith(`${g}_`));
+  if (!ids.length) return false;
+  const rangs = deGroupe(defs, g);
+  return ids.length !== rangs.length || rangs.some((d) => !d.options!.some((o) => o.valeur === m.valeurs[d.id]?.valeur));
+}
+
+/** Ce que HA montre pour ce réglage : la valeur réglée, même incomplète, sinon celle du fichier. */
+export function valeurMontree(m: Memoire, defs: Definition[], d: Definition): Valeur | null {
+  if (d.groupe && ordreDepasse(m, defs, d.groupe)) return d.fichier;
+  return m.valeurs[d.id]?.valeur ?? d.fichier;
+}
+
+/** Les réglages qui comptent vraiment (identifiant → valeur). */
+function retenus(m: Memoire, defs: Definition[]): Map<string, Valeur> {
+  const sortie = new Map<string, Valeur>();
+  for (const d of defs) {
+    if (d.groupe && ordreDepasse(m, defs, d.groupe)) continue;
+    const complet = d.groupe ? m.complets[d.groupe] : undefined;
+    const v = complet ? complet[d.id] : m.valeurs[d.id]?.valeur;
+    if (v !== undefined) sortie.set(d.id, v);
+  }
+  return sortie;
+}
+
+function poser(base: Cible, defs: Definition[], valeurs: Map<string, Valeur>): Cible {
+  const c = structuredClone(base);
+  for (const d of defs) if (valeurs.has(d.id)) d.poser(c, valeurs.get(d.id)!);
+  return c;
+}
+const controler = (c: Cible) => validerSolem(c.solem, c.zones.vannes.map((v) => v.entite));
+
+export type Reception = { memoire: Memoire; /** Pourquoi c'est refusé ; `null` : accepté. */ refus: string | null; incomplet: boolean };
+
+/** Un réglage reçu de HA : contrôlé seul, puis avec les autres (mêmes contrôles que le fichier). */
+export function recevoir(m: Memoire, defs: Definition[], base: Cible, d: Definition, charge: string, maintenant: Date): Reception {
+  const refuser = (refus: string): Reception => ({ memoire: m, refus, incomplet: false });
+  const lu = lireValeur(d, charge);
+  if ('raison' in lu) return refuser(lu.raison);
+  const n = structuredClone(m);
+  const g = d.groupe;
+  // Un ordre se garde entier : un changement du fichier ne se mélange pas avec lui.
+  if (g && g !== 'heures') {
+    const depasse = ordreDepasse(m, defs, g);
+    if (depasse) {
+      delete n.complets[g];
+      for (const id of Object.keys(n.valeurs)) if (id.startsWith(`${g}_`)) delete n.valeurs[id];
+    }
+    for (const x of deGroupe(defs, g)) n.valeurs[x.id] ??= { valeur: x.fichier!, le: maintenant.toISOString(), fichier: x.fichier };
+  }
+  n.valeurs[d.id] = { valeur: lu.valeur, le: maintenant.toISOString(), fichier: d.fichier };
+  if (g) delete n.complets[g];
+  const v = controler(poser(base, defs, retenus(n, defs)));
+  if (v.solem) return { memoire: n, refus: null, incomplet: false };
+  if (!g) return refuser(v.erreurs.join(' ; '));
+  // Le groupe ne va pas (encore) ensemble : gardé comme brouillon, l'ancien ensemble sert.
+  const avant = retenus(m, defs);
+  n.complets[g] = Object.fromEntries(deGroupe(defs, g).flatMap((x) => (avant.has(x.id) ? [[x.id, avant.get(x.id)!]] : [])));
+  const encore = controler(poser(base, defs, retenus(n, defs)));
+  return encore.solem ? { memoire: n, refus: null, incomplet: true } : refuser(encore.erreurs.join(' ; '));
+}
+
+export type Application = {
+  /** `null` : pas de plan (les erreurs disent pourquoi). */
+  solem: Solem | null;
+  zones: Zones;
+  erreurs: string[];
+  avertissements: string[];
+  /** À dire dans les alertes du plan et du capteur « Réglages ». */
+  alertes: string[];
+  definitions: Definition[];
+};
+
+/** Fichier, puis réglages de HA par-dessus, puis contrôle complet. Une erreur : pas de plan, jamais une valeur devinée. */
+export function appliquerReglages(m: Memoire, solemBrut: unknown, zones: Zones): Application {
+  const seul = validerSolem(solemBrut, zones.vannes.map((v) => v.entite));
+  if (!seul.solem) return { ...seul, zones, alertes: [], definitions: [] };
+  const defs = definitions(seul.solem, zones);
+  const cible = poser({ solem: solemBrut as Record<string, unknown>, zones }, defs, retenus(m, defs));
+  const v = controler(cible);
+  const alertes: string[] = [];
+  for (const g of ['heures', 'ordre_jour', 'ordre_nuit'] as const) {
+    if (ordreDepasse(m, defs, g)) alertes.push(`Réglage de Home Assistant mis de côté (${NOMS_GROUPES[g]}) : les programmes de config/solem.yaml ont changé, l'ordre du fichier sert.`);
+    else if (m.complets[g]) alertes.push(`Réglages de Home Assistant incomplets (${NOMS_GROUPES[g]}) : ils ne vont pas ensemble, les derniers réglages complets servent. Finir le changement.`);
+  }
+  for (const d of defs) {
+    const e = m.valeurs[d.id];
+    if (!e || d.fichier === null || (d.groupe && ordreDepasse(m, defs, d.groupe))) continue;
+    if (e.fichier !== d.fichier && e.valeur !== d.fichier) alertes.push(`${d.nom} : le fichier dit ${lisible(d, d.fichier)}, Home Assistant dit ${lisible(d, e.valeur)} (Home Assistant passe devant).`);
+  }
+  const orphelins = Object.keys(m.valeurs).filter((id) => !defs.some((d) => d.id === id) && !/^ordre_(jour|nuit)_/.test(id));
+  if (orphelins.length) alertes.push(`Réglages de Home Assistant sans objet dans la config, ignorés : ${orphelins.join(', ')}.`);
+  const erreurs = v.erreurs.map((x) => `avec les réglages de Home Assistant (« Revenir au fichier » les efface), ${x}`);
+  return { solem: v.solem, zones: cible.zones, erreurs, avertissements: v.avertissements, alertes, definitions: defs };
+}

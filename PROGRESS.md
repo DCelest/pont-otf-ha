@@ -6,6 +6,7 @@ Une page. L'historique des lots, mot pour mot, est dans `docs/PROGRESS-ARCHIVE.m
 - **Lots 27a (vérifications sur place) : à faire par le maraîcher.** 27b, 27c, **27c-bis** (eau coulée après minuit comptée, départs réels lus dans Solem par l'historique HA, nuit ajoutée si la chaîne ne tient plus) et **27d** (envoi complet par HA) : faits, relus.
 - 27d n'a **jamais tourné dans un vrai Home Assistant** : simulé (Jinja, services remplacés), aucun envoi réel fait.
 - **Lot 28 fait** (0.9.0, sans relecture) : 1 (alertes et recalculs), 2 (micro-aspersion selon les semis directs d'OTF, secours à la main) et 3 (`docs/PROPOSITION-8.md`, réglages depuis HA, sans code, à valider).
+- **Lot 29 en cours** (`docs/PROPOSITION-8.md`, réponses par défaut du § 8) : réglages depuis HA. 8a fait (socle, heure limite, « Revenir au fichier »). Reste 8b (heures, jours et plage interdits), 8c (écarts, durées max, ordre, surfaces), 8d (« Valider » bloqué par une nouvelle interdiction ; relecture du lot, 8a compris).
 - Commits non poussés : le maraîcher pousse lui-même.
 
 ## Prochaine action exacte

@@ -9,6 +9,9 @@ export type Message = { sujet: string; charge: string; retain: boolean };
 /** Un capteur sans nouvelle valeur depuis 36 h devient indisponible dans HA : un pont arrêté se voit. */
 export const EXPIRE_APRES_S = 36 * 3600;
 
+/** Le « modèle » de l'appareil dans HA. */
+export const APPAREIL_MODELE = 'Capteurs et réglages';
+
 export type EtatPont = {
   etat: 'ok' | 'perime' | 'erreur';
   /** Date de la dernière lecture OTF réussie (ISO), `null` s'il n'y en a pas. */
@@ -40,8 +43,8 @@ export type Capteur = {
   /** Attributs choisis dans le message d'état (sinon `attributs` : tout le message). */
   modeleAttributs?: string;
   diagnostic?: boolean;
-  /** Secondes sans nouvelle valeur avant « indisponible » (défaut : EXPIRE_APRES_S). */
-  expire?: number;
+  /** Secondes sans nouvelle valeur avant « indisponible » (défaut : EXPIRE_APRES_S) ; `null` : jamais. */
+  expire?: number | null;
 };
 
 export function discovery(env: Environnement, c: Capteur): Message {
@@ -52,14 +55,14 @@ export function discovery(env: Environnement, c: Capteur): Message {
     default_entity_id: `sensor.${id}`,
     state_topic: c.sujetEtat,
     value_template: `{{ value_json.${c.champ} }}`,
-    expire_after: c.expire ?? EXPIRE_APRES_S,
+    ...(c.expire === null ? {} : { expire_after: c.expire ?? EXPIRE_APRES_S }),
     icon: c.icone,
     ...(c.unite === undefined ? {} : { unit_of_measurement: c.unite }),
     ...(c.mesure ? { state_class: 'measurement' } : {}),
     ...(c.attributs ? { json_attributes_topic: c.sujetEtat } : {}),
     ...(c.modeleAttributs === undefined ? {} : { json_attributes_topic: c.sujetEtat, json_attributes_template: c.modeleAttributs }),
     ...(c.diagnostic ? { entity_category: 'diagnostic' } : {}),
-    device: { identifiers: [env.noeud], name: env.appareil, manufacturer: 'pont-otf-ha', model: 'Capteurs seulement' },
+    device: { identifiers: [env.noeud], name: env.appareil, manufacturer: 'pont-otf-ha', model: APPAREIL_MODELE },
     origin: { name: 'pont-otf-ha' },
   };
   return { sujet: sujetDiscovery(env, c.objet), charge: JSON.stringify(config), retain: true };

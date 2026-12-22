@@ -41,6 +41,22 @@ export const sujetBilanVanne = (env: Environnement, v: string) => `${env.racine}
 export const sujetDiscoveryBouton = (env: Environnement) => `${PREFIXE_DISCOVERY}/button/${env.noeud}/recalculer_plan/config`;
 export const sujetBoutonPlan = (env: Environnement) => `${env.racine}/recalculer_plan`;
 
+/**
+ * Réglages depuis HA (lot 29, PROPOSITION-8 § 4). Le pont publie `reglage/<id>` (la valeur) et ÉCOUTE `reglage/<id>/set`, où
+ * il n'écrit jamais. `reglages` : le capteur commun. `reglages_ecoute` : « online » tant que le pont écoute.
+ */
+export type GenreEntite = 'time' | 'switch' | 'number' | 'select' | 'button';
+export const sujetDiscoveryReglage = (env: Environnement, genre: GenreEntite, id: string) => `${PREFIXE_DISCOVERY}/${genre}/${env.noeud}/reglage_${id}/config`;
+export const sujetReglage = (env: Environnement, id: string) => `${env.racine}/reglage/${id}`;
+export const sujetReglageSet = (env: Environnement, id: string) => `${env.racine}/reglage/${id}/set`;
+export const sujetReglages = (env: Environnement) => `${env.racine}/reglages`;
+export const sujetEcouteReglages = (env: Environnement) => `${env.racine}/reglages_ecoute`;
+/** Les seules entités réglables, une famille par ligne, avec leur genre. Rien d'autre ne se publie comme réglage. */
+const REGLAGES_PERMIS: ReadonlyArray<[GenreEntite, string]> = [
+  ['time', 'heure_limite'],
+  ['button', 'revenir_au_fichier'],
+];
+
 /** Home Assistant y dit « online » quand il a (re)démarré (lot 21, IB). Écouté seulement, jamais écrit (`sujetPermis`). */
 export const SUJET_STATUT_HA = `${PREFIXE_DISCOVERY}/status`;
 
@@ -48,5 +64,8 @@ export const SUJET_STATUT_HA = `${PREFIXE_DISCOVERY}/status`;
 export function sujetPermis(env: Environnement, sujet: string): boolean {
   const discovery = new RegExp(`^${PREFIXE_DISCOVERY}/sensor/${env.noeud}/[a-z0-9_]+/config$`);
   const etat = new RegExp(`^${env.racine}/(etat|alertes|planches_orphelines|plan_semaine|vanne/[a-z0-9_]+|plan/[a-z0-9_]+|bilan/[a-z0-9_]+)$`);
-  return discovery.test(sujet) || etat.test(sujet) || sujet === sujetDiscoveryBouton(env);
+  if (discovery.test(sujet) || etat.test(sujet) || sujet === sujetDiscoveryBouton(env)) return true;
+  if (sujet === sujetReglages(env) || sujet === sujetEcouteReglages(env)) return true;
+  return REGLAGES_PERMIS.some(([genre, id]) => new RegExp(`^${PREFIXE_DISCOVERY}/${genre}/${env.noeud}/reglage_(${id})/config$`).test(sujet)
+    || (genre !== 'button' && new RegExp(`^${env.racine}/reglage/(${id})$`).test(sujet)));
 }

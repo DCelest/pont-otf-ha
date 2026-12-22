@@ -22,7 +22,7 @@ import type { Appel } from '../zones/commandes.ts';
 import { lireYaml } from '../zones/commun.ts';
 import { calculerPlan, lundiDe, planEnErreur, typeDuJour, type OrigineCalcul, type PlanSemaine, type TypePlan } from './calcul.ts';
 import { discoveryPlanCommune, etatSansPlan, EXPIRE_PLAN_S, messagesPlan } from './messages.ts';
-import { validerSolem } from './solem.ts';
+import { appliquerReglages, lireMemoire } from '../reglages/memoire.ts';
 import { lignesBilan, preparerBilanSol, retenirBilanPublie, type DemandeBilan, type EntreesBilan } from '../sol/commande.ts';
 import type { BilanSol } from '../sol/calcul.ts';
 import { messagesBilan } from '../sol/messages.ts';
@@ -251,8 +251,10 @@ export async function preparerPlanDetail(d: DemandePlan): Promise<{ plan: PlanSe
     const fichierSolem = cheminConfig(d.racine, undefined, 'solem', source);
     const nomSolem = path.relative(d.racine, fichierSolem).replaceAll('\\', '/');
     if (!existsSync(fichierSolem)) throw new Error(`${nomSolem} manque : pas de plan.`);
-    const v = validerSolem(lireYaml(fichierSolem).toJS(), config.zones.vannes.map((x) => x.entite));
+    // Lot 29 : les réglages faits dans HA, par-dessus les fichiers. Abîmés : pas de plan.
+    const v = appliquerReglages(lireMemoire(d.racine, environnement.nom), lireYaml(fichierSolem).toJS(), config.zones);
     lu.solem = v.solem;
+    lu.zones = v.zones;
     if (!v.solem) throw new Error(`${nomSolem} a ${v.erreurs.length} erreur(s) : ${v.erreurs.join(' ; ')}`);
 
     const meteo = await lireMeteo({ source: sourceMeteo, env: d.env, racine: d.racine, maintenant, ...(d.fetchMeteo ? { fetchImpl: d.fetchMeteo } : {}) }).catch((e: unknown) => {
@@ -264,7 +266,7 @@ export async function preparerPlanDetail(d: DemandePlan): Promise<{ plan: PlanSe
     if (d.bilan) bilan = await d.bilan(lu);
     const reference = d.type === 'mercredi' ? lireReference(d.racine, { otf: source, meteo: sourceMeteo, environnement: environnement.nom }) : null;
     const resultat = calculerPlan({
-      type: d.type, date, calculeLe: maintenant, zones: config.zones, solem: v.solem, meteo, reference,
+      type: d.type, date, calculeLe: maintenant, zones: v.zones, solem: v.solem, meteo, reference,
       heure: heureDuCalcul(date, maintenant),
       ...(d.type !== 'dimanche' ? { plansDeLaSemaine: lirePlansGardes(d.racine, { otf: source, meteo: sourceMeteo, environnement: environnement.nom }) } : {}),
       ...(d.bilan ? { bilan } : {}),
@@ -273,6 +275,7 @@ export async function preparerPlanDetail(d: DemandePlan): Promise<{ plan: PlanSe
     });
     const age = (maintenant.getTime() - Date.parse(plan.lueLe)) / 3_600_000;
     if (age > AGE_PLAN_OTF_ALERTE_H) resultat.alertes.unshift(`Plan OTF lu le ${plan.lueLe} (plus de ${AGE_PLAN_OTF_ALERTE_H} h) : les Kc peuvent être dépassés.`);
+    resultat.alertes.push(...v.alertes);
     resultat.alertes.push(...v.avertissements.map((a) => `${nomSolem} : ${a}`));
     resultat.origine = d.origine ?? null;
     return { plan: resultat, cause: null, lu, bilan };

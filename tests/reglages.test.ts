@@ -1,0 +1,246 @@
+// Lot 29 (PROPOSITION-8) : réglages de l'arrosage depuis Home Assistant. Faux plan, fausse météo, faux broker.
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { parse, parseDocument } from 'yaml';
+import type { Zones } from '../src/kc/calcul.ts';
+import { preparerPlan } from '../src/plan/commande.ts';
+import { commandePont } from '../src/publication/commande.ts';
+import { lireEnvironnement, sujetPermis, sujetReglageSet } from '../src/publication/sujets.ts';
+import { etatMqtt, lireValeur, type Definition } from '../src/reglages/definitions.ts';
+import { creerGestion, type Gestion } from '../src/reglages/gestion.ts';
+import { appliquerReglages, ecrireMemoire, fichierReglages, lireMemoire, memoireVide, recevoir, ReglagesAbimes, valeurMontree, type Memoire } from '../src/reglages/memoire.ts';
+import { discoveryReglage, discoveryRevenir, type EtatReglages } from '../src/reglages/messages.ts';
+import { demarrerFauxBroker } from './faux-broker.ts';
+
+const RACINE = path.join(import.meta.dirname, '..');
+const dossiers: string[] = [];
+afterAll(() => { for (const d of dossiers) rmSync(d, { recursive: true, force: true }); });
+function racine(): string {
+  const d = mkdtempSync(path.join(tmpdir(), 'pont-otf-reglages-'));
+  dossiers.push(d);
+  cpSync(path.join(RACINE, 'exemples'), path.join(d, 'exemples'), { recursive: true });
+  cpSync(path.join(RACINE, 'config'), path.join(d, 'config'), { recursive: true, filter: (f) => !f.endsWith('.yaml') || f.endsWith('.exemple.yaml') });
+  return d;
+}
+/** Change le modèle de solem.yaml du dossier de test. */
+function regler(d: string, chemin: Array<string | number>, valeur: unknown): void {
+  const f = path.join(d, 'config', 'solem.exemple.yaml');
+  const doc = parseDocument(readFileSync(f, 'utf8'));
+  doc.setIn(chemin, valeur);
+  writeFileSync(f, doc.toString());
+}
+const ENV = { PONT_ENV: 'dev', SOURCE_OTF: 'faux', SOURCE_METEO: 'faux', OTF_SAISON: '2027' };
+const dev = lireEnvironnement('dev');
+const prod = lireEnvironnement('prod');
+const JEUDI = new Date('2027-06-17T10:00:00Z');
+
+const ZONES = parse(readFileSync(path.join(RACINE, 'config', 'zones.exemple.yaml'), 'utf8')) as Zones;
+const SOLEM = parse(readFileSync(path.join(RACINE, 'config', 'solem.exemple.yaml'), 'utf8')) as Record<string, any>;
+/** Le modèle, en « choix_jours: pont », début 09:00 et chaîne de nuit : tous les réglages sont montrés. */
+function solemPont(): Record<string, any> {
+  const s = structuredClone(SOLEM);
+  s.choix_jours = 'pont';
+  s.enchainement.debut = '09:00';
+  Object.assign(s.programmes[2], { minutes_min: 2, observation_seulement: false });
+  s.enchainement.exclus = [];
+  s.enchainement.nuit = { debut: '22:00', fin: '05:30', marge_min: 0, ordre: [{ interrupteur: s.programmes[2].interrupteur, programme: s.programmes[2].programme }] };
+  return s;
+}
+const banc = (solem: Record<string, any>, zones = ZONES) => {
+  const base = { solem, zones };
+  let m: Memoire = memoireVide();
+  const defs = () => appliquerReglages(m, solem, zones).definitions;
+  const un = (id: string): Definition => defs().find((d) => d.id === id)!;
+  return {
+    defs, un, memoire: () => m,
+    mettre(id: string, charge: string) {
+      const r = recevoir(m, defs(), base, un(id), charge, JEUDI);
+      m = r.memoire;
+      return r;
+    },
+    montre: (id: string) => valeurMontree(m, defs(), un(id)),
+    appliquer: () => appliquerReglages(m, solem, zones),
+  };
+};
+
+describe('sujets des réglages', () => {
+  it('la discovery et la valeur sont permises, jamais « …/set », ni une entité inconnue, ni un autre environnement', () => {
+    const d = banc(SOLEM).un('heure_limite');
+    const m = discoveryReglage(prod, d);
+    expect(m.sujet).toBe('homeassistant/time/pont_otf/reglage_heure_limite/config');
+    expect(JSON.parse(m.charge)).toMatchObject({
+      unique_id: 'pont_otf_reglage_heure_limite', default_entity_id: 'time.pont_otf_reglage_heure_limite',
+      command_topic: 'pont-otf/reglage/heure_limite/set', state_topic: 'pont-otf/reglage/heure_limite', retain: false, availability_topic: 'pont-otf/reglages_ecoute', entity_category: 'config',
+    });
+    const permis = ['homeassistant/time/pont_otf/reglage_heure_limite/config', 'pont-otf/reglage/heure_limite', 'pont-otf/reglages', 'pont-otf/reglages_ecoute', discoveryRevenir(prod).sujet];
+    expect(permis.filter((s) => !sujetPermis(prod, s))).toEqual([]);
+    const interdits = [
+      sujetReglageSet(prod, 'heure_limite'), sujetReglageSet(prod, 'revenir_au_fichier'), 'pont-otf/reglage/revenir_au_fichier', 'pont-otf/reglage/intensite', 'pont-otf/reglage/+',
+      'homeassistant/switch/pont_otf/reglage_heure_limite/config', 'homeassistant/time/pont_otf/heure_limite/config', 'pont-otf-dev/reglage/heure_limite',
+    ];
+    expect(interdits.filter((s) => sujetPermis(prod, s))).toEqual([]);
+  });
+});
+
+describe('une valeur reçue', () => {
+  it('heure : HH:MM ou HH:MM:00 ; tout le reste est refusé, jamais corrigé', () => {
+    const d = banc(SOLEM).un('heure_limite');
+    for (const c of ['19:00', '19:00:00', ' 19:00 ']) expect(lireValeur(d, c)).toEqual({ valeur: '19:00' });
+    for (const c of ['', '19', '25:00', '19:60', '9:00', '19:00:30', 'None', '"19:00"']) expect(lireValeur(d, c)).toHaveProperty('raison');
+    expect([etatMqtt(d, '19:00'), etatMqtt(d, null)]).toEqual(['19:00:00', '00:00:00']);
+  });
+
+  it('HA passe devant le fichier, et le fichier changé ensuite est dit', () => {
+    const b = banc(structuredClone(SOLEM));
+    expect(b.montre('heure_limite')).toBe('20:00');
+    expect(b.mettre('heure_limite', '19:00:00').refus).toBeNull();
+    expect([b.montre('heure_limite'), b.appliquer().solem!.enchainement!.heure_limite, b.appliquer().alertes]).toEqual(['19:00', '19:00', []]);
+    const change = structuredClone(SOLEM);
+    change.enchainement.heure_limite = '21:00';
+    const a = appliquerReglages(b.memoire(), change, ZONES);
+    expect(a.solem!.enchainement!.heure_limite).toBe('19:00');
+    expect(a.alertes).toEqual(['Heure limite du jour : le fichier dit 21:00, Home Assistant dit 19:00 (Home Assistant passe devant).']);
+  });
+
+  it('heures qui ne vont pas ensemble : montrées, dites incomplètes, les dernières complètes servent', () => {
+    const b = banc(solemPont());
+    b.mettre('heure_limite', '19:00');
+    const r = b.mettre('heure_limite', '08:00');
+    expect([r.refus, r.incomplet, b.montre('heure_limite')]).toEqual([null, true, '08:00']);
+    expect(b.appliquer().solem!.enchainement!.heure_limite).toBe('19:00');
+    expect(b.appliquer().alertes.join()).toContain('incomplets (heures)');
+    expect(b.mettre('heure_limite', '18:00').incomplet).toBe(false);
+    expect([b.appliquer().solem!.enchainement!.heure_limite, b.appliquer().alertes]).toEqual(['18:00', []]);
+  });
+});
+
+describe('la mémoire', () => {
+  it('fichier absent : rien ; abîmé ou de forme inconnue : pas de plan, jamais « aucun réglage »', async () => {
+    const d = racine();
+    expect(lireMemoire(d, 'dev')).toEqual(memoireVide());
+    ecrireMemoire(d, 'dev', memoireVide());
+    for (const contenu of ['{', '{}', '{"version":2,"valeurs":{},"complets":{}}', '{"version":1,"valeurs":{"x":{"valeur":null}},"complets":{}}']) {
+      writeFileSync(fichierReglages(d, 'dev'), contenu);
+      expect(() => lireMemoire(d, 'dev')).toThrow(ReglagesAbimes);
+    }
+    const plan = await preparerPlan({ racine: d, env: ENV, type: 'dimanche', date: '2027-06-13', lecture: 'charger' });
+    expect(plan.erreur).toContain('est abîmé');
+    expect(plan.envois).toEqual([]);
+  });
+
+  it('le plan suit le réglage de HA', async () => {
+    const d = racine();
+    const b = banc(SOLEM);
+    b.mettre('heure_limite', '13:05');
+    ecrireMemoire(d, 'dev', b.memoire());
+    const plan = await preparerPlan({ racine: d, env: ENV, type: 'dimanche', date: '2027-06-13', lecture: 'charger' });
+    expect(plan.enchainement!.heure_limite).toBe('13:05');
+    expect(plan.enchainement!.refus).toContain("l'heure limite 13:05");
+  });
+});
+
+describe('la gestion dans la boucle', () => {
+  const attendre = () => new Promise((r) => setTimeout(r, 15));
+  function monter(d = racine()) {
+    const lignes: string[] = [];
+    const envoyes: Array<{ sujet: string; charge: string }> = [];
+    const g: Gestion = creerGestion({ racine: d, env: ENV, environnement: dev, maintenant: () => JEUDI, ecrire: (l) => lignes.push(l), ecartMs: 1 });
+    g.brancher((m) => envoyes.push(...m));
+    const capteur = () => JSON.parse(envoyes.filter((m) => m.sujet === 'pont-otf-dev/reglages').at(-1)!.charge) as EtatReglages;
+    const recu = async (id: string, charge: string, retenu = false) => { g.recu(`pont-otf-dev/reglage/${id}/set`, charge, retenu); await attendre(); };
+    return { d, g, lignes, envoyes, capteur, recu };
+  }
+
+  it('accepté : gardé et republié ; refusé : ancienne valeur republiée et raison ; retenu ou inconnu : ignoré', async () => {
+    const x = monter();
+    await x.recu('heure_limite', '19:00', true);
+    await x.recu('intensite', '3');
+    x.g.recu('pont-otf/reglage/heure_limite/set', '19:00', false);
+    await attendre();
+    expect(existsSync(fichierReglages(x.d, 'dev'))).toBe(false);
+    await x.recu('heure_limite', '19:00:00');
+    expect(lireMemoire(x.d, 'dev').valeurs.heure_limite).toEqual({ valeur: '19:00', le: JEUDI.toISOString(), fichier: '20:00' });
+    expect(x.envoyes).toContainEqual({ sujet: 'pont-otf-dev/reglage/heure_limite', charge: '19:00:00', retain: true });
+    expect(x.capteur()).toMatchObject({ nombre: 1, dernier_refus: null, reglages: [{ nom: 'Heure limite du jour', valeur: '19:00', fichier: '20:00' }] });
+    x.envoyes.length = 0;
+    await x.recu('heure_limite', 'bientôt');
+    expect(x.envoyes[0]).toMatchObject({ sujet: 'pont-otf-dev/reglage/heure_limite', charge: '19:00:00' });
+    expect(x.capteur().dernier_refus).toMatchObject({ reglage: 'Heure limite du jour', raison: 'une heure HH:MM est attendue' });
+  });
+
+  it('messages en rafale : une seule écriture, la dernière valeur', async () => {
+    const x = monter();
+    for (const h of ['17:00', '18:00', '19:30']) x.g.recu('pont-otf-dev/reglage/heure_limite/set', h, false);
+    await attendre();
+    expect(lireMemoire(x.d, 'dev').valeurs.heure_limite!.valeur).toBe('19:30');
+    expect(x.lignes.filter((l) => l.startsWith('Réglage reçu'))).toHaveLength(1);
+  });
+
+  it('« Revenir au fichier » : réglages mis de côté, pas effacés ; répare aussi un fichier abîmé', async () => {
+    const x = monter();
+    await x.recu('heure_limite', '19:00');
+    writeFileSync(fichierReglages(x.d, 'dev'), '{');
+    await x.recu('heure_limite', '18:00');
+    expect(x.capteur().dernier_refus!.raison).toContain('abîmé');
+    expect(readFileSync(fichierReglages(x.d, 'dev'), 'utf8')).toBe('{');
+    await x.recu('revenir_au_fichier', 'autre');
+    expect(existsSync(fichierReglages(x.d, 'dev'))).toBe(true);
+    await x.recu('revenir_au_fichier', 'PRESS');
+    expect(existsSync(fichierReglages(x.d, 'dev'))).toBe(false);
+    expect(readdirSync(path.join(x.d, 'donnees')).some((f) => f.startsWith('reglages-dev.avant-'))).toBe(true);
+    expect(x.capteur()).toMatchObject({ nombre: 0, alertes: [], dernier_refus: null });
+    expect(x.envoyes.filter((m) => m.sujet === 'pont-otf-dev/reglage/heure_limite').at(-1)!.charge).toBe('20:00:00');
+  });
+
+  it("donnees/ non modifiable : refusé et dit, l'ancienne valeur reste", async () => {
+    const x = monter();
+    writeFileSync(path.join(x.d, 'donnees'), 'pas un dossier');
+    await x.recu('heure_limite', '19:00');
+    expect(x.capteur().dernier_refus!.raison).toContain('perdu');
+    expect(x.envoyes.find((m) => m.sujet === 'pont-otf-dev/reglage/heure_limite')!.charge).toBe('20:00:00');
+  });
+
+  it('un réglage qui disparaît de la config est retiré de HA', () => {
+    const x = monter();
+    expect(x.g.messages().some((m) => m.sujet.includes('reglage_heure_limite') && m.charge)).toBe(true);
+    regler(x.d, ['enchainement', 'actif'], false);
+    const m = x.g.messages();
+    expect(m.filter((y) => y.charge === '').map((y) => y.sujet)).toEqual(['homeassistant/time/pont_otf_dev/reglage_heure_limite/config', 'pont-otf-dev/reglage/heure_limite']);
+    expect(x.g.messages().some((y) => y.charge === '')).toBe(false);
+  });
+});
+
+describe('de bout en bout, avec le faux broker', () => {
+  it('la boucle publie les réglages, en reçoit un, ne lance aucun calcul, et dit « offline » en partant', async () => {
+    const d = racine();
+    const broker = await demarrerFauxBroker();
+    let t = JEUDI.getTime();
+    let n = 0;
+    let fait = false;
+    const lignes: string[] = [];
+    await commandePont({ racine: d, args: ['--surveiller'], ecrire: (l) => lignes.push(l), env: { ...ENV, MQTT_URL: broker.url } }, {
+      delaiMs: 0, continuer: () => n++ < 1,
+      horloge: {
+        maintenant: () => t,
+        dormir: async (ms) => {
+          if (!fait) {
+            fait = true;
+            while (broker.retenus.get('pont-otf-dev/reglages_ecoute') !== 'online') await new Promise((r) => setTimeout(r, 5));
+            expect(broker.retenus.get('pont-otf-dev/reglage/heure_limite')).toBe('20:00:00');
+            expect(broker.emettre('pont-otf-dev/reglage/heure_limite/set', '19:00:00')).toBe(1);
+            while (broker.retenus.get('pont-otf-dev/reglage/heure_limite') !== '19:00:00') await new Promise((r) => setTimeout(r, 5));
+          }
+          t += ms;
+        },
+      },
+    });
+    expect(broker.retenus.get('pont-otf-dev/reglages_ecoute')).toBe('offline');
+    expect(lireMemoire(d, 'dev').valeurs.heure_limite!.valeur).toBe('19:00');
+    expect(lignes.some((l) => l.startsWith('Plan de la semaine ('))).toBe(false);
+    expect(broker.connexions.some((c) => c.will?.topic === 'pont-otf-dev/reglages_ecoute' && c.will.payload.toString() === 'offline')).toBe(true);
+    expect(broker.recus.every((m) => sujetPermis(dev, m.sujet))).toBe(true);
+    await broker.fermer();
+  });
+});
