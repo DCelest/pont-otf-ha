@@ -1,15 +1,16 @@
 # Tableau de bord « Irrigation » pour Home Assistant (étape 5b, docs/PROPOSITION-CARTE.md). Pose : CARTE-IRRIGATION.md.
 # MODÈLE GÉNÉRIQUE. Cartes natives seulement, rien à installer. Home Assistant 2026.5 ou plus récent (réglages d'heure).
-# À ADAPTER : seulement la section « Réglages » (les programmes et les vergers changent d'une ferme à l'autre).
+# À ADAPTER : l'onglet « Réglages » (les programmes et les vergers changent d'une ferme à l'autre) et, si l'on veut un tableau
+# par zone, l'onglet « Détail ».
 #
 # AFFICHAGE : aucune vanne, aucun programme Solem, aucun envoi. Deux boutons, tous deux du pont : « Recalculer le plan »
 # (un calcul) et « Revenir au fichier » (efface les réglages faits dans HA). Les réglages comptent au prochain calcul.
 # Le mode à blanc est montré, jamais modifiable ici.
 title: Irrigation
 views:
-  - title: Irrigation
-    path: irrigation
-    icon: mdi:sprinkler-variant
+  - title: Plan
+    path: plan
+    icon: mdi:calendar-week
     type: sections
     max_columns: 3
     sections:
@@ -137,45 +138,207 @@ views:
               {%- endfor -%}
               {%- set chaines = [state_attr(p, 'enchainement'), state_attr(p, 'chaine_nuit')] | select('mapping') | map(attribute='ligne') | select | list -%}
               {{ (l.t | join('\n')) if envois else 'Rien à proposer.' }}{{ ('\n\n' ~ chaines | join('\n\n')) if chaines else '' }}
+
+  - title: Détail
+    path: detail
+    icon: mdi:table
+    type: sections
+    max_columns: 4
+    sections:
+      - type: grid
+        column_span: 4
+        cards:
           - type: heading
             heading: "Pourquoi ces durées"
-            icon: mdi:water-percent
+            icon: mdi:help-circle-outline
           - type: markdown
+            grid_options:
+              columns: 12
             content: |-
-              {%- macro n(v) %}{{ (v | round(1) | string | replace('.', ',')) if v is number else '?' }}{% endmacro -%}
-              {%- macro total(x) %}{{ n(x | sum) if x and x | reject('number') | list | length == 0 else '?' }}{% endmacro -%}
-              {%- set p = 'sensor.pont_otf_plan_semaine' -%}
-              {%- set m = state_attr(p, 'meteo') -%}
-              {%- set l = namespace(t=['| Vanne | Besoin | ETM | Pluie utile | Sol | Arrosages |', '| :-- | --: | --: | --: | --: | --: |'], sans=[]) -%}
-              {%- for s in states.sensor | selectattr('entity_id', 'match', 'sensor[.]pont_otf_(?!dev_).*_besoin_semaine$') | sort(attribute='entity_id') -%}
-                {%- set a = s.attributes -%}
-                {%- set nom = s.entity_id | replace('sensor.pont_otf_', '') | replace('_besoin_semaine', '') | replace('_', ' ') | title -%}
-                {%- if a.get('situation') == 'proposee' and a.get('calcule_le') == state_attr(p, 'calcule_le') -%}
-                  {%- set sol = a.get('remplissage_depart_pct') -%}
-                  {%- set l.t = l.t + ['| ' ~ nom ~ (' 🌱' if a.get('semis_direct') else '') ~ (' ⚠️' if a.get('plan_juste') else '') ~ ' | **' ~ n(a.get('besoin_mm', none) if a.get('besoin_mm', none) is number else s.state | float(none)) ~ '** | ' ~ total(a.get('etm_mm')) ~ ' | ' ~ total(a.get('pluie_utile_mm')) ~ ' | ' ~ (((sol | round(0) | int | string) ~ ' %') if sol is number else '?') ~ ' | ' ~ (a.get('departs') if a.get('departs') is number else '?') ~ ' × ' ~ (a.get('duree_min') if a.get('duree_min') is number else '?') ~ ' min |'] -%}
-                {%- else -%}
-                  {%- set l.sans = l.sans + [nom ~ ' (' ~ (a.get('raison') or a.get('situation') or 'pas de plan') | string | replace('_', ' ') ~ ')'] -%}
-                {%- endif -%}
+              {%- set p = 'sensor.pont_otf_plan_semaine' -%}{%- set m = state_attr(p, 'meteo') -%}<center>📅 <big><big><b>{{ ((state_attr(p, 'debut') | as_datetime).strftime('%d/%m') ~ ' → ' ~ (state_attr(p, 'fin') | as_datetime).strftime('%d/%m')) if state_attr(p, 'debut') else '?' }}</b></big></big><br><font color=grey>Période du plan</font></center>
+          - type: markdown
+            grid_options:
+              columns: 12
+            content: |-
+              {%- set p = 'sensor.pont_otf_plan_semaine' -%}{%- set m = state_attr(p, 'meteo') -%}<center>☀️ <big><big><b>{{ ((m.et0_mm | float | round(1) | string | replace('.', ',')) ~ ' mm') if m is mapping and m.et0_mm is number else '?' }}</b></big></big><br><font color=grey>ET0 prévue (≈ ETP)</font></center>
+          - type: markdown
+            grid_options:
+              columns: 12
+            content: |-
+              {%- set p = 'sensor.pont_otf_plan_semaine' -%}{%- set m = state_attr(p, 'meteo') -%}<center>🌧️ <big><big><b>{{ ((m.pluie_mm | float | round(1) | string | replace('.', ',')) ~ ' mm') if m is mapping and m.pluie_mm is number else '?' }}</b></big></big><br><font color=grey>Pluie prévue</font></center>
+          - type: markdown
+            grid_options:
+              columns: 12
+            content: |-
+              {%- set p = 'sensor.pont_otf_plan_semaine' -%}{%- set m = state_attr(p, 'meteo') -%}<center>🧮 <big><big><b>{{ {'bilan': 'Bilan du sol', 'brut': 'Sans bilan'}.get(state_attr(p, 'methode'), '?') }}</b></big></big><br><font color=grey>Méthode de calcul</font></center>
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |-
+              <font color=grey><small>Culture : la principale (part de la zone cultivée). Kc max : la culture la plus gourmande, son Kc, et la part de son besoin qu'elle reçoit (❗ sous le seuil réglé dans l'onglet Réglages). Kc : la moyenne retenue par le pont, c'est elle qui fait la durée. Arrosage : 💦 aspersion, 🔄 pendulaire, 💧 goutte-à-goutte, et son intensité en mm/h. ETM (= ET0 × Kc) et Pluie utile : en mm sur la période. Sol : remplissage au départ. Manque / seuil : plus gros manque d'eau prévu face à la réserve facilement utilisable (au-delà, la plante souffre). Réserve du sol, sous chaque tableau : l'eau que la terre peut garder pour les racines, et d'où vient ce nombre ; elle se règle dans la page du pont, écran « Sol ». 🌱 semis direct, ⚠️ plan juste.</small></font>
+
+      # À ADAPTER si l'on veut un tableau par zone : recopier cette section et mettre dans « zone » le début du nom de ses vannes
+      # (« programmateur_a » pour sensor.pont_otf_programmateur_a_…). Vide : toutes les vannes de jardin.
+      - type: grid
+        column_span: 4
+        cards:
+          - type: heading
+            heading: "Jardins"
+            icon: mdi:sprout
+            heading_style: subtitle
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |-
+              {%- set zone = '' -%}
+              {%- set verger = false -%}
+              {%- macro n(v, d=1) %}{{ (v | float | round(d) | string | replace('.', ',')) if v | is_number else '?' }}{% endmacro -%}
+              {%- macro tot(x) %}{{ n(x | sum) if x and x | reject('number') | list | length == 0 else '?' }}{% endmacro -%}
+              {%- set sys = {'aspersion': '💦', 'pendulaire': '🔄', 'goutte_verger': '💧', 'goutte': '💧', 'goutte_a_goutte': '💧'} -%}
+              {%- set seuil = states('number.pont_otf_reglage_kc_max_part_min') | float(80) -%}
+              {%- set l = namespace(t=[], pg=[], ru=[]) -%}
+              {%- for c in states.sensor | selectattr('entity_id', 'match', 'sensor[.]pont_otf_(?!dev_)' ~ zone ~ '.*_culture_principale$') | selectattr('state', 'eq' if verger else 'ne', 'verger') | sort(attribute='entity_id') -%}
+                {%- set b = c.entity_id[:-19] -%}
+                {%- set nom = b | replace('sensor.pont_otf_' ~ zone ~ ('_' if zone else ''), '') | replace('_', '&nbsp;') | title -%}
+                {%- set km = states(b ~ '_culture_kc_max') -%}
+                {%- set kma = states[(b ~ '_culture_kc_max')].attributes if states[(b ~ '_culture_kc_max')] is not none else {} -%}
+                {%- set part = states(b ~ '_part_cultivee') -%}
+                {%- set e = states[(b ~ '_besoin_semaine')] -%}
+                {%- set a = e.attributes if e is not none else {} -%}
+                {%- set ok = a.get('situation') == 'proposee' -%}
+                {%- set sol = a.get('remplissage_depart_pct') -%}
+                {%- set vide = c.state == 'aucune' -%}
+                {%- set cult = ('<font color=grey>vide</font>' if vide else c.state | replace(' ', '&nbsp;') ~ (('&nbsp;<font color=grey>(' ~ n(part, 0) ~ '&nbsp;%)</font>') if part | is_number else '')) -%}
+                {%- set duplan = ok and a.get('culture_kc_max') is string -%}
+                {%- set gour = a.get('culture_kc_max') if duplan else km -%}
+                {%- set gkc = a.get('culture_kc_max_kc') if duplan else kma.get('kc') -%}
+                {%- set gp = a.get('kc_max_part_pct') if duplan else none -%}
+                {%- set soif = gp is number and gp < seuil and a.get('kc_max_besoin_mm') is number and a.get('kc_max_recu_mm') is number and a.get('kc_max_besoin_mm') - a.get('kc_max_recu_mm') >= 2 -%}
+                {%- set recu = ('<br>' ~ ('❗' if soif else '') ~ '<font color=grey>reçoit&nbsp;' ~ n(gp, 0) ~ '&nbsp;%</font>') if gp is number else '' -%}
+                {%- set kmax = '–' if vide or gour in ['unknown', 'unavailable', 'verger'] else ('<font color=grey>idem</font>' if gour == c.state else gour | replace(' ', '&nbsp;') ~ '&nbsp;<font color=grey>' ~ n(gkc, 2) ~ '</font>') ~ recu -%}
+                {%- set kc = a.get('kc_retenu') if ok and a.get('kc_retenu') is number else states(b ~ '_kc') -%}
+                {%- if a.get('ru_mm') is number and a.get('ru_source') -%}{%- set l.ru = l.ru + [{'sol': n(a.get('ru_mm'), 0) ~ ' mm, ' ~ a.get('ru_source'), 'nom': nom}] -%}{%- endif -%}
+                {%- if a.get('programme') and a.get('programme') not in l.pg -%}{%- set l.pg = l.pg + [a.get('programme')] -%}{%- endif -%}
+                {%- set arro = sys.get(a.get('systeme'), a.get('systeme') or '?') ~ '&nbsp;' ~ n(a.get('intensite_mm_h')) -%}
+                {%- set res = ((n(a.get('manque_max_prevu_mm')) ~ '&nbsp;/&nbsp;' ~ n(a.get('raw_mm'), 0)) if a.get('raw_mm') is number else '–') -%}
+                {%- set arr = ('**' ~ a.get('departs') ~ '&nbsp;×&nbsp;' ~ a.get('duree_min') ~ '&nbsp;min**' if a.get('departs') else '<font color=grey>aucun</font>') if ok else '<font color=grey>' ~ (a.get('raison') or 'pas de plan') | string | replace('_', ' ') ~ '</font>' -%}
+                {%- set l.t = l.t + ['| **' ~ nom ~ '**' ~ (' 🌱' if a.get('semis_direct') else '') ~ (' ⚠️' if a.get('plan_juste') else '') ~ ' | ' ~ cult ~ (' | ' if verger else ' | ' ~ kmax ~ ' | ') ~ ('–' if vide else '**' ~ n(kc, 2) ~ '**') ~ ' | ' ~ arro ~ ' | ' ~ (tot(a.get('etm_mm')) ~ ' | ' ~ tot(a.get('pluie_utile_mm')) if ok else '– | –') ~ ' | ' ~ (((sol | round(0) | int | string) ~ '&nbsp;%') if sol is number else '–') ~ ' | ' ~ res ~ ' | ' ~ (n(a.get('besoin_mm')) if ok else '–') ~ ' | ' ~ arr ~ ' |'] -%}
               {%- endfor -%}
-              {{ l.t | join('\n') if l.t | length > 2 else 'Pas de détail par vanne.' }}
+              {%- if l.t -%}
+              {{ '<font color=grey>Programme' ~ ('s' if l.pg | length > 1 else '') ~ ' Solem : ' ~ l.pg | join(', ') ~ '</font>' if l.pg else '' }}
 
-              {{ ('Période : ET0 ' ~ n(m.et0_mm) ~ ' mm, pluie prévue ' ~ n(m.pluie_mm) ~ ' mm, en plein air' ~ {'bilan': ' ; avec le bilan du sol', 'brut': ' ; sans bilan du sol'}.get(state_attr(p, 'methode'), '') ~ '.') if m is mapping else 'Météo de la période inconnue.' }}
+              | Vanne | Culture |{{ '' if verger else ' Kc max |' }} Kc | Arrosage (mm/h) | ETM | Pluie | Sol | Manque / seuil (mm) | Besoin (mm) | Proposé |
+              | :-- | :-- |{{ '' if verger else ' :-- |' }} --: | :-- | --: | --: | --: | --: | --: | :-- |
+              {{ l.t | join('\n') }}
 
-              {{ ('Sans durée proposée : ' ~ l.sans | join(', ') ~ '.') if l.sans else '' }}
+              {% set sols = l.ru | map(attribute='sol') | unique | list -%}
+              {%- for s in sols %}<font color=grey><small>Réserve du sol{{ (' (' ~ l.ru | selectattr('sol', 'eq', s) | map(attribute='nom') | join(', ') ~ ')') if sols | length > 1 else '' }} : {{ s }}.</small></font>
 
-              Valeurs en mm sur la période. ETM : ce que les cultures consomment. Sol : remplissage au départ. 🌱 semis direct. ⚠️ plan juste. « ? » : inconnu.
+              {% endfor %}
+              {%- else -%}
+              Rien reçu du pont.
+              {%- endif -%}
 
       - type: grid
+        column_span: 4
+        cards:
+          - type: heading
+            heading: "Vergers"
+            icon: mdi:fruit-cherries
+            heading_style: subtitle
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |-
+              {%- set zone = '' -%}
+              {%- set verger = true -%}
+              {%- macro n(v, d=1) %}{{ (v | float | round(d) | string | replace('.', ',')) if v | is_number else '?' }}{% endmacro -%}
+              {%- macro tot(x) %}{{ n(x | sum) if x and x | reject('number') | list | length == 0 else '?' }}{% endmacro -%}
+              {%- set sys = {'aspersion': '💦', 'pendulaire': '🔄', 'goutte_verger': '💧', 'goutte': '💧', 'goutte_a_goutte': '💧'} -%}
+              {%- set seuil = states('number.pont_otf_reglage_kc_max_part_min') | float(80) -%}
+              {%- set l = namespace(t=[], pg=[], ru=[]) -%}
+              {%- for c in states.sensor | selectattr('entity_id', 'match', 'sensor[.]pont_otf_(?!dev_)' ~ zone ~ '.*_culture_principale$') | selectattr('state', 'eq' if verger else 'ne', 'verger') | sort(attribute='entity_id') -%}
+                {%- set b = c.entity_id[:-19] -%}
+                {%- set nom = b | replace('sensor.pont_otf_' ~ zone ~ ('_' if zone else ''), '') | replace('_', '&nbsp;') | title -%}
+                {%- set km = states(b ~ '_culture_kc_max') -%}
+                {%- set kma = states[(b ~ '_culture_kc_max')].attributes if states[(b ~ '_culture_kc_max')] is not none else {} -%}
+                {%- set part = states(b ~ '_part_cultivee') -%}
+                {%- set e = states[(b ~ '_besoin_semaine')] -%}
+                {%- set a = e.attributes if e is not none else {} -%}
+                {%- set ok = a.get('situation') == 'proposee' -%}
+                {%- set sol = a.get('remplissage_depart_pct') -%}
+                {%- set vide = c.state == 'aucune' -%}
+                {%- set cult = ('<font color=grey>vide</font>' if vide else c.state | replace(' ', '&nbsp;') ~ (('&nbsp;<font color=grey>(' ~ n(part, 0) ~ '&nbsp;%)</font>') if part | is_number else '')) -%}
+                {%- set duplan = ok and a.get('culture_kc_max') is string -%}
+                {%- set gour = a.get('culture_kc_max') if duplan else km -%}
+                {%- set gkc = a.get('culture_kc_max_kc') if duplan else kma.get('kc') -%}
+                {%- set gp = a.get('kc_max_part_pct') if duplan else none -%}
+                {%- set soif = gp is number and gp < seuil and a.get('kc_max_besoin_mm') is number and a.get('kc_max_recu_mm') is number and a.get('kc_max_besoin_mm') - a.get('kc_max_recu_mm') >= 2 -%}
+                {%- set recu = ('<br>' ~ ('❗' if soif else '') ~ '<font color=grey>reçoit&nbsp;' ~ n(gp, 0) ~ '&nbsp;%</font>') if gp is number else '' -%}
+                {%- set kmax = '–' if vide or gour in ['unknown', 'unavailable', 'verger'] else ('<font color=grey>idem</font>' if gour == c.state else gour | replace(' ', '&nbsp;') ~ '&nbsp;<font color=grey>' ~ n(gkc, 2) ~ '</font>') ~ recu -%}
+                {%- set kc = a.get('kc_retenu') if ok and a.get('kc_retenu') is number else states(b ~ '_kc') -%}
+                {%- if a.get('ru_mm') is number and a.get('ru_source') -%}{%- set l.ru = l.ru + [{'sol': n(a.get('ru_mm'), 0) ~ ' mm, ' ~ a.get('ru_source'), 'nom': nom}] -%}{%- endif -%}
+                {%- if a.get('programme') and a.get('programme') not in l.pg -%}{%- set l.pg = l.pg + [a.get('programme')] -%}{%- endif -%}
+                {%- set arro = sys.get(a.get('systeme'), a.get('systeme') or '?') ~ '&nbsp;' ~ n(a.get('intensite_mm_h')) -%}
+                {%- set res = ((n(a.get('manque_max_prevu_mm')) ~ '&nbsp;/&nbsp;' ~ n(a.get('raw_mm'), 0)) if a.get('raw_mm') is number else '–') -%}
+                {%- set arr = ('**' ~ a.get('departs') ~ '&nbsp;×&nbsp;' ~ a.get('duree_min') ~ '&nbsp;min**' if a.get('departs') else '<font color=grey>aucun</font>') if ok else '<font color=grey>' ~ (a.get('raison') or 'pas de plan') | string | replace('_', ' ') ~ '</font>' -%}
+                {%- set l.t = l.t + ['| **' ~ nom ~ '**' ~ (' 🌱' if a.get('semis_direct') else '') ~ (' ⚠️' if a.get('plan_juste') else '') ~ ' | ' ~ cult ~ (' | ' if verger else ' | ' ~ kmax ~ ' | ') ~ ('–' if vide else '**' ~ n(kc, 2) ~ '**') ~ ' | ' ~ arro ~ ' | ' ~ (tot(a.get('etm_mm')) ~ ' | ' ~ tot(a.get('pluie_utile_mm')) if ok else '– | –') ~ ' | ' ~ (((sol | round(0) | int | string) ~ '&nbsp;%') if sol is number else '–') ~ ' | ' ~ res ~ ' | ' ~ (n(a.get('besoin_mm')) if ok else '–') ~ ' | ' ~ arr ~ ' |'] -%}
+              {%- endfor -%}
+              {%- if l.t -%}
+              {{ '<font color=grey>Programme' ~ ('s' if l.pg | length > 1 else '') ~ ' Solem : ' ~ l.pg | join(', ') ~ '</font>' if l.pg else '' }}
+
+              | Vanne | Culture |{{ '' if verger else ' Kc max |' }} Kc | Arrosage (mm/h) | ETM | Pluie | Sol | Manque / seuil (mm) | Besoin (mm) | Proposé |
+              | :-- | :-- |{{ '' if verger else ' :-- |' }} --: | :-- | --: | --: | --: | --: | --: | :-- |
+              {{ l.t | join('\n') }}
+
+              {% set sols = l.ru | map(attribute='sol') | unique | list -%}
+              {%- for s in sols %}<font color=grey><small>Réserve du sol{{ (' (' ~ l.ru | selectattr('sol', 'eq', s) | map(attribute='nom') | join(', ') ~ ')') if sols | length > 1 else '' }} : {{ s }}.</small></font>
+
+              {% endfor %}
+              {%- else -%}
+              Rien reçu du pont.
+              {%- endif -%}
+
+  - title: Réglages
+    path: reglages
+    icon: mdi:cog
+    type: sections
+    max_columns: 4
+    sections:
+      - type: grid
+        column_span: 4
         cards:
           - type: heading
             heading: "Réglages"
             icon: mdi:tune-variant
           - type: markdown
+            grid_options:
+              columns: 9
             content: |-
               Un réglage compte au **prochain calcul** : toucher ensuite « Recalculer le plan ». **La plage interdite n'arrête pas Solem.**
 
               {% for r in state_attr('sensor.pont_otf_reglages', 'reglages') or [] %}- {{ r.nom }} : **{{ r.valeur }}** (fichier : {{ r.fichier }})
               {% endfor %}
+          - type: button
+            entity: button.pont_otf_reglage_revenir_au_fichier
+            name: Revenir au fichier
+            icon: mdi:file-undo-outline
+            show_state: false
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.pont_otf_reglage_revenir_au_fichier
+              confirmation:
+                text: "Effacer TOUS les réglages faits dans Home Assistant, plage interdite et jours interdits compris ?"
+            hold_action:
+              action: none
+            grid_options:
+              columns: 3
+              rows: 1
+
+      - type: grid
+        cards:
           - type: entities
             title: Heures
             show_header_toggle: false
@@ -188,6 +351,8 @@ views:
                 name: Début de la nuit
               - entity: time.pont_otf_reglage_fin_nuit
                 name: Fin de la nuit
+            grid_options:
+              columns: full
           - type: entities
             title: Interdictions
             show_header_toggle: false
@@ -214,24 +379,11 @@ views:
                 name: Samedi
               - entity: switch.pont_otf_reglage_interdit_dimanche
                 name: Dimanche
-          - type: entities
-            title: Cultures et types d'arrosage
-            show_header_toggle: false
-            entities:
-              - entity: switch.pont_otf_reglage_arroser_engrais_verts
-                name: Arroser les engrais verts
-              - entity: number.pont_otf_reglage_kc_max_part_min
-                name: "Alerte : culture la plus gourmande sous"
-              # Seulement si config/zones.yaml a le bloc « semis_direct ».
-              - entity: number.pont_otf_reglage_semis_jours
-                name: "Levée des semis directs : durée"
-              # À ADAPTER : une ligne par programme qui arrose des jardins (pas les vergers).
-              - type: section
-                label: Type d'arrosage
-              - entity: select.pont_otf_reglage_type_arrosage_programmateur_a_programme_a
-                name: "Programmateur A « Programme A »"
-              - entity: select.pont_otf_reglage_type_arrosage_programmateur_b_programme_a
-                name: "Programmateur B « Programme A »"
+            grid_options:
+              columns: full
+
+      - type: grid
+        cards:
           - type: entities
             title: Écarts et durées max
             show_header_toggle: false
@@ -257,6 +409,34 @@ views:
                 name: "Programmateur B « Programme A »"
               - entity: number.pont_otf_reglage_duree_max_programmateur_b_programme_b
                 name: "Programmateur B « Programme B »"
+            grid_options:
+              columns: full
+
+      - type: grid
+        cards:
+          - type: entities
+            title: Cultures et types d'arrosage
+            show_header_toggle: false
+            entities:
+              - entity: switch.pont_otf_reglage_arroser_engrais_verts
+                name: Arroser les engrais verts
+              - entity: number.pont_otf_reglage_kc_max_part_min
+                name: "Alerte : culture la plus gourmande sous"
+              # Seulement si config/zones.yaml a le bloc « semis_direct ».
+              - entity: number.pont_otf_reglage_semis_jours
+                name: "Levée des semis directs : durée"
+              # À ADAPTER : une ligne par programme qui arrose des jardins (pas les vergers).
+              - type: section
+                label: Type d'arrosage
+              - entity: select.pont_otf_reglage_type_arrosage_programmateur_a_programme_a
+                name: "Programmateur A « Programme A »"
+              - entity: select.pont_otf_reglage_type_arrosage_programmateur_b_programme_a
+                name: "Programmateur B « Programme A »"
+            grid_options:
+              columns: full
+
+      - type: grid
+        cards:
           - type: entities
             title: Ordre et vergers
             show_header_toggle: false
@@ -270,17 +450,5 @@ views:
                 label: Surface des lignes d'arbres
               - entity: number.pont_otf_reglage_surface_lignes_exemple_verger_1
                 name: Verger 1
-          - type: button
-            entity: button.pont_otf_reglage_revenir_au_fichier
-            name: Revenir au fichier
-            icon: mdi:file-undo-outline
-            show_state: false
-            tap_action:
-              action: perform-action
-              perform_action: button.press
-              target:
-                entity_id: button.pont_otf_reglage_revenir_au_fichier
-              confirmation:
-                text: "Effacer TOUS les réglages faits dans Home Assistant, plage interdite et jours interdits compris ?"
-            hold_action:
-              action: none
+            grid_options:
+              columns: full

@@ -1,5 +1,15 @@
 # Notes de version
 
+## 0.16.0 (décembre 2026) : la réserve d'eau du sol, jardin par jardin ; Kc retenu et Kc le plus haut
+- **Écran « Sol » de la page** : pour chaque vanne, la réserve se décrit de trois façons, chacune expliquée avec un exemple : **au toucher** (texture et profondeur des racines), **avec une analyse de sol** (argile, limon, sable, matière organique), ou **en mm** si on la connaît. Une vanne qui arrose plusieurs jardins a une seule réserve.
+- **Rien de décrit** : le réglage commun de `config/sol.yaml` sert, comme avant. S'il est vide aussi : une valeur prudente, 44 mm pour les jardins et 88 mm pour les vergers. D'où vient le nombre est toujours écrit à côté. **Une ferme déjà réglée garde ses valeurs et ses durées.**
+- **Dans le fichier** : bloc `sol` d'une vanne de `config/zones.yaml` (exemples dans le modèle).
+- **Kc** : le plan publie le Kc retenu (la moyenne, qui fait la durée), la culture au Kc le plus haut et la part de son besoin qu'elle reçoit. **Alerte sous 80 %**, réglable dans la page et dans HA (`kc_max_part_min_pct` ; 0 : jamais). La durée ne change pas. Relu : 1 bloquant corrigé (correction non relue).
+- **Tableau de bord** : onglets Plan, Détail et Réglages, avec ces nombres. À recoller (`docs/ha/CARTE-IRRIGATION.md`).
+- **Avant de revenir à une version plus ancienne** : remettre tous les sols sur « comme le réglage commun ». Sinon l'ancien pont refuse `zones.yaml` (« mot inconnu »). Le retour change alors les durées des vannes décrites.
+- Limites : texture et analyse donnent un ordre de grandeur, pas une mesure. Formule de l'analyse (Saxton et Rawls 2006) relue dans deux codes, pas dans l'article.
+- Le package HA du plan ne change pas depuis la 0.15.0. **Jamais essayé dans un vrai Home Assistant.**
+
 ## 0.15.0 (décembre 2026) : vannes, zones et planches dans la page
 - **« Vannes et zones » se modifie** : nom de la vanne dans HA, lieu, type d'arrosage, débit mesuré, levée, jardins arrosés, planches à part (cases à cocher, un seul choix pour toutes), vergers. Ajouter une vanne ; en retirer une qui n'est dans aucun programme.
 - **Un jardin n'a qu'une place** : le cocher sur une vanne l'enlève de l'autre, avec ses planches à part. Décoché : « sans vanne », ses planches à part sont oubliées (c'est dit).

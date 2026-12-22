@@ -2,7 +2,8 @@
 
 Une page. L'historique des lots, mot pour mot, est dans `docs/PROGRESS-ARCHIVE.md` : à ouvrir seulement pour retrouver un détail.
 
-## Où on en est (22/12/2026, version 0.15.0)
+## Où on en est (22/12/2026, version 0.16.0)
+- **0.16.0 faite** (relue : 1 bloquant et 5 autres points corrigés, **corrections non relues**) : réserve du sol par vanne, trois façons, dans l'écran « Sol » (`src/sol/reserve.ts`, `src/page/champs-sol.ts`) ; Kc retenu, culture au Kc le plus haut, part reçue et alerte (`src/plan/kc-max.ts`) ; tableau de bord en trois onglets (`docs/ha/carte_irrigation.exemple.yaml`). Les textes du tableau ont été essayés avec Jinja et des données inventées ; **rien n'a tourné dans un vrai Home Assistant**. Le package ne change pas depuis la 0.15.0.
 - **Session 9d faite** (0.15.0, relue : 2 bloquants corrigés, **corrections non relues**) : vannes, jardins, planches à part et vergers dans la page (`src/page/champs-vannes.ts`) ; « où va l'eau » relu en toutes lettres, ancien plan refusé, retour au mode à blanc (`src/zones/destination.ts`, package HA **changé**, copie dans `prive/ha/`). Vue sur le PC avec une ferme inventée ; **jamais dans un vrai Home Assistant**. **9e pas commencée.**
 - **Session 9c faite** (0.14.0, relue : aucun bloquant, 4 « à corriger » traités, **corrections non relues**) : modifier dans la page la semaine, les types et débits, le sol, la saison ; effet montré avant d'enregistrer ; `personnes_autorisees` (vide : personne) ; culture au Kc le plus haut par jardin (`src/page/champs.ts`, `apercu.ts`, `modifier.ts`, `formulaires.ts`). Conditions de Domotique remplies (`docs/ha/PAGE-REGLAGES.md`, « Pour la relecture de Domotique »). Vue sur le PC avec une ferme inventée ; **jamais dans un vrai Home Assistant**.
 - **Session 9b codée** (0.13.0, relue) : page en lecture seule (`src/page/`), `npm run page` sur le PC, application HA d'essai qui ne sert que la page (`npm run application-ha`, `docs/ha/PAGE-REGLAGES.md`). Le pont et le conteneur du NAS ne changent pas. Relecture sécurité : 3 bloquants et 4 « à corriger » traités, **corrections non relues**. Image construite et démarrée dans Docker sur le PC (80 Mo, sans droits). **Reste l'essai réel** dans HA, sur téléphone et à distance.
@@ -17,7 +18,7 @@ Une page. L'historique des lots, mot pour mot, est dans `docs/PROGRESS-ARCHIVE.m
 - Commits non poussés : le maraîcher pousse lui-même.
 
 ## Prochaine action exacte
-**Essai de 9b par le maraîcher** (`docs/ha/PAGE-REGLAGES.md`). Réussi : déménagement du pont dans l'application (jetons, service MQTT, détection de deux ponts), puis 9e. Raté : porte B de PROPOSITION-9. Avant l'essai : le maraîcher publie `dist/application-ha/` dans un dépôt à part (étiquette `v0.15.0`), Domotique le relit et l'installe.
+**Essai de 9b par le maraîcher** (`docs/ha/PAGE-REGLAGES.md`). Réussi : déménagement du pont dans l'application (jetons, service MQTT, détection de deux ponts), puis 9e. Raté : porte B de PROPOSITION-9. Avant l'essai : le maraîcher publie `dist/application-ha/` dans un dépôt à part (étiquette `v0.16.0`), Domotique le relit et l'installe.
 **9e** (programmes, stations, ordre, nuit), seulement si on la demande : PROPOSITION-9 § 4.3. Le plan périmé et le retour à blanc sont déjà faits (9d) et couvrent les stations. Une vanne de plus reste sans durée tant que 9e n'existe pas (ou station ajoutée dans `solem.yaml`).
 **Sur place** : le maraîcher vérifie que HA est en 2026.5 ou plus, met en service la dernière version (image d'abord, sinon le package de la 0.15.0 reste à blanc ; puis `config/zones.yaml`, puis package : `docs/ha/PLAN-SEMAINE.md`), fait « L'essayer (à blanc) » des réglages, une semaine **à blanc**, puis « Premier envoi réel d'un programme complet ». Ses retours font le lot suivant. La migration de 9a attend la fin de cette semaine à blanc.
 Après la pose du package : poser le tableau de bord « Irrigation » (`docs/ha/CARTE-IRRIGATION.md`) et répondre aux 4 questions de `docs/PROPOSITION-CARTE.md`.
@@ -27,10 +28,12 @@ Après la pose du package : poser le tableau de bord « Irrigation » (`docs/ha/
 - Noms des programmes identiques dans l'appli Solem et `config/solem.yaml` ; aucun autre programme actif ; budget eau et pause entre stations.
 
 ## Points ouverts
+- 0.16.0 : valeurs prudentes 44 et 88 mm **à confirmer** ; coefficients de Saxton et Rawls relus dans deux codes, pas dans l'article (ses limites de validité non plus) ; un `zones.yaml` avec un bloc `sol` est refusé par un pont plus ancien.
+- 0.16.0 : changer les jardins d'une vanne garde sa réserve du sol ; la page le dit, elle ne la change pas.
 - 9d (relecture) : enregistrer un changement qui ajoute une vanne et en modifie une autre perd des commentaires du fichier (pas les valeurs) ; le seul jardin d'une vanne ne peut pas partir vers une autre (refusé, il faut d'abord lui en donner un autre).
 - 9d : la liste des vannes n'est pas lue dans HA (le nom se tape) ; débit mesuré d'une planche et levée avec dates : dans le fichier seulement ; changer le nom d'une vanne laisse son ancien capteur dans HA et fait repartir son suivi du sol.
 - 9c : le pont voit en 5 s un enregistrement de la page (9d), s'ils ont le même dossier `donnees/`. La page et un pont lancé à part ne se verrouillent pas l'un l'autre.
-- 9c : pas d'annulation dans la page ; pas de sols tout prêts (« Ma terre ») ; bloc `semis_direct` pas créable depuis la page.
+- 9c : pas d'annulation dans la page ; bloc `semis_direct` pas créable depuis la page.
 - 9a : `npm run ha:retirer` (dev) lit encore `config/zones*.yaml` à la main ; il s'appuie d'abord sur la liste retenue dans `donnees/`.
 - 9a : après la migration, le tableau de bord affiche encore « Revenir au fichier » (à renommer avec 9h) ; `npm run reglages` et le pont ne se verrouillent pas l'un l'autre : ne pas régler dans HA pendant la commande.
 - Recalcul pendant un arrosage : dit en tête des alertes (lot 28). Pas vu entre deux stations (vannes toutes fermées une minute), ni si l'historique HA n'est pas lu.

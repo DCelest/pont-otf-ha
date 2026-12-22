@@ -20,7 +20,10 @@ function objets(v: unknown): Objet[] {
   return [v as Objet, ...Object.values(v).flatMap(objets)];
 }
 const entites = (v: unknown) => objets(v).flatMap((o) => (typeof o.entity === 'string' ? [o.entity as string] : []));
-const cartes = (d: Objet) => (d.views as Objet[]).flatMap((x) => x.sections as Objet[]).flatMap((s) => s.cards as Objet[]);
+const cartes = (d: Objet) => (d.views as Objet[]).flatMap((x) => (x.sections ?? [x]) as Objet[]).flatMap((s) => s.cards as Objet[]);
+const textes = (d: Objet) => cartes(d).filter((c) => c.type === 'markdown').map((c) => c.content as string);
+/** Les tableaux de l'onglet Détail sont un seul texte ; seuls « zone » et « verger », en tête, changent. */
+const sansZone = (t: string) => t.replace(/set zone = '\w*'/, 'set zone').replace(/set verger = (true|false)/, 'set verger');
 const reglages = (d: Objet) => entites(d).filter((e) => /_reglage_/.test(e) && !e.startsWith('button.')).sort();
 const attendus = (solem: Objet, zones: Zones) => appliquerReglages(memoireVide(), solem, zones).definitions.map((d) => `${d.genre}.pont_otf_reglage_${d.id}`).sort();
 
@@ -40,11 +43,11 @@ const zonesSemis = () => ({ ...lire('config', 'zones.exemple.yaml'), semis_direc
 
 const versions: Array<[string, string[]]> = [['modèle', MODELE], ...(existsSync(path.join(RACINE, ...PRIVE)) ? [['version de la ferme', PRIVE] as [string, string[]]] : [])];
 
-describe.each(versions)('tableau de bord : %s', (_nom, fichier) => {
+describe.each(versions)('tableau de bord : %s', (nom, fichier) => {
   const d = lire(...fichier);
 
-  it('cartes natives seulement', () => {
-    expect([...new Set(cartes(d).map((c) => c.type as string))].sort()).toEqual(['button', 'entities', 'heading', 'markdown', 'tile']);
+  it('cartes natives seulement (la ferme a en plus son onglet Carte, posé à part)', () => {
+    expect([...new Set(cartes(d).map((c) => c.type as string))].filter((x) => nom === 'modèle' || x !== 'custom:irrigation-card').sort()).toEqual(['button', 'entities', 'heading', 'markdown', 'tile']);
   });
 
   it('aucune vanne ni entité Solem ; les deux seules actions sont des boutons du pont, avec confirmation', () => {
@@ -64,6 +67,31 @@ describe.each(versions)('tableau de bord : %s', (_nom, fichier) => {
   });
 });
 
+describe('onglet Détail du modèle', () => {
+  const d = lire(...MODELE);
+  it('un tableau des jardins, un des vergers, même texte ; les attributs lus sont publiés par le pont', () => {
+    const tableaux = textes(d).filter((t) => t.includes('set zone'));
+    expect(tableaux.map((t) => /set verger = (\w+)/.exec(t)![1])).toEqual(['false', 'true']);
+    expect(new Set(tableaux.map(sansZone)).size).toBe(1);
+    const publies = ['plan', 'publication'].map((x) => texte('src', x, 'messages.ts')).join() + texte('src', 'plan', 'commande.ts');
+    const lus = new Set([...tableaux[0]!.matchAll(/ a\.get\('(\w+)'\)/g)].map((x) => x[1]!));
+    expect([...lus]).toEqual(expect.arrayContaining(['kc_retenu', 'culture_kc_max', 'kc_max_part_pct', 'ru_mm', 'ru_source']));
+    expect([...lus].filter((x) => !new RegExp(`\\b${x}\\b`).test(publies))).toEqual([]);
+  });
+  it('Jinja : blocs, parenthèses et accolades fermés dans chaque texte', () => {
+    for (const t of textes(d)) {
+      const n = (r: RegExp) => (t.match(r) ?? []).length;
+      expect([n(/\{%/g), n(/\{\{/g)]).toEqual([n(/%\}/g), n(/\}\}/g)]);
+      for (const b of ['for', 'macro']) expect(n(new RegExp(`\\{%-? ${b} `, 'g'))).toBe(n(new RegExp(`\\{%-? end${b} `, 'g')));
+      expect(n(/\{%-? if /g)).toBe(n(/\{%-? endif /g));
+      for (const [e] of t.matchAll(/\{[%{].*?[%}]\}/gs)) {
+        const nu = e.slice(2, -2).replace(/'[^']*'/g, '');
+        expect([nu, nu.split('(').length, nu.split('[').length, nu.split('{').length]).toEqual([nu, nu.split(')').length, nu.split(']').length, nu.split('}').length]);
+      }
+    }
+  });
+});
+
 describe('réglages montrés', () => {
   it('modèle : exactement les entités que le pont publie avec les modèles de config', () => {
     expect(reglages(lire(...MODELE))).toEqual(attendus(solemPont(), zonesSemis()));
@@ -73,7 +101,7 @@ describe('réglages montrés', () => {
     const ferme = lire(...PRIVE);
     // Un booléen : un échec ne montre rien de privé.
     expect(JSON.stringify(reglages(ferme)) === JSON.stringify(attendus(lire('prive', 'solem.yaml'), lire('prive', 'zones.yaml') as Zones))).toBe(true);
-    const md = (d: Objet) => cartes(d).filter((c) => c.type === 'markdown').map((c) => c.content as string);
+    const md = (d: Objet) => [...new Set(textes(d).map(sansZone))];
     expect(JSON.stringify(md(ferme)) === JSON.stringify(md(lire(...MODELE)))).toBe(true);
   });
 });

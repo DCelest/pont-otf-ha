@@ -2,6 +2,11 @@
 
 Une section par version, la même que `version` dans `config.yaml` et que l'étiquette git `vX.Y.Z`.
 
+## 0.16.0
+- Écran « Sol » : la réserve d'eau de chaque vanne se décrit au toucher, avec une analyse, ou en mm, avec des explications.
+- « Cette semaine » : seuil de l'alerte pour la culture la plus gourmande.
+- Seule la copie des réglages dans `/data` change. Droits demandés : les mêmes qu'en 0.15.0.
+
 ## 0.15.0
 - La page peut modifier les vannes, leurs jardins, les planches à part et les vergers ; ajouter une vanne, ou en retirer une qui n'est dans aucun programme.
 - Seule la copie des réglages dans `/data` change. Droits demandés : les mêmes qu'en 0.14.0.

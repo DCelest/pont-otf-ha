@@ -1,4 +1,4 @@
-# Essayer la page « Réglages » dans Home Assistant (sessions 9b à 9d)
+# Essayer la page « Réglages » dans Home Assistant (sessions 9b à 9d, sol)
 
 L'application d'essai ne fait que servir la page : ni MQTT, ni OTF, ni Solem, aucun mot de passe. Ce qu'on y change change **sa copie** des réglages, pas l'arrosage. **Le pont reste dans son conteneur** ; ne pas l'arrêter.
 But de l'essai : savoir si la page s'ouvre bien dans HA, sur le téléphone et à distance, et si les écrans qui modifient sont clairs.
@@ -29,6 +29,12 @@ C'est une **copie du jour** : un réglage changé ensuite dans HA n'y est pas. L
 3. **Enregistrer** crée une version (écran Versions). **Corriger** ou **Annuler** ne changent rien.
 
 - **Vannes et zones** : ouvrir une vanne, puis au besoin « Planches à part ». « Où va l'eau : à relire » dit en toutes lettres ce qui change de place. Sans plan OTF (application d'essai), seuls les jardins et planches déjà déclarés sont proposés. Les stations se règlent encore dans `solem.yaml`.
+- **Sol** : la liste montre la réserve d'eau de chaque vanne et d'où vient le nombre. Ouvrir une vanne, choisir une façon, remplir seulement sa partie :
+  1. **au toucher** : presser une poignée de terre humide, choisir la texture, donner la profondeur des racines ;
+  2. **analyse de sol** : recopier argile, limon, sable et matière organique en % (en g/kg, diviser par 10) ;
+  3. **réserve connue** : la réserve utile (RU) en mm, donnée par un conseiller. Pas la RFU, plus petite.
+
+  On ne sait pas : laisser « comme le réglage commun ». Exemple : limon équilibré, racines à 40 cm → 62 mm, soit 62 litres par m². La réserve ne dit pas combien d'eau donner en tout, mais jusqu'où on peut attendre entre deux arrosages.
 - L'effet est un calcul d'essai : sans pluie, ET0 de 5 mm par jour, une hypothèse. Dans l'application d'essai il n'y a pas de plan OTF : ni cultures, ni jours, seulement les minutes pour apporter 10 mm.
 - Avec `reglages: exemple`, la page montre l'effet mais n'enregistre rien. Avec `ferme` (copie importée), elle enregistre dans la copie.
 - Sur le PC, enregistrer demande la migration (`docs/MISE-EN-SERVICE.md`, § P). Ne pas modifier depuis le PC et dans HA en même temps.
