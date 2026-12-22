@@ -29,6 +29,21 @@ C'est une **copie du jour** : un réglage changé ensuite dans HA n'y est pas. L
 - Un utilisateur non administrateur ne voit pas « Pont OTF ».
 - Mémoire prise : page de l'application, onglet Infos. La noter.
 
+## Pour la relecture de Domotique
+Ce que demande l'application, et où le vérifier (`deploiement/application-ha/` ; un test contrôle les droits et le journal des changements).
+
+| Condition | Réponse |
+| --- | --- |
+| Droits minimaux | `homeassistant_api: false`, `hassio_api: false`. Ni `hassio_role`, ni `full_access`, ni `docker_api`, ni `host_network`, ni `privileged`, ni port, ni service MQTT. Seul dossier vu en plus de `/data` : le sien (`app_config`), pour y déposer un export |
+| Entrée | `ingress: true`, `panel_admin: true`. Le serveur refuse toute adresse autre que le Supervisor, et une demande sans utilisateur |
+| Mises à jour | rien dans l'application ne les lance. **Laisser « Mise à jour automatique » éteint** sur sa page ; sauvegarde avant chaque mise à jour |
+| Versions et changements | `version` = celle du pont ; `CHANGELOG.md` pour chaque version ; étiquette git `vX.Y.Z` à poser à la publication |
+| Sauvegarde, restauration, changement de machine | toutes les données dans `/data/pont`. `backup: cold` : l'application s'arrête pendant la copie. Rien ne dépend de la machine (`amd64` et `aarch64`). Restauration **jamais essayée** |
+| Internet | seulement à la construction (image Node épinglée par empreinte, bibliothèques figées par `package-lock.json`). En marche, la page n'appelle rien |
+| Droits dans le conteneur | démarre en root pour lire le formulaire, puis passe à l'utilisateur 1000 avant d'ouvrir la page |
+
+**Dépôt à ajouter** : `npm run application-ha` prépare `dist/application-ha/`, un dépôt d'applications complet (`repository.yaml` et `pont_otf_ha/`). L'adresse du dépôt du pont **ne marche pas** telle quelle : Home Assistant ne construit qu'avec les fichiers du dossier de l'application. Le maraîcher publie donc ce dossier dans un dépôt à part, avec l'étiquette de la version ; Domotique le relit, puis l'ajoute.
+
 ## Retirer
 Désinstaller l'application. Rien d'autre à remettre : le pont n'a pas bougé.
 

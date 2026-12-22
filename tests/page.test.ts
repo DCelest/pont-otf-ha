@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { parse, parseDocument } from 'yaml';
-import { preparerApplication } from '../scripts/application-ha.ts';
+import { preparerDepot } from '../scripts/application-ha.ts';
 import { chargerPlan } from '../src/otf/charger.ts';
 import { importerDepose, lireOptions } from '../src/page/application.ts';
 import { e, rendre, type NomPage } from '../src/page/ecrans.ts';
@@ -156,11 +156,13 @@ describe('les écrans', () => {
 describe("l'application Home Assistant d'essai", () => {
   const app = parse(readFileSync(path.join(RACINE, 'deploiement', 'application-ha', 'config.yaml'), 'utf8'));
   it('aucun pouvoir : ni port, ni API, ni MQTT, ni jeton ; administrateurs seulement ; même version que le pont', () => {
-    expect(app).toMatchObject({ ingress: true, ingress_port: 8099, panel_admin: true, homeassistant_api: false, hassio_api: false, boot: 'manual' });
+    expect(app).toMatchObject({ ingress: true, ingress_port: 8099, panel_admin: true, homeassistant_api: false, hassio_api: false, boot: 'manual', backup: 'cold' });
     for (const cle of ['ports', 'host_network', 'privileged', 'full_access', 'services', 'hassio_role', 'auth_api', 'docker_api', 'devices']) expect(app).not.toHaveProperty(cle);
     expect(app.map).toEqual([{ type: 'app_config', read_only: false, path: '/config' }]);
     expect(Object.keys(app.schema)).toEqual(['reglages', 'saison']);
     expect(app.version).toBe(JSON.parse(readFileSync(path.join(RACINE, 'package.json'), 'utf8')).version);
+    // Condition de Domotique : chaque version a son paragraphe, la plus récente en premier.
+    expect(/^## (\S+)/m.exec(readFileSync(path.join(RACINE, 'deploiement', 'application-ha', 'CHANGELOG.md'), 'utf8'))![1]).toBe(app.version);
   });
   it('même image Node que le conteneur ; compose.yaml et Dockerfile du NAS ne lancent pas la page', () => {
     const from = (f: string) => /^FROM (\S+)/m.exec(readFileSync(path.join(RACINE, f), 'utf8'))![1];
@@ -173,8 +175,10 @@ describe("l'application Home Assistant d'essai", () => {
     writeFileSync(path.join(d, 'config', 'zones.yaml'), 'secret');
     writeFileSync(path.join(d, '.env'), 'secret');
     mkdirSync(path.join(d, 'prive'));
-    const s = preparerApplication(d, path.join(d, 'dist', 'pont_otf_ha'));
-    expect(readdirSync(s).sort()).toEqual(['Dockerfile', 'LICENSE', 'NOTICE', 'config', 'config.yaml', 'exemples', 'package-lock.json', 'package.json', 'src']);
+    preparerDepot(d, path.join(d, 'dist'));
+    expect(readdirSync(path.join(d, 'dist')).sort()).toEqual(['pont_otf_ha', 'repository.yaml']);
+    const s = path.join(d, 'dist', 'pont_otf_ha');
+    expect(readdirSync(s).sort()).toEqual(['CHANGELOG.md', 'Dockerfile', 'LICENSE', 'NOTICE', 'config', 'config.yaml', 'exemples', 'package-lock.json', 'package.json', 'src']);
     expect(readdirSync(path.join(s, 'config')).every((f) => f.endsWith('.exemple.yaml'))).toBe(true);
   });
   it('formulaire lu strictement ; export déposé : importé une fois, puis renommé ; refusé : laissé en place', () => {
