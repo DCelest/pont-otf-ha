@@ -59,6 +59,9 @@ Appareil « Pont OTF », rubrique **Configuration**. Demande **Home Assistant 20
 | Durée max, par programme | du minimum du fichier à 235 min |
 | Ordre du jour, ordre de la nuit : un choix par rang | chaque programme une seule fois |
 | Surface des lignes, par verger | plus de 0, au plus `surface_m2` |
+| Type d'arrosage, par programme (pont 0.11.0) | « Selon le fichier », ou un type dont l'intensité est connue |
+| Levée des semis directs : durée (pont 0.11.0) | 1 à 90 jours, 14 au départ |
+| Arroser les engrais verts (pont 0.11.0) | éteint au départ |
 | **Revenir au fichier** (bouton) | efface **tous** les réglages faits dans HA |
 
 **Ce que ça fait**
@@ -68,6 +71,12 @@ Appareil « Pont OTF », rubrique **Configuration**. Demande **Home Assistant 20
 - Échanger deux programmes, ou décaler deux heures liées : un réglage après l'autre. Entre les deux, « incomplet » : le dernier ensemble complet sert.
 - La notification du plan dit les réglages changés : « Réglages changés : Heure limite du jour : 20:00 → 19:00 ».
 - **Après une nouvelle interdiction** (heure limite, nuit, jour, plage), « Valider » **refuse** le plan calculé avant : toucher **Recalculer le plan**, puis valider le nouveau. Remettre l'ancienne valeur rend le plan de nouveau valable.
+
+**Type d'arrosage, levée, engrais verts : à bien comprendre**
+- Le type vaut pour **toutes les vannes du programme** (sauf les planches réglées à part et ce qui est noté dans OTF). Une seule vanne : `systeme`, dans `config/zones.yaml`.
+- Il ne change rien sur le terrain : il dit au pont **ce qui arrose**. Un type faux donne une durée fausse (micro-aspersion : environ trois fois plus d'eau à l'heure que l'aspersion).
+- Station en partie en levée : la durée est calculée avec les débits, sans trop arroser les planches semées. Les autres reçoivent moins ; la notification dit combien.
+- Le type, la durée de la levée et les engrais verts comptent aussi pour les 7 derniers jours, relus à chaque calcul. Après un vrai changement de matériel, regarder le premier plan de près.
 
 **Plage interdite (arrêté sécheresse) : à bien comprendre**
 - Elle agit sur le plan **proposé**. **Elle n'arrête pas Solem.** Tant qu'un plan conforme n'est pas validé et envoyé, Solem garde ses anciens horaires, même dans la plage.
@@ -86,7 +95,7 @@ Appareil « Pont OTF », rubrique **Configuration**. Demande **Home Assistant 20
 
 ## Avant la pose
 - Home Assistant 2025.6 ou plus récent, fuseau horaire Europe/Paris. Indispensable : depuis 2025.4, un bloc `variables` modifie une variable déjà définie plus haut dans le script ; le bilan de fin d'envoi en dépend.
-- Pont en 0.10.0 pour les réglages depuis Home Assistant (HA 2026.5 ou plus récent). Avec un pont plus ancien, le package marche comme avant, sans ce contrôle. **L'image du pont d'abord, le package ensuite.**
+- Pont en 0.10.0 pour les réglages depuis Home Assistant (HA 2026.5 ou plus récent). En 0.11.0 pour le type d'arrosage, la levée et les engrais verts (package inchangé). Avec un pont plus ancien, le package marche comme avant, sans ce contrôle. **L'image du pont d'abord, le package ensuite.**
 - Pont en 0.4.1 pour ce package (recalcul en semaine, période dans la notification). Avec un pont plus ancien, le bouton un autre jour calcule encore la semaine suivante.
 - Pont en 0.2.3 au moins (en 0.2.2, le bouton « Recalculer » de la notification marche aussi, mais le pont ne retente pas un calcul quand Open-Meteo est en panne ; en 0.2.1, la notification n'a ni météo ni mm ; `MISE-EN-SERVICE.md`, § M) : `sensor.pont_otf_plan_semaine` et `button.pont_otf_recalculer_plan` existent.
 - L'application Home Assistant du téléphone, et l'intégration Solem (`solem_irrigation`), 0.12.0 ou plus pour envoyer les jours : `sensor.<programmateur>_programmation` existe, avec l'attribut `programs`. Autre nom : `capteur_programmation` dans `config/solem.yaml`.

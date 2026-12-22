@@ -36,7 +36,7 @@ D'après la documentation de HA (lue le 22/12), l'entité MQTT `time` existe dep
 
 ## 2. Ce qui reste dans les fichiers
 - `solem.yaml` : interrupteurs, noms exacts des programmes, stations, capteurs, exclusions, `choix_jours`, `minutes_min`, seuils du mercredi, infiltration.
-- `zones.yaml` : vannes, jardins, systèmes, **intensités**, `surface_m2`, semis directs.
+- `zones.yaml` : vannes, jardins, systèmes, **intensités**, `surface_m2`, semis directs. (Suite du lot 29, 0.11.0 : la durée de la levée, le type d'arrosage par programme et l'option engrais verts se règlent aussi dans HA.)
 - `especes.yaml`, `methodes.yaml`, `sol.yaml` : rien ne bouge.
 - `.env` : jamais dans HA.
 

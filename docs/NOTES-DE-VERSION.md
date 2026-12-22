@@ -1,5 +1,17 @@
 # Notes de version
 
+## 0.11.0 (décembre 2026) : levée, type d'arrosage et engrais verts réglables
+- **Durée de la micro-aspersion après un semis direct : 14 jours par défaut** (21 avant), réglable dans `config/zones.yaml` (`jours`) et dans Home Assistant (« Levée des semis directs : durée »).
+- **Type d'arrosage par programme, dans Home Assistant** : « Selon le fichier », aspersion, micro-aspersion, pendulaires, goutte-à-goutte, serres comprises. Par vanne : `systeme` dans le fichier, comme avant.
+- **Intensité par vanne** (nouveau, `intensites`) : une mesure faite sur une vanne passe devant le tableau `systemes`.
+- **Station en partie en levée** : la durée suit maintenant les débits des deux parts. Elle est raccourcie pour qu'aucune planche ne reçoive plus de 120 % du besoin (`exces_max_pct: 20`, valeur prudente à confirmer). Les autres planches reçoivent moins : le plan dit combien. Débit mesuré d'une planche : `debits_l_h` ; sinon les intensités du fichier.
+- **Changement : les engrais verts ne sont plus arrosés.** Leurs planches sortent du calcul dès le semis. Pour retrouver la règle d'avant : `arroser_engrais_verts: true`, ou l'interrupteur dans Home Assistant.
+- Le calcul du Kc du jour et le passage de 02 h 30 suivent aussi les réglages faits dans Home Assistant.
+- Tableau de bord : une carte de plus, « Cultures et types d'arrosage ». Package du plan : inchangé.
+- Rien ne change dans l'envoi à Solem.
+- Mise à jour, **dans cet ordre** : l'image (`MISE-EN-SERVICE.md`, § J), puis `config/zones.yaml` (une version plus ancienne refuse les nouvelles clés), puis le tableau de bord.
+- **Jamais essayé dans un vrai Home Assistant.** Pas relu. Paquet NAS pas publié avec ce lot.
+
 ## Décembre 2026, sans nouvelle version du pont : tableau de bord « Irrigation »
 - **Nouveau modèle** `docs/ha/carte_irrigation.exemple.yaml` : plan proposé (jours, heures, minutes), besoin et ETM par vanne, à blanc ou en réel, alertes, réglages. Pose : `docs/ha/CARTE-IRRIGATION.md`.
 - Cartes natives seulement, affichage seul pour l'eau. Demande le pont 0.10.0, le package du plan et Home Assistant 2026.5 ou plus récent.
