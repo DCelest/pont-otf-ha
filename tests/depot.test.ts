@@ -414,6 +414,7 @@ describe('export et import', () => {
   it("un import qui retire une interdiction le dit, à blanc comme en vrai ; un rangement abîmé se répare par un import", async () => {
     const d = racine();
     const f = exporter(lieu(d)).fichier;
+    expect(importer(lieu(d), f, true).ecarts).toEqual([]);
     regler(d, { plage_de: '12:00', plage_a: '14:00', plage_active: 'ON' });
     const attendu = /INTERDICTIONS D'ARROSER : .*plage interdite : 12:00.* → .*plage interdite : aucune/;
     expect(importer(lieu(d), f, true).ecarts[0]).toMatch(attendu);

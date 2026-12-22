@@ -99,6 +99,11 @@ Une culture sur jardin entier **compte dans le Kc de la vanne du jardin**. Les c
 - `donnees/config/` présent mais illisible : pas de calcul, une alerte ; jamais un retour à `config/` sans qu'on le demande.
 - Export : `{ format, version, cree_le, source, config, reglages, bilan }`, un fichier JSON, aucun secret.
 
+## 4 ter. La page « Réglages » (session 9b, lecture seule)
+- `src/page/` : module HTTP de Node, GET et HEAD, liste fixe de pages, liens relatifs, aucun script ; relit la config à chaque demande avec les mêmes contrôles que le plan. Un fichier en erreur est dit sur l'accueil, les autres écrans restent.
+- Portes : `ha` (seulement le Supervisor, avec un utilisateur connecté) ou `essai` (127.0.0.1, refusée en prod). La boucle du pont ne la lance pas.
+- `deploiement/application-ha/` : application HA d'essai, la page seule ; données dans `/data/pont` ; export déposé (`a-importer.json`) importé au démarrage.
+
 ## 5. Kc du jour
 Commande : `npm run kc -- AAAA-MM-JJ` (sans date : aujourd'hui). Elle lit le plan (cache ou lecture), `zones.yaml` (faux plan : `config/zones.exemple.yaml`), `especes.yaml` et `methodes.yaml` (sinon leurs exemples), affiche le Kc de chaque vanne, les lignes « à traiter » et les informations ; elle ne publie rien.
 

@@ -26,7 +26,8 @@ const motifs: Array<{ nom: string; re: RegExp; sauf?: string }> = [
   { nom: 'prénom d\'auteur repris (2)', re: /nicola[s]/i, sauf: 'NOTICE' },
   { nom: 'IP privée 192.168.x.x', re: /\b192\.168\.\d{1,3}\.\d{1,3}\b/ },
   { nom: 'IP privée 10.x.x.x', re: /\b10\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/ },
-  { nom: 'IP privée 172.16 à 31', re: /\b172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}\b/ },
+  // Sauf l'adresse du Supervisor, la même dans toutes les installations de Home Assistant (documentation publique, « ingress »).
+  { nom: 'IP privée 172.16 à 31', re: /\b(?!172\.30\.32\.2\b)172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}\b/ },
   { nom: 'IP Tailscale 100.64 à 127', re: /\b100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b/ },
   { nom: 'chemin de compte Windows', re: /[A-Za-z]:\\Users\\/i },
   { nom: 'adresse mail (hors noreply GitHub)', re: /\b[\w.+-]+@(?!users\.noreply\.github\.com)[\w-]+(\.[\w-]+)+\b/ },

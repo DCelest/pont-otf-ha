@@ -1,5 +1,11 @@
 # Notes de version
 
+## 0.13.0 (décembre 2026) : page « Réglages » en lecture seule, à essayer
+- **Page « Réglages »** : accueil avec ce qui est à vérifier, semaine, vannes, programmes, types d'arrosage, sol, cultures, saison, versions. Rien ne se modifie, aucun script, rien d'Internet.
+- **Sur le PC** : `npm run page`. **Dans Home Assistant** : une application d'essai qui ne sert que cette page, sans aucun mot de passe. Guide : `docs/ha/PAGE-REGLAGES.md`.
+- **Le conteneur du NAS ne change pas** : il ne lance pas la page et n'ouvre aucun port. Rien à mettre à jour sur le NAS pour cette version.
+- **Jamais essayé dans un vrai Home Assistant.** Relu (sécurité).
+
 ## 0.12.0 (décembre 2026) : les réglages peuvent vivre dans donnees/config/, avec des versions
 - **Rien ne change sans rien faire** : tant que `npm run reglages -- migrer` n'est pas lancé, `config/` et les réglages de Home Assistant servent comme en 0.11.0.
 - **Migration à la demande** : copie `config/*.yaml` dans `donnees/config/`, y pose les réglages faits dans HA, calcule la config avant et après, et s'arrête à la première différence. Les fichiers de `config/` ne sont ni modifiés ni effacés ; ensuite ils ne sont plus lus, et un changement dedans est signalé.

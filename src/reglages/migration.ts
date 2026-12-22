@@ -232,8 +232,9 @@ function enService(l: Lieu): { effectifs: ReglageEffectif[]; interdictions: stri
   try {
     const depot = dossierActif(l.racine, l.source) !== null;
     const textes = depot ? lireActuelle(l.racine) : lireFichiers(l).textes;
-    const c = controler(textes, lireMemoire(l.racine, l.environnement, depot), null, depot);
-    return { effectifs: c.effectifs, interdictions: c.calculee.interdictions, textes };
+    // Mêmes libellés des deux côtés : la config en service est présentée comme si elle était déjà rangée.
+    const c = preparer(textes, lireMemoire(l.racine, l.environnement, depot), null, depot);
+    return { effectifs: c.effectifs, interdictions: c.avant.interdictions, textes: c.textes };
   } catch {
     return null;
   }

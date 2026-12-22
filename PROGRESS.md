@@ -2,7 +2,8 @@
 
 Une page. L'historique des lots, mot pour mot, est dans `docs/PROGRESS-ARCHIVE.md` : à ouvrir seulement pour retrouver un détail.
 
-## Où on en est (22/12/2026, version 0.12.0)
+## Où on en est (22/12/2026, version 0.13.0)
+- **Session 9b codée** (0.13.0, relue) : page en lecture seule (`src/page/`), `npm run page` sur le PC, application HA d'essai qui ne sert que la page (`npm run application-ha`, `docs/ha/PAGE-REGLAGES.md`). Le pont et le conteneur du NAS ne changent pas. Relecture sécurité : 3 bloquants et 4 « à corriger » traités, **corrections non relues**. Image construite et démarrée dans Docker sur le PC (80 Mo, sans droits). **Reste l'essai réel** dans HA, sur téléphone et à distance.
 - **Session 9a faite** (0.12.0, relue ; 2 bloquants et 3 « à corriger » traités, **corrections non relues**) : les réglages peuvent vivre dans `donnees/config/`, avec versions, annulation, export, import (`src/reglages/depot.ts`, `migration.ts`, `commande.ts` ; `docs/MISE-EN-SERVICE.md` § P). **Sans `npm run reglages -- migrer`, rien ne change.** Rien n'a tourné sur le NAS ni dans un vrai Home Assistant.
 - **Lots 27a (vérifications sur place) : à faire par le maraîcher.** 27b, 27c, **27c-bis** (eau coulée après minuit comptée, départs réels lus dans Solem par l'historique HA, nuit ajoutée si la chaîne ne tient plus) et **27d** (envoi complet par HA) : faits, relus.
 - 27d n'a **jamais tourné dans un vrai Home Assistant** : simulé (Jinja, services remplacés), aucun envoi réel fait.
@@ -14,7 +15,7 @@ Une page. L'historique des lots, mot pour mot, est dans `docs/PROGRESS-ARCHIVE.m
 - Commits non poussés : le maraîcher pousse lui-même.
 
 ## Prochaine action exacte
-**Code : session 9b** (page en lecture seule, application HA, relecture sécurité), seulement quand on le demande. Commencer par : le serveur HTTP de Node (éteint par défaut), `definitions()` et `versions()` pour les écrans, puis les fichiers de l'application HA.
+**Essai de 9b par le maraîcher** (`docs/ha/PAGE-REGLAGES.md`). Réussi : déménagement du pont dans l'application (jetons, service MQTT, détection de deux ponts), puis 9c, quand on le demande. Raté : porte B de PROPOSITION-9. **Avant 9c** : qui peut modifier (HA ne dit pas à l'application qui est administrateur).
 **Sur place** : le maraîcher vérifie que HA est en 2026.5 ou plus, met en service la 0.11.0 (image, puis `config/zones.yaml`, puis package : `docs/ha/PLAN-SEMAINE.md`), fait « L'essayer (à blanc) » des réglages, une semaine **à blanc**, puis « Premier envoi réel d'un programme complet ». Ses retours font le lot suivant. La migration de 9a attend la fin de cette semaine à blanc.
 Après la pose du package : poser le tableau de bord « Irrigation » (`docs/ha/CARTE-IRRIGATION.md`) et répondre aux 4 questions de `docs/PROPOSITION-CARTE.md`.
 
