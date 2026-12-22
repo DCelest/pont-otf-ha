@@ -559,6 +559,8 @@ describe('programmes réels de Solem (lot 27c-bis)', () => {
     const l = lus(etatP(AVANT, [P()]), { ...etatP('2027-06-09T10:00:00+00:00', undefined), state: 'unavailable', attributes: {} });
     expect(departsReels(l, 'Nuit', '2027-06-10')).toEqual(['22:00']);
     expect(departsReels(lus(etatP(AVANT, [P({ start_times: ['25:00'] })])), 'Nuit', '2027-06-07')).toBeNull();
+    // Jours absents ou écrits autrement : pas connu, jamais « aucun départ ».
+    for (const days of [undefined, ['lundi'], [1]]) expect(departsReels(lus(etatP(AVANT, [P({ days })])), 'Nuit', '2027-06-07')).toBeNull();
   });
   it('lecture : 401, réseau ou réponse illisible → null (la config sert) ; faux fichier absent → null', async () => {
     const d = { source: 'vrai' as const, env: { HA_URL: HA, HA_JETON: JETON }, racine: racine(), entites: ['sensor.poiriers_programmation'], debut: DEBUT, fin: FIN };

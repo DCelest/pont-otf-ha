@@ -180,7 +180,9 @@ describe('choix des nuits', () => {
   });
   it('nuit déjà ajoutée pour un besoin au plafond, et toujours trop longue : pas une seconde', () => {
     // 40 mm : 150 min au plafond × 4 = 600 min, même à 2 nuits.
-    expect(choisir(quatre(40), RESTE).refus).toContain('600 min');
+    const r = choisir(quatre(40), RESTE);
+    expect(r.refus).toBe('la chaîne de nuit durerait 600 min, 450 au plus de 22:00 à 05:30, même avec une nuit de plus que celles de la semaine');
+    expect(r.alertes).toEqual([expect.stringContaining('non proposées')]);
   });
 });
 
@@ -361,6 +363,12 @@ describe('avec le bilan du sol', () => {
     expect(sans.besoin_mm! - avec.besoin_mm!).toBeCloseTo(6, 6);
     // Mercredi soir : 60 + 4 (ETM) − 5 (pluie prévue × 0,5) − 6.
     expect(avec.manque_prevu_mm![0]).toBeCloseTo(53, 6);
+  });
+  it('lot 27c-bis : le suivi commence le jour du calcul (sol plein au matin), 6 mm coulés ce jour-là : 0 − 6 + 4 = 0 le soir', () => {
+    const o = { debut: '2027-06-13T05:00:00.000Z', fin: '2027-06-13T05:40:00.000Z', mm: 6 };
+    const depart = (b: BilanSol) => vanne(plan({ bilan: b }), 'valve.pruniers').manque_depart_mm;
+    expect(depart(bilan('2027-06-13', '2027-06-13', 0))).toBeCloseTo(4, 6);
+    expect(depart(avecEau(bilan('2027-06-13', '2027-06-13', 0), { mm: 6, ouvertures: [o] }))).toBeCloseTo(0, 6);
   });
   it('lot 27c-bis : eau du jour inconnue, manque de départ inconnu (jamais 0) ; plus d\'eau que de manque : 0, pas négatif', () => {
     const inconnue = vanne(plan({ bilan: avecEau(bilan('2027-06-13', '2027-06-12', 36), { mm: null, raison: 'indisponible au départ de 00:34' }) }), 'valve.pruniers');

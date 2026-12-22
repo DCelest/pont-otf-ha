@@ -194,8 +194,9 @@ export function lireReponseProgrammes(json: unknown, entites: string[]): Record<
       if (typeof instant !== 'string' || !Number.isFinite(Date.parse(instant)) || !Array.isArray(programs)) continue;
       const programmes = (programs as Array<Record<string, unknown> | null>).flatMap((p): ProgrammeLu[] => {
         const heures = textes(p?.start_times);
-        const jours = p?.days === undefined ? [] : textes(p.days);
-        if (!p || typeof p.name !== 'string' || typeof p.type !== 'string' || !heures?.every((h) => /^([01]\d|2[0-3]):[0-5]\d$/.test(h)) || !jours) return [];
+        // Sans jours lisibles, un programme de la semaine n'est pas « aucun départ » mais « pas connu ».
+        const jours = p?.days === undefined && p?.type !== 'weekly' ? [] : textes(p?.days);
+        if (!p || typeof p.name !== 'string' || typeof p.type !== 'string' || !heures?.every((h) => /^([01]\d|2[0-3]):[0-5]\d$/.test(h)) || !jours?.every((j) => /^(mon|tue|wed|thu|fri|sat|sun)$/.test(j))) return [];
         return [{ nom: p.name, actif: p.enabled !== false, type: p.type, jours, heures }];
       });
       lus.push({ instant: new Date(Date.parse(instant)).toISOString(), programmes });
