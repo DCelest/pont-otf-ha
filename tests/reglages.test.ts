@@ -116,6 +116,54 @@ describe('une valeur reçue', () => {
   });
 });
 
+describe('heures, plage et jours interdits (8b)', () => {
+  it('seuls les réglages utilisés sont montrés ; chaque discovery est permise, chaque « …/set » refusé', () => {
+    expect(banc(SOLEM).defs().map((d) => d.id)).toEqual(['heure_limite']);
+    const defs = banc(solemPont()).defs();
+    const ids = defs.map((d) => d.id);
+    expect(ids).toEqual(expect.arrayContaining(['debut_jour', 'heure_limite', 'debut_nuit', 'fin_nuit', 'plage_de', 'plage_a', 'plage_active', 'interdit_lundi', 'interdit_dimanche']));
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const d of defs) {
+      expect([d.id, sujetPermis(prod, discoveryReglage(prod, d).sujet), sujetPermis(prod, `pont-otf/reglage/${d.id}`), sujetPermis(prod, sujetReglageSet(prod, d.id))]).toEqual([d.id, true, true, false]);
+    }
+    const sansNuit = solemPont();
+    delete sansNuit.enchainement.nuit;
+    sansNuit.enchainement.exclus = SOLEM.enchainement.exclus;
+    expect(banc(sansNuit).defs().some((d) => d.id.endsWith('_nuit'))).toBe(false);
+    expect(defs.find((d) => d.id === 'plage_active')!.nom).toContain("n'arrête pas Solem");
+  });
+  it('jour, limite et nuit se contrôlent ensemble', () => {
+    const b = banc(solemPont());
+    expect(b.mettre('fin_nuit', '09:30').incomplet).toBe(true);
+    expect(b.appliquer().solem!.enchainement!.nuit!.fin).toBe('05:30');
+    expect(b.mettre('debut_jour', '10:00').incomplet).toBe(false);
+    expect(b.appliquer().solem!.enchainement).toMatchObject({ debut: ['10:00'], nuit: { fin: '09:30' } });
+  });
+  it('plage : sans heures, activation refusée ; réglée, elle compte tout de suite ; jamais de brouillon', () => {
+    const b = banc(solemPont());
+    expect(etatMqtt(b.un('plage_de'), b.montre('plage_de'))).toBe('00:00:00');
+    expect(b.mettre('plage_active', 'ON').refus).toContain("régler d'abord");
+    b.mettre('plage_de', '10:00');
+    b.mettre('plage_a', '18:00');
+    expect(b.appliquer().solem!.enchainement!.plage_interdite).toEqual({ de: '10:00', a: '18:00', active: false });
+    expect(b.mettre('plage_active', 'ON')).toMatchObject({ refus: null, incomplet: false });
+    expect(b.appliquer().solem!.enchainement!.plage_interdite!.active).toBe(true);
+    expect(b.mettre('plage_a', '10:00').refus).toContain('égales');
+    expect(b.montre('plage_a')).toBe('18:00');
+  });
+  it('jours interdits : ajoutés ou retirés un par un ; le septième est refusé', () => {
+    const s = solemPont();
+    s.frequence.jours_interdits = ['dimanche'];
+    const b = banc(s);
+    expect([b.montre('interdit_dimanche'), b.montre('interdit_lundi')]).toEqual([true, false]);
+    b.mettre('interdit_dimanche', 'OFF');
+    for (const j of ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']) expect(b.mettre(`interdit_${j}`, 'ON').refus).toBeNull();
+    expect(b.appliquer().solem!.frequence!.jours_interdits).toHaveLength(6);
+    expect(b.mettre('interdit_dimanche', 'ON').refus).toContain('au moins un jour');
+    expect(b.mettre('interdit_lundi', 'oui').refus).toBe('ON ou OFF est attendu');
+  });
+});
+
 describe('la mémoire', () => {
   it('fichier absent : rien ; abîmé ou de forme inconnue : pas de plan, jamais « aucun réglage »', async () => {
     const d = racine();

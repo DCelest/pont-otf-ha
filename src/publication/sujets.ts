@@ -53,7 +53,8 @@ export const sujetReglages = (env: Environnement) => `${env.racine}/reglages`;
 export const sujetEcouteReglages = (env: Environnement) => `${env.racine}/reglages_ecoute`;
 /** Les seules entités réglables, une famille par ligne, avec leur genre. Rien d'autre ne se publie comme réglage. */
 const REGLAGES_PERMIS: ReadonlyArray<[GenreEntite, string]> = [
-  ['time', 'heure_limite'],
+  ['time', 'heure_limite|debut_jour|debut_nuit|fin_nuit|plage_de|plage_a'],
+  ['switch', 'plage_active|interdit_(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)'],
   ['button', 'revenir_au_fichier'],
 ];
 

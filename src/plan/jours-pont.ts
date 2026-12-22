@@ -12,6 +12,7 @@
 import { BESOIN_NUL_MM, dureeParDepart } from './besoin.ts';
 import { jourSemaine, type JourSemaine } from './departs.ts';
 import { heure, minutes } from './enchainement.ts';
+import { debutQuiIrait, minutesDansPlage, plageLisible, type Plage } from './plage.ts';
 import { joursPermis, joursStation, plafondStation, plusLongEcart, trierJours, type JoursStation, type ReglagesFrequence, type RegleJours } from './frequence.ts';
 
 export type StationPont = {
@@ -71,6 +72,10 @@ export type EntreeChoix = {
   debut: string;
   marge_min: number;
   heure_limite: string | null;
+  /** Lot 29 : plage interdite en vigueur ; absente ou `null` : aucune. */
+  plage?: Plage | null;
+  /** Lot 29 : début le plus tôt permis (fin de la nuit), pour dire l'heure qui irait ; absent : minuit. */
+  debut_min?: string;
   /** Nombre de jours où une station du programme passerait au-delà de l'eau facile avec ces jours et ces durées. */
   joursAuDela: (cle: string, jours: JourSemaine[], durees: Map<number, number>) => number;
 };
@@ -164,9 +169,10 @@ export function choisirJours(e: EntreeChoix): ResultatChoix {
     const totaux = proposes().map((p) => calculer(p, etats.get(p.cle)!, etats.get(p.cle)!.jours).total).filter((t) => t > 0);
     return minutes(e.debut) + totaux.reduce((a, b) => a + b, 0) + e.marge_min * Math.max(0, totaux.length - 1);
   };
+  const dansPlage = (f: number) => minutesDansPlage(e.plage ?? null, minutes(e.debut), f);
   const tropLong = () => {
     const f = fin();
-    return f >= 24 * 60 || (e.heure_limite !== null && f > minutes(e.heure_limite));
+    return f >= 24 * 60 || (e.heure_limite !== null && f > minutes(e.heure_limite)) || dansPlage(f) > 0;
   };
   const unDePlus = (p: ProgrammePont): JourSemaine[] | null => {
     const { jours } = etats.get(p.cle)!;
@@ -193,10 +199,12 @@ export function choisirJours(e: EntreeChoix): ResultatChoix {
   }
   if (tropLong()) {
     const f = fin();
-    const quand = f >= 24 * 60 ? 'après minuit' : `à ${heure(f)}, après l'heure limite ${e.heure_limite}`;
+    const horsJournee = f >= 24 * 60 || (e.heure_limite !== null && f > minutes(e.heure_limite));
+    const quand = f >= 24 * 60 ? 'après minuit' : horsJournee ? `à ${heure(f)}, après l'heure limite ${e.heure_limite}` : `à ${heure(f)}, avec ${dansPlage(f)} min dans la plage interdite (${plageLisible(e.plage!)})`;
     const refus = `la chaîne de jour finirait ${quand}, ${enCours.size ? 'même en arrosant tous les jours permis' : 'avec les jours déjà choisis pour la semaine'}`;
     for (const etat of etats.values()) if (etat.statut === 'propose' || etat.statut === 'a_zero') Object.assign(etat, { statut: 'refuse', jours: [], pourquoi: null });
-    alertes.push(`Jours et heures non proposés : ${refus}. Solem garde ses programmes.`);
+    const conseil = debutQuiIrait(e.plage ?? null, minutes(e.debut), f - minutes(e.debut), minutes(e.debut_min ?? '00:00'), e.heure_limite === null ? 24 * 60 - 1 : minutes(e.heure_limite));
+    alertes.push(`Jours et heures non proposés : ${refus}. ${conseil}. Solem garde ses programmes.`);
     return { etats, refus, alertes };
   }
 

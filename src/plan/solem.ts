@@ -58,7 +58,11 @@ export type ReglagesEnchainement = {
   heure_limite: string | null;
   /** Lot 27c : la chaîne de nuit des vergers (seulement avec `choix_jours: pont`) ; absente : pas de chaîne de nuit. */
   nuit?: ReglagesNuit;
+  /** Lot 29 : restriction d'eau, la même tous les jours, pour toutes les chaînes (seulement avec `choix_jours: pont`). Absente : aucune. */
+  plage_interdite?: PlageInterdite;
 };
+/** `de` et `a` peuvent rester vides tant que la plage n'est pas active. */
+export type PlageInterdite = { de: string | null; a: string | null; active: boolean };
 /** Lot 27c (docs/PROPOSITION-7.md § 3.2) : programmes de nuit, à la suite, entre `debut` (le soir) et `fin` (le matin). */
 export type ReglagesNuit = { ordre: RefProgramme[]; debut: string; fin: string; marge_min: number };
 export type Solem = {
@@ -210,6 +214,11 @@ export function validerSolem(brut: unknown, vannesConnues: string[]): Validation
   if (erreurs.length || !reglages) return { solem: null, erreurs, avertissements };
   // Lot 27c : sans « choix_jours: pont », les programmes de nuit restent en observation, comme avant (retour en arrière en une ligne).
   let blocEnchainement: unknown = brut.enchainement;
+  // Lot 29 : une restriction d'eau n'est jamais ignorée sans le dire. En jours déclarés, le pont ne tient pas la plage.
+  const plage = estObjet(blocEnchainement) ? (blocEnchainement.plage_interdite ?? null) : null;
+  if (!pont && plage !== null && !(estObjet(plage) && plage.active === false)) {
+    return { solem: null, erreurs: ['« enchainement: plage_interdite » demande « choix_jours: pont » (ou « active: false »).'], avertissements };
+  }
   if (!pont && refsDeNuit(blocEnchainement).length) {
     const { nuit: _nuit, exclus, ...reste } = blocEnchainement as Record<string, unknown>;
     blocEnchainement = { ...reste, exclus: [...(Array.isArray(exclus) ? (exclus as unknown[]) : []), ...refsDeNuit(brut.enchainement)] };
@@ -302,6 +311,7 @@ export function lireEnchainement(v: unknown, programmes: ProgrammeSolem[]): { re
   const ordre = lireRefs(v.ordre, 'ordre', programmes, erreurs);
   const exclus = lireRefs(v.exclus, 'exclus', programmes, erreurs);
   const nuit = lireNuit(v.nuit, programmes, erreurs);
+  const plage = lirePlage(v.plage_interdite, erreurs);
   const vus = new Set<string>();
   for (const r of [...ordre, ...exclus, ...(nuit?.ordre ?? [])]) {
     if (vus.has(cleRef(r))) erreurs.push(`${nomRef(r)} est cité deux fois (ordre, exclus ou nuit)`);
@@ -328,7 +338,7 @@ export function lireEnchainement(v: unknown, programmes: ProgrammeSolem[]): { re
     erreurs.push(`« debut » vide et ${nomRef(ordre[0]!)} n'a pas d'heure de départ : donner « debut »`);
   }
   if (erreurs.length) return { reglages: null, erreurs };
-  return { reglages: { ordre, exclus, marge_min: marge as number, debut, heure_limite: limite as string | null, ...(nuit ? { nuit } : {}) }, erreurs };
+  return { reglages: { ordre, exclus, marge_min: marge as number, debut, heure_limite: limite as string | null, ...(nuit ? { nuit } : {}), ...(plage ? { plage_interdite: plage } : {}) }, erreurs };
 }
 
 /** Les programmes nommés dans « nuit: ordre », même si le reste du bloc est faux ou coupé (lecture tolérante). */
@@ -336,6 +346,25 @@ function refsDeNuit(v: unknown): RefProgramme[] {
   const nuit = estObjet(v) ? v.nuit : undefined;
   const ordre: unknown = estObjet(nuit) ? nuit.ordre : undefined;
   return Array.isArray(ordre) ? ordre.filter((r: unknown): r is RefProgramme => estObjet(r) && typeof r.interrupteur === 'string' && typeof r.programme === 'string') : [];
+}
+
+/** Le bloc `enchainement: plage_interdite` (lot 29). Absent : aucune plage. */
+function lirePlage(v: unknown, erreurs: string[]): PlageInterdite | null {
+  if (v === undefined || v === null) return null;
+  if (!estObjet(v) || typeof v.active !== 'boolean') {
+    erreurs.push('« plage_interdite » s\'écrit { de: "HH:MM", a: "HH:MM", active: true ou false }');
+    return null;
+  }
+  const { de = null, a = null, active } = v;
+  for (const k of Object.keys(v)) if (!['de', 'a', 'active'].includes(k)) erreurs.push(`« plage_interdite » : réglage inconnu « ${k} » (permis : de, a, active)`);
+  const heureOuVide = (h: unknown): h is string | null => h === null || (typeof h === 'string' && HEURE.test(h));
+  if (!heureOuVide(de) || !heureOuVide(a)) {
+    erreurs.push('« plage_interdite » : « de » et « a » sont des heures HH:MM');
+    return null;
+  }
+  if (active && (de === null || a === null)) erreurs.push('« plage_interdite » active : régler d\'abord les heures « de » et « à »');
+  else if (active && de === a) erreurs.push(`« plage_interdite » active : « de » et « à » sont égales (${de})`);
+  return { de, a, active };
 }
 
 /** Le bloc `enchainement: nuit` (lot 27c). Absent : pas de chaîne de nuit. */

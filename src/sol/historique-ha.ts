@@ -169,9 +169,18 @@ export function lireReponseHistorique(json: unknown, entites: string[]): Record<
 }
 
 /** Un programme de Solem tel que HA le montre (attribut `programs` du capteur de programmation). */
-export type ProgrammeLu = { nom: string; actif: boolean; type: string; jours: string[]; heures: string[] };
+export type ProgrammeLu = { nom: string; actif: boolean; type: string; jours: string[]; heures: string[]; /** Lot 29 : somme des durées des stations, budget eau compris (min) ; `null` : inconnue. */ duree_min: number | null };
 /** Les programmes d'un programmateur à partir de cet instant. */
 export type ProgrammesLus = { instant: string; programmes: ProgrammeLu[] };
+
+/** Lot 29 : `durations` (station → minutes) et `water_budget` (%). Une valeur illisible : durée inconnue, jamais 0. */
+function dureeLue(p: Record<string, unknown>): number | null {
+  const d = p.durations;
+  const budget = p.water_budget ?? 100;
+  if (d === null || typeof d !== 'object' || Array.isArray(d) || typeof budget !== 'number' || !(budget >= 0)) return null;
+  const valeurs = Object.values(d);
+  return valeurs.length && valeurs.every((x): x is number => typeof x === 'number' && x >= 0) ? Math.ceil((valeurs.reduce((a, b) => a + b, 0) * budget) / 100) : null;
+}
 
 const textes = (v: unknown): string[] | null => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? v : null);
 
@@ -197,7 +206,7 @@ export function lireReponseProgrammes(json: unknown, entites: string[]): Record<
         // Sans jours lisibles, un programme de la semaine n'est pas « aucun départ » mais « pas connu ».
         const jours = p?.days === undefined && p?.type !== 'weekly' ? [] : textes(p?.days);
         if (!p || typeof p.name !== 'string' || typeof p.type !== 'string' || !heures?.every((h) => /^([01]\d|2[0-3]):[0-5]\d$/.test(h)) || !jours?.every((j) => /^(mon|tue|wed|thu|fri|sat|sun)$/.test(j))) return [];
-        return [{ nom: p.name, actif: p.enabled !== false, type: p.type, jours, heures }];
+        return [{ nom: p.name, actif: p.enabled !== false, type: p.type, jours, heures, duree_min: dureeLue(p) }];
       });
       lus.push({ instant: new Date(Date.parse(instant)).toISOString(), programmes });
     }

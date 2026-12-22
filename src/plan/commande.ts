@@ -22,6 +22,7 @@ import type { Appel } from '../zones/commandes.ts';
 import { lireYaml } from '../zones/commun.ts';
 import { calculerPlan, lundiDe, planEnErreur, typeDuJour, type OrigineCalcul, type PlanSemaine, type TypePlan } from './calcul.ts';
 import { discoveryPlanCommune, etatSansPlan, EXPIRE_PLAN_S, messagesPlan } from './messages.ts';
+import { alertesPlage } from './plage.ts';
 import { appliquerReglages, lireMemoire } from '../reglages/memoire.ts';
 import { lignesBilan, preparerBilanSol, retenirBilanPublie, type DemandeBilan, type EntreesBilan } from '../sol/commande.ts';
 import type { BilanSol } from '../sol/calcul.ts';
@@ -275,6 +276,8 @@ export async function preparerPlanDetail(d: DemandePlan): Promise<{ plan: PlanSe
     });
     const age = (maintenant.getTime() - Date.parse(plan.lueLe)) / 3_600_000;
     if (age > AGE_PLAN_OTF_ALERTE_H) resultat.alertes.unshift(`Plan OTF lu le ${plan.lueLe} (plus de ${AGE_PLAN_OTF_ALERTE_H} h) : les Kc peuvent être dépassés.`);
+    // Lot 29 : la restriction d'eau d'abord (la fin d'une longue notification peut être coupée).
+    resultat.alertes.unshift(...alertesPlage(v.solem, lu.programmesLus ?? null));
     resultat.alertes.push(...v.alertes);
     resultat.alertes.push(...v.avertissements.map((a) => `${nomSolem} : ${a}`));
     resultat.origine = d.origine ?? null;

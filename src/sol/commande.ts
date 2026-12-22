@@ -24,7 +24,7 @@ import { intensiteVanne } from '../zones/intensite.ts';
 import { arrosagesDesJours, departsReels, ouverteDepuis, type ArrosagesJour } from './arrosages.ts';
 import { bilanEnErreur, calculerBilanSol, jeuDuSol, type BilanSol } from './calcul.ts';
 import { validerSol } from './config.ts';
-import { lireHistorique, lireProgrammes, lireSourceHistorique, type RequeteHa } from './historique-ha.ts';
+import { lireHistorique, lireProgrammes, lireSourceHistorique, type ProgrammesLus, type RequeteHa } from './historique-ha.ts';
 import { ajouterAuJournal, fusionner, lireDebutSuivi, lireJour, retenirDebutSuivi, type JourJournal, type Sources, type VanneJournal } from './journal.ts';
 import { fichierBilanPublie, messagesBilan } from './messages.ts';
 
@@ -39,6 +39,8 @@ export type EntreesBilan = {
   meteo?: Meteo | null;
   /** Pourquoi le plan OTF ou la config n'ont pas pu être lus. */
   erreur?: string;
+  /** Lot 29, rempli par le bilan : les programmes réels de Solem par capteur ; `null` ou absent : pas lus. */
+  programmesLus?: Record<string, ProgrammesLus[]> | null;
 };
 
 export type DemandeBilan = {
@@ -110,6 +112,7 @@ export async function preparerBilanSol(d: DemandeBilan): Promise<BilanSol> {
     const programmesSuivis = d.entrees.solem?.programmes ?? [];
     const capteurs = [...new Set(programmesSuivis.flatMap((p) => capteurProgrammation(p) ?? []))];
     const programmesLus = historique.statut === 'lu' && capteurs.length ? await lireProgrammes({ ...demande, entites: capteurs }) : null;
+    d.entrees.programmesLus = programmesLus;
     const reelsDe = (p: Solem['programmes'][number], jour: string) => departsReels(programmesLus?.[capteurProgrammation(p) ?? ''], p.programme, jour);
     if (sourceHa === 'vrai' && historique.statut === 'lu') {
       const jours = luAujourdhui ? [...relus, d.date] : relus;

@@ -233,6 +233,13 @@ const vanne = (p: PlanSemaine, e: string) => p.vannes.find((v) => v.vanne === e)
 const nuits = (p: PlanSemaine) => p.envois.filter((x) => x.chaine === 'nuit').map((x) => [x.jours, x.weekdays, x.start_times, x.durations]);
 
 describe('plan entier avec la chaîne de nuit', () => {
+  it('lot 29, plage interdite la nuit : la nuit est refusée, le jour reste proposé', () => {
+    const p = plan({ solem: solem((b) => (b.enchainement.plage_interdite = { de: '21:00', a: '23:00', active: true })) });
+    expect(p.envois.map((x) => x.chaine)).toEqual(['jour']);
+    expect(p.chaine_nuit!.refus).toContain('plage interdite (21:00 → 23:00)');
+    // Début au plus tôt à la fin de la plage, si la chaîne tient avant 05:30.
+    expect(p.alertes.join()).toMatch(/Nuits et heures non proposées.*(au plus tard|au plus tôt|Aucune heure)/);
+  });
   it('besoin 23 mm sur les lignes, 9 mm/h : 2 nuits × 77 min ; 22:00 et 23:17 le soir, 00:34 le lendemain dans Solem', () => {
     // 7 × 5 × 0,8 − 5 = 23 mm ; 150 min = 22,5 mm → 2 nuits ; 23 / 18 h = 76,7 min.
     const p = plan();

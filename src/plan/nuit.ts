@@ -20,6 +20,7 @@ import { bornesDuJour } from '../repris/moteur/moteur-hydrique.mjs';
 import { instantParis } from '../sol/arrosages.ts';
 import { jourSemaine, JOURS_SEMAINE, type JourSemaine } from './departs.ts';
 import { AVANCE_PLAGE_MIN, heure, minutes } from './enchainement.ts';
+import { debutQuiIrait, minutesDansPlage, plageLisible, type Plage } from './plage.ts';
 import { codesJours, ORDRE_JOURS, plusLongEcart, trierJours, type ReglagesFrequence } from './frequence.ts';
 import { dureesDuProgramme, evaluerProgramme, REGLES, type EtatProgramme, type ProgrammePont } from './jours-pont.ts';
 
@@ -77,6 +78,10 @@ export type EntreeNuits = {
   debut: string;
   fin: string;
   marge_min: number;
+  /** Lot 29 : plage interdite en vigueur ; absente ou `null` : aucune. */
+  plage?: Plage | null;
+  /** Lot 29 : début le plus tôt permis (heure limite du jour), pour dire l'heure qui irait ; absent : `debut`. */
+  debut_min?: string;
   /** Nombre de jours où les stations du programme passeraient au-delà de l'eau facile. `depart` : minutes, voir en tête. */
   joursAuDela: (cle: string, nuits: JourSemaine[], durees: Map<number, number>, depart: number) => number;
 };
@@ -151,21 +156,26 @@ export function choisirNuits(e: EntreeNuits): ResultatNuits {
     const ajout = permises.find((j) => !n.includes(j));
     return !gardees.length && ajout ? trierJours([...n, ajout]) : null;
   };
-  for (let plus = uneDePlus(nuits); total(nuits) > permis && plus; plus = uneDePlus(nuits)) {
+  const dansPlage = (n: JourSemaine[]) => minutesDansPlage(e.plage ?? null, minutes(e.debut), minutes(e.debut) + total(n));
+  /** Trop longue pour la nuit, ou dans la plage interdite. */
+  const refusee = (n: JourSemaine[]) => total(n) > permis || dansPlage(n) > 0;
+  for (let plus = uneDePlus(nuits); refusee(nuits) && plus; plus = uneDePlus(nuits)) {
     nuits = plus;
     pourquoi = 'nuit trop courte avec moins de nuits';
   }
   // En semaine, trop longue (durées plus grandes que le dimanche) : une nuit de plus, si elle suffit.
-  if (gardees.length && ajout && total(nuits) > permis && total([...nuits, ajout]) <= permis) {
+  if (gardees.length && ajout && refusee(nuits) && !refusee([...nuits, ajout])) {
     const raison = 'chaîne trop longue pour la nuit';
     nuits = trierJours([...nuits, ajout]);
     pourquoi = `nuits du plan de la semaine, plus ${ajout} (${raison})`;
     ajoutee = `Chaîne de nuit : nuit de ${ajout} ajoutée à celles de la semaine (${raison}).`;
   }
-  if (total(nuits) > permis) {
-    const refus = `la chaîne de nuit durerait ${total(nuits)} min, ${permis} au plus de ${e.debut} à ${e.fin}, ${gardees.length ? (ajout || ajoutee ? 'même avec une nuit de plus que celles de la semaine' : 'avec les nuits déjà choisies pour la semaine') : 'même en arrosant toutes les nuits permises'}`;
+  if (refusee(nuits)) {
+    const ou = total(nuits) > permis ? `${permis} au plus de ${e.debut} à ${e.fin}` : `dont ${dansPlage(nuits)} dans la plage interdite (${plageLisible(e.plage!)})`;
+    const refus = `la chaîne de nuit durerait ${total(nuits)} min, ${ou}, ${gardees.length ? (ajout || ajoutee ? 'même avec une nuit de plus que celles de la semaine' : 'avec les nuits déjà choisies pour la semaine') : 'même en arrosant toutes les nuits permises'}`;
     for (const etat of etats.values()) Object.assign(etat, { statut: 'refuse', jours: [], pourquoi: null });
-    alertes.push(`Nuits et heures non proposées : ${refus}. Solem garde ses programmes de nuit.`);
+    const conseil = debutQuiIrait(e.plage ?? null, minutes(e.debut), total(nuits), minutes(e.debut_min ?? e.debut), minutes(e.debut) + permis);
+    alertes.push(`Nuits et heures non proposées : ${refus}. ${conseil}. Solem garde ses programmes de nuit.`);
     return rien(refus);
   }
   // Dite seulement si la chaîne est proposée.
@@ -187,7 +197,7 @@ export function choisirNuits(e: EntreeNuits): ResultatNuits {
   };
   // Vérification du sol : une nuit de plus, gardée si elle enlève des jours au-delà de l'eau facile.
   const plus = uneDePlus(nuits);
-  if (plus && total(plus) <= permis) {
+  if (plus && !refusee(plus)) {
     const avant = auDela(nuits);
     if (avant > 0 && auDela(plus) < avant) {
       nuits = plus;

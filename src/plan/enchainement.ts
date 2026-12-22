@@ -15,6 +15,7 @@
 //   s'arrête un moment ; deux programmes ne se chevauchent jamais ;
 // - une chaîne qui passe minuit, dépasse l'heure limite, ou dont une vague déborde sur la suivante : aucune heure.
 import { departsDansLaPeriode, type Depuis } from './departs.ts';
+import { minutesDansPlage, plageActive, plageLisible } from './plage.ts';
 import type { ProgrammeSolem, RefProgramme, Solem } from './solem.ts';
 
 /** Ce que l'enchaînement a fait d'un programme de `ordre`. */
@@ -169,13 +170,15 @@ export function enchainer(e: EntreeEnchainement): ResultatEnchainement {
     startTimes.set(cleProgramme(p), departs.map((m) => heure(m % 1440)));
   }
 
-  // Contrôles de la chaîne entière : minuit, heure limite, une vague qui déborde sur la suivante.
+  // Contrôles de la chaîne entière : minuit, heure limite, plage interdite (lot 29, déjà vue au choix des jours), une vague qui déborde sur la suivante.
+  const plage = plageActive(e.solem);
   for (let k = 0; k < vagues.length && !refus; k++) {
     const fin = finVague[k];
     if (fin === null || fin === undefined) continue;
     const quoi = k === 0 ? 'la chaîne' : `la vague de ${vagues[k]}`;
     if (fin >= 24 * 60) refus = `${quoi} finirait après minuit (départ ${vagues[k]}, ${fin - minutes(vagues[k]!)} min en tout)`;
     else if (reglages.heure_limite && fin > minutes(reglages.heure_limite)) refus = `${quoi} finirait à ${heure(fin)}, après l'heure limite ${reglages.heure_limite}`;
+    else if (minutesDansPlage(plage, minutes(vagues[k]!), fin) > 0) refus = `${quoi} (${vagues[k]} → ${heure(fin)}) toucherait la plage interdite (${plageLisible(plage!)})`;
     else if (k + 1 < vagues.length && fin + marge > minutes(vagues[k + 1]!)) refus = `la vague de ${vagues[k]} finirait à ${heure(fin)}, trop tard pour celle de ${vagues[k + 1]} (marge ${marge} min)`;
   }
 

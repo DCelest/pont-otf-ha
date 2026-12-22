@@ -3,6 +3,7 @@
 // Ce qui dit OÙ va l'eau (interrupteurs, programmes, stations, intensités) n'est jamais réglable ici.
 // Identifiants fixés au lot 29 : ne plus les changer (HA garde les entités par `unique_id`).
 import type { Zones } from '../kc/calcul.ts';
+import { ORDRE_JOURS, trierJours } from '../plan/frequence.ts';
 import type { Solem } from '../plan/solem.ts';
 
 export type Genre = 'time' | 'switch' | 'number' | 'select';
@@ -32,13 +33,40 @@ export type Definition = {
 };
 
 const enchainement = (c: Cible) => c.solem.enchainement as Record<string, unknown>;
+const sous = (o: Record<string, unknown>, cle: string) => (o[cle] ??= {}) as Record<string, unknown>;
 
 /** `solem` : le fichier seul, déjà vérifié. */
 export function definitions(solem: Solem, _zones: Zones): Definition[] {
   const sortie: Definition[] = [];
   const e = solem.enchainement;
+  const pont = solem.choix_jours === 'pont';
   if (e) {
+    if (e.debut?.length === 1) {
+      sortie.push({ id: 'debut_jour', genre: 'time', nom: 'Début de la chaîne de jour', icone: 'mdi:clock-start', fichier: e.debut[0]!, groupe: 'heures', poser: (c, v) => { enchainement(c).debut = v; } });
+    }
     sortie.push({ id: 'heure_limite', genre: 'time', nom: 'Heure limite du jour', icone: 'mdi:clock-end', fichier: e.heure_limite, groupe: 'heures', poser: (c, v) => { enchainement(c).heure_limite = v; } });
+    if (e.nuit) {
+      sortie.push({ id: 'debut_nuit', genre: 'time', nom: 'Début de la nuit (vergers)', icone: 'mdi:weather-night', fichier: e.nuit.debut, groupe: 'heures', poser: (c, v) => { sous(enchainement(c), 'nuit').debut = v; } });
+      sortie.push({ id: 'fin_nuit', genre: 'time', nom: 'Fin de la nuit (vergers)', icone: 'mdi:weather-sunset-up', fichier: e.nuit.fin, groupe: 'heures', poser: (c, v) => { sous(enchainement(c), 'nuit').fin = v; } });
+    }
+    if (pont) {
+      // Pas de « brouillon » pour une interdiction : chaque réglage accepté compte tout de suite, sinon il est refusé.
+      const p = e.plage_interdite ?? { de: null, a: null, active: false };
+      const plage = (c: Cible) => { const x = sous(enchainement(c), 'plage_interdite'); x.active ??= false; return x; };
+      sortie.push({ id: 'plage_de', genre: 'time', nom: 'Plage interdite : de', icone: 'mdi:water-off-outline', fichier: p.de, poser: (c, v) => { plage(c).de = v; } });
+      sortie.push({ id: 'plage_a', genre: 'time', nom: 'Plage interdite : à', icone: 'mdi:water-off-outline', fichier: p.a, poser: (c, v) => { plage(c).a = v; } });
+      sortie.push({ id: 'plage_active', genre: 'switch', nom: "Plage interdite dans le plan (n'arrête pas Solem)", icone: 'mdi:water-off', fichier: p.active, poser: (c, v) => { plage(c).active = v; } });
+      for (const j of trierJours(ORDRE_JOURS)) {
+        sortie.push({
+          id: `interdit_${j}`, genre: 'switch', nom: `Jour interdit : ${j}`, icone: 'mdi:calendar-remove', fichier: solem.frequence!.jours_interdits.includes(j),
+          poser: (c, v) => {
+            const f = c.solem.frequence as Record<string, unknown>;
+            const autres = ((f.jours_interdits ?? []) as string[]).filter((x) => x !== j);
+            f.jours_interdits = v ? [...autres, j] : autres;
+          },
+        });
+      }
+    }
   }
   return sortie;
 }

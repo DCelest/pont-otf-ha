@@ -93,10 +93,15 @@ enchainement:
   #  ordre:
   #    - { interrupteur: switch.programmateur_b_arrosage_active, programme: "Programme B" }
 
+  # Lot 29 (docs/PROPOSITION-8.md § 3), seulement avec « choix_jours: pont » : plage interdite (restriction d'eau), la même tous
+  # les jours, pour tout ce que le pont propose, vergers et goutte-à-goutte compris. Peut passer minuit. Une chaîne qui la
+  # touche est refusée. N'arrête PAS Solem. Se règle aussi dans Home Assistant, qui passe devant ce fichier.
+  #plage_interdite: { de: "10:00", a: "18:00", active: true }
+
 # Lot 27b : fréquence d'arrosage, lue seulement avec « choix_jours: pont ». Un programme prend le nombre de jours de sa
 # station la plus exigeante ; les jours sont fixes (1 : lun ; 2 : lun, jeu ; 3 : + sam ; 4 : + mar ; 5 : + ven ; 6 : + mer ; 7).
 frequence:
-  jours_interdits: []        # par exemple [dimanche]
+  jours_interdits: []        # par exemple [dimanche] ; se règle aussi dans Home Assistant (lot 29)
   infiltration_mm_h: 7.5     # vitesse à laquelle le sol absorbe : limon argileux 5 à 10 mm/h (FAO, Training Manual 5, tableau 7)
   eau_en_surface_mm: 5       # eau tolérée avant les flaques : hypothèse, à régler par un essai
   systemes:

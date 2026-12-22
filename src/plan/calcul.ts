@@ -16,6 +16,7 @@ import { codesJours, joursLisibles, trierJours, type JoursStation } from './freq
 import { choisirJours, type EtatProgramme, type ProgrammePont, type ResultatChoix } from './jours-pont.ts';
 import { cleProgramme, enchainer, heure as heureLisible, minutes, type EnchainementPlan } from './enchainement.ts';
 import { arrosagesDeNuit, chaineNuitPlan, choisirNuits, joursSolem, nuitDeChangementHeure, nuitsInterdites, nuitsLisibles, type ChaineNuitPlan, type ResultatNuits } from './nuit.ts';
+import { plageActive } from './plage.ts';
 import { semisLisible, type SemisVanne } from '../kc/semis.ts';
 import { intensiteVanne, lignesConnues } from '../zones/intensite.ts';
 import type { ArrosageDuJour } from '../repris/moteur/moteur-hydrique.mjs';
@@ -516,6 +517,8 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
   if (pontChoisit) {
     const { ordre, debut, marge_min, heure_limite } = e.solem.enchainement!;
     const heureDebut = debut![0]!;
+    // Lot 29 : une seule plage interdite, pour le jour et la nuit.
+    const plage = plageActive(e.solem);
     if (e.type !== 'dimanche') gardes = joursDeLaSemaine(e.plansDeLaSemaine ?? [], semaine);
     const prepDe = (entite: string) => preparations.find((x) => x.v.entite === entite)!;
     const programmePont = (r: { interrupteur: string; programme: string }): ProgrammePont => {
@@ -532,7 +535,8 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
       };
     };
     choix = choisirJours({
-      programmes: ordre.map(programmePont), dates: jours, frequence: e.solem.frequence!, debut: heureDebut, marge_min, heure_limite,
+      programmes: ordre.map(programmePont), dates: jours, frequence: e.solem.frequence!, debut: heureDebut, marge_min, heure_limite, plage,
+      ...(reglagesNuit && reglagesNuit.fin < reglagesNuit.debut ? { debut_min: reglagesNuit.fin } : {}),
       joursAuDela: (cle, js, durees) => e.solem.programmes.find((p) => cleProgramme(p) === cle)!.stations.reduce((n, s) => {
         try {
           return n + (rejouer(prepDe(s.vanne), arrosagesDeJour(prepDe(s.vanne), { heures: [heureDebut], jours: js }, durees.get(s.station) ?? 0))?.jours_au_dela_raw?.length ?? 0);
@@ -548,7 +552,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
       for (const d of soirs) if (nuitDeChangementHeure(d)) alertes.push(`Pour information : pas d'arrosage de verger la nuit du ${jourSemaine(d)} ${d}, l'heure change cette nuit-là.`);
       nuit = choisirNuits({
         programmes: programmesDeNuit.map(programmePont), soirs, interdites, longueur: jours.length, frequence: e.solem.frequence!,
-        debut: reglagesNuit.debut, fin: reglagesNuit.fin, marge_min: reglagesNuit.marge_min,
+        debut: reglagesNuit.debut, fin: reglagesNuit.fin, marge_min: reglagesNuit.marge_min, plage, ...(heure_limite ? { debut_min: heure_limite } : {}),
         joursAuDela: (cle, nuits, durees, departP) => {
           const p = programmesDeNuit.find((x) => cleProgramme(x) === cle)!;
           return p.stations.reduce((n, s) => {

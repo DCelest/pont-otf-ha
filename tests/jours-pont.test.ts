@@ -325,6 +325,14 @@ describe('plan entier, jours choisis par le pont', () => {
     expect(p.resume).toContain("après l'heure limite 09:30");
     expect(vanne(p, 'valve.tunnel').raison).toBe('chaine_trop_longue');
   });
+  it('lot 29, plage interdite : le plan entier la respecte, ou ne propose rien', () => {
+    // Sans plage : 09:00 → 10:48. À partir de 10:30 : des jours de plus, fin avant.
+    const avec = (de: string) => plan({ solem: solem((b) => (b.enchainement.plage_interdite = { de, a: '18:00', active: true })) });
+    const p = avec('10:30');
+    expect(p.enchainement!.programmes.at(-1)!.fins[0]! <= '10:30').toBe(true);
+    expect(p.envois).toHaveLength(2);
+    expect(avec('09:20')).toMatchObject({ envois: [], a_proposer: false, resume: expect.stringContaining('plage interdite (09:20 → 18:00)') });
+  });
   it('publié dans « envois_pont », avec « envois » vide : un package HA d\'avant ce lot ne peut rien envoyer', () => {
     const etat = (p: PlanSemaine) => JSON.parse(messagesPlan(lireEnvironnement('dev'), p).etats.at(-1)!.charge) as Record<string, unknown>;
     const p = plan();
