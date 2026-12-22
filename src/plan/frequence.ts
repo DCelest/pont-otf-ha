@@ -103,6 +103,12 @@ const rang = (j: JourSemaine) => (JOURS_SEMAINE.indexOf(j) + 6) % 7;
 /** Du lundi au dimanche. */
 export const trierJours = (jours: Iterable<JourSemaine>): JourSemaine[] => [...new Set(jours)].sort((a, b) => rang(a) - rang(b));
 
+/** Le plus grand nombre de jours entre deux arrosages, d'une semaine à la suivante (lun, jeu → 4). */
+export function plusLongEcart(jours: JourSemaine[]): number {
+  const r = trierJours(jours).map(rang);
+  return Math.max(...r.map((x, i) => (i + 1 < r.length ? r[i + 1]! : r[0]! + 7) - x));
+}
+
 /** Les jours de la période où l'on peut arroser, dans l'ordre d'ajout. */
 export function joursPermis(dates: string[], interdits: JourSemaine[]): JourSemaine[] {
   const presents = new Set(dates.map(jourSemaine));

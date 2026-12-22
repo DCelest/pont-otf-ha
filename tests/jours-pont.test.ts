@@ -172,14 +172,42 @@ describe('en cours de semaine (§ 4.5)', () => {
     expect(r.etats.get('Pré')!.jours).toEqual(['lundi', 'jeudi', 'vendredi', 'samedi']);
     expect(r.alertes).toEqual([expect.stringContaining('vendredi ajouté')]);
   });
-  it('plus aucun de ses jours dans la période : pas de départ (jamais un jour inventé)', () => {
-    expect(choisir([prog('Pré', [st(1, 6)], { jours_gardes: ['lundi', 'mardi'] })], { dates: RESTE }).etats.get('Pré')!.statut).toBe('sans_depart');
+  it('tous ses jours sont passés et il reste un besoin : un jour ajouté, dit ; un jour déjà ajouté cette semaine : pas un second', () => {
+    const p = prog('Pré', [st(1, 6)], { jours_gardes: ['lundi', 'mardi'] });
+    const r = choisir([p], { dates: RESTE });
+    expect(r.etats.get('Pré')!.jours).toEqual(['lundi', 'mardi', 'jeudi']);
+    expect(r.alertes).toEqual([expect.stringContaining('ses jours sont passés')]);
+    expect(choisir([{ ...p, jour_deja_ajoute: true }], { dates: RESTE }).etats.get('Pré')!.statut).toBe('sans_depart');
+    const plein = choisir([prog('Pré', [st(1, 30)], { jours_gardes: ['lundi', 'jeudi', 'samedi'], jour_deja_ajoute: true })], { dates: RESTE });
+    expect(plein.etats.get('Pré')!.jours).toEqual(['lundi', 'jeudi', 'samedi']);
+  });
+  it('un jour gardé devenu interdit : retiré et dit', () => {
+    const r = choisir([prog('Pré', [st(1, 6)], { jours_gardes: ['lundi', 'jeudi', 'samedi'] })], { dates: RESTE, frequence: { ...FREQUENCE, jours_interdits: ['jeudi'] } });
+    expect(r.etats.get('Pré')!.jours).toEqual(['lundi', 'samedi']);
+    expect(r.alertes).toEqual([expect.stringContaining('devenu interdit')]);
   });
   it('chaîne trop longue avec les jours gardés : refusée, pas de jour ajouté', () => {
     const jours_gardes = ['lundi', 'jeudi', 'samedi'] as ProgrammePont['jours_gardes'];
     const r = choisir([{ ...PRE(13, 18), jours_gardes }], { dates: RESTE });
     expect(r.refus).toContain('avec les jours déjà choisis pour la semaine');
   });
+});
+
+it('jours interdits : écart max plus tenu (lun, mar, ven : 3 jours, 2 demandés) → dit ; sans jour interdit : rien', () => {
+  const p = prog('Tunnel', [serre(1, 28)], { serre: true, minutes_max: 60 });
+  const r = choisir([p], { frequence: { ...FREQUENCE, jours_interdits: ['jeudi', 'samedi', 'dimanche', 'mercredi'] } });
+  expect(r.etats.get('Tunnel')!.jours).toEqual(['lundi', 'mardi', 'vendredi']);
+  expect(r.alertes).toEqual([expect.stringContaining('3 jours entre deux arrosages')]);
+  expect(choisir([p]).alertes).toEqual([]);
+});
+
+it('plancher du programme au-dessus de la limite du sol (15 min, sol 11 min en micro-aspersion) : jamais plus que le sol', () => {
+  const vu: number[] = [];
+  choisir([prog('Pré', [st(1, 4, { intensite_mm_h: 34, systeme: 'micro_aspersion' })], { minutes_min: 15 })], { joursAuDela: (_c, _j, d) => (vu.push(d.get(1)!), 0) });
+  // 4 mm = 7 min : relevé au plancher, mais au plancher coupé par le sol (11), pas à 15.
+  expect(vu).toEqual([11]);
+  choisir([prog('Pré', [st(1, 0.5, { intensite_mm_h: 34, systeme: 'micro_aspersion' })], { minutes_min: 15 })], { joursAuDela: (_c, _j, d) => (vu.push(d.get(1)!), 0) });
+  expect(vu).toEqual([11, 11]);
 });
 
 it('trou de la pompe : un programme arrose plus souvent que celui placé avant lui → information, pas un refus', () => {
@@ -358,8 +386,9 @@ describe('mercredi et recalcul', () => {
     const base = plan();
     const ajoute = { ...base, envois: base.envois.map((x) => (x.programme === 'Pré' ? { ...x, jours: [...x.jours!, 'vendredi' as const] } : x)) };
     const cle = `${PRE_P.interrupteur}|${PRE_P.programme}`;
-    expect(joursDeLaSemaine([base, ajoute], '2027-06-14').get(cle)).toEqual(['lundi', 'mardi', 'jeudi', 'vendredi', 'samedi']);
-    expect(joursDeLaSemaine([ajoute, base], '2027-06-14').get(cle)).toHaveLength(5);
+    const tard = { ...ajoute, calcule_le: '2027-06-16T05:00:00.000Z' };
+    expect(joursDeLaSemaine([tard, base], '2027-06-14').get(cle)).toEqual({ jours: ['lundi', 'mardi', 'jeudi', 'vendredi', 'samedi'], ajoute: true });
+    expect(joursDeLaSemaine([base], '2027-06-14').get(cle)).toMatchObject({ ajoute: false });
     expect(joursDeLaSemaine([base], '2027-06-21').size).toBe(0);
     expect(joursDeLaSemaine([{ ...base, choix_jours: 'declare' }, { ...base, erreur: 'panne' }], '2027-06-14').size).toBe(0);
   });
@@ -372,6 +401,10 @@ describe('mercredi et recalcul', () => {
     const p = mercredi({ reference: declare, plansDeLaSemaine: [declare] });
     expect(p.a_proposer).toBe(true);
     expect(vanne(p, 'valve.tunnel').depasse).toBe(true);
+  });
+  it('dimanche en « pont », mercredi revenu aux jours déclarés : le dimanche ne sert pas de comparaison', () => {
+    const s = solem((b) => { b.choix_jours = 'declare'; b.programmes[0]!.departs = { heures: ['09:00'], jours: 'tous' }; });
+    expect(mercredi({ solem: s }).reference).toBeNull();
   });
   it('trierJours : du lundi au dimanche', () => {
     expect(trierJours(['dimanche', 'samedi', 'lundi'])).toEqual(['lundi', 'samedi', 'dimanche']);
@@ -394,6 +427,7 @@ describe('solem.yaml : choix_jours et frequence', () => {
     ['sans fréquence', (b) => delete (b as Record<string, unknown>).frequence, 'demande un bloc « frequence »'],
     ['écart de 0 jour', (b) => ((b.frequence.systemes as Record<string, Record<string, unknown>>).aspersion!.ecart_max_jours = 0), 'ecart_max_jours (1 à 7)'],
     ['dose max sous la dose mini', (b) => ((b.frequence.systemes as Record<string, Record<string, unknown>>).aspersion!.dose_max_mm = 2), 'au moins la dose mini'],
+    ['réglage inconnu', (b) => ((b.frequence.systemes as Record<string, Record<string, unknown>>).aspersion!.dose_max = 8), 'réglage inconnu'],
     ['jour interdit mal écrit', (b) => (b.frequence.jours_interdits = ['dim']), 'jours_interdits'],
     ['tous les jours interdits', (b) => (b.frequence.jours_interdits = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche']), 'au moins un jour'],
   ])('%s : pas de plan, l\'erreur dite (jamais un retour muet aux jours déclarés)', (_nom, modifier, texte) => {

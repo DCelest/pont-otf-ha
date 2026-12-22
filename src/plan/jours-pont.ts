@@ -7,11 +7,12 @@
 //   pris et toujours trop long : aucun jour ni heure proposé.
 // - Sol : s'il reste des jours au-delà de l'eau facile, un jour de plus est essayé, gardé seulement s'il en enlève.
 // - En cours de semaine (mercredi, recalcul) : mêmes jours ; un seul jour ajouté, seulement si une durée est au plafond
-//   et le besoin non couvert. Jamais un jour retiré.
+//   et le besoin non couvert, ou si ses jours sont tous passés alors qu'il a encore un besoin. Jamais un jour retiré, sauf
+//   s'il est devenu interdit.
 import { BESOIN_NUL_MM, dureeParDepart } from './besoin.ts';
 import { jourSemaine, type JourSemaine } from './departs.ts';
 import { heure, minutes } from './enchainement.ts';
-import { joursPermis, joursStation, plafondStation, trierJours, type JoursStation, type ReglagesFrequence, type RegleJours } from './frequence.ts';
+import { joursPermis, joursStation, plafondStation, plusLongEcart, trierJours, type JoursStation, type ReglagesFrequence, type RegleJours } from './frequence.ts';
 
 export type StationPont = {
   station: number;
@@ -34,6 +35,8 @@ export type ProgrammePont = {
   stations: StationPont[];
   /** Jours déjà choisis pour cette semaine (mercredi, recalcul) ; `null` : à choisir. */
   jours_gardes: JourSemaine[] | null;
+  /** Un jour a déjà été ajouté cette semaine : pas un second. */
+  jour_deja_ajoute?: boolean;
 };
 
 export type StatutJours =
@@ -89,7 +92,7 @@ export function choisirJours(e: EntreeChoix): ResultatChoix {
         durees.set(s.station, 0);
         continue;
       }
-      const d = dureeParDepart({ besoin_mm: s.besoin_mm!, intensite_mm_h: s.intensite_mm_h!, departs: nbDeparts(jours), minutes_min: p.minutes_min, minutes_max: plafond.minutes, aucune_culture: false });
+      const d = dureeParDepart({ besoin_mm: s.besoin_mm!, intensite_mm_h: s.intensite_mm_h!, departs: nbDeparts(jours), minutes_min: Math.min(p.minutes_min, plafond.minutes), minutes_max: plafond.minutes, aucune_culture: false });
       durees.set(s.station, d.minutes);
       nonCouvert ||= d.non_couvert_mm !== null;
     }
@@ -113,18 +116,21 @@ export function choisirJours(e: EntreeChoix): ResultatChoix {
         besoin_mm: s.besoin_mm!, dose_max_mm: (plafond.minutes * s.intensite_mm_h!) / 60, etm_mm: s.etm_mm, marge_sol_mm: s.marge_sol_mm, jours: e.dates.length, systeme: f,
       }));
     }
-    if (p.jours_gardes?.length) {
-      etat.jours = trierJours(p.jours_gardes);
+    const gardes = (p.jours_gardes ?? []).filter((j) => !e.frequence.jours_interdits.includes(j));
+    if (p.jours_gardes && gardes.length < p.jours_gardes.length) alertes.push(`${p.nom} : jour devenu interdit, retiré des jours de la semaine.`);
+    if (gardes.length) {
+      etat.jours = trierJours(gardes);
       etat.pourquoi = 'jours du plan de la semaine';
       if (!actives.length) etat.statut = 'a_zero';
-      else if (nbDeparts(etat.jours) === 0) etat.statut = 'sans_depart';
-      else if (calculer(p, etat, etat.jours).nonCouvert) {
-        const ajout = permis.find((j) => !etat.jours.includes(j));
-        if (ajout) {
+      else {
+        const passes = nbDeparts(etat.jours) === 0;
+        const ajout = p.jour_deja_ajoute ? undefined : permis.find((j) => !etat.jours.includes(j));
+        if (ajout && (passes || calculer(p, etat, etat.jours).nonCouvert)) {
+          const raison = passes ? 'ses jours sont passés, besoin non couvert' : 'durée au plafond, besoin non couvert';
           etat.jours = trierJours([...etat.jours, ajout]);
-          etat.pourquoi = `jours du plan de la semaine, plus ${ajout} (durée au plafond, besoin non couvert)`;
-          alertes.push(`${p.nom} : ${ajout} ajouté aux jours de la semaine (durée au plafond, besoin non couvert).`);
-        }
+          etat.pourquoi = `jours du plan de la semaine, plus ${ajout} (${raison})`;
+          alertes.push(`${p.nom} : ${ajout} ajouté aux jours de la semaine (${raison}).`);
+        } else if (passes) etat.statut = 'sans_depart';
       }
       continue;
     }
@@ -196,6 +202,16 @@ export function choisirJours(e: EntreeChoix): ResultatChoix {
     etat.jours = plus;
     if (!tropLong() && e.joursAuDela(p.cle, plus, calculer(p, etat, plus).durees) < avant) etat.pourquoi = "un jour de plus pour rester dans l'eau facile du sol";
     else etat.jours = anciens;
+  }
+
+  // Jours interdits : l'écart max demandé peut ne plus être tenu. Dit, pas corrigé (semaine entière seulement).
+  if (e.frequence.jours_interdits.length && e.dates.length === 7) {
+    for (const p of proposes()) {
+      const etat = etats.get(p.cle)!;
+      const trou = plusLongEcart(etat.jours);
+      const demande = Math.min(...p.stations.filter((s) => (etat.frequences.get(s.station)?.retenu ?? 0) >= (etat.frequences.get(s.station)?.ecart ?? Infinity)).map((s) => e.frequence.systemes[s.systeme]!.ecart_max_jours));
+      if (enCours.has(p.cle) && trou > demande) alertes.push(`${p.nom} : ${trou} jours entre deux arrosages à cause des jours interdits (${demande} au plus demandés).`);
+    }
   }
 
   // Un programme qui arrose un jour où un programme placé avant lui n'arrose pas : la pompe s'arrête (jamais de chevauchement).

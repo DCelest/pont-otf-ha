@@ -249,12 +249,18 @@ export function meteoDesJours(meteo: Meteo, jours: string[], part_prevue: number
 /**
  * Lot 27b (docs/PROPOSITION-7.md § 4.5) : les jours déjà choisis par le pont pour cette semaine, par programme. Réunion
  * de tous les plans de la semaine : un jour ajouté le mercredi reste le jeudi, jamais un jour n'est retiré.
+ * `ajoute` : il y a déjà un jour de plus que dans le premier plan de la semaine (un seul ajout permis).
  */
-export function joursDeLaSemaine(plans: PlanSemaine[], semaine: string): Map<string, JourSemaine[]> {
-  const sortie = new Map<string, JourSemaine[]>();
-  for (const p of plans) {
+export function joursDeLaSemaine(plans: PlanSemaine[], semaine: string): Map<string, { jours: JourSemaine[]; ajoute: boolean }> {
+  const sortie = new Map<string, { jours: JourSemaine[]; ajoute: boolean }>();
+  for (const p of [...plans].sort((a, b) => Date.parse(a.calcule_le) - Date.parse(b.calcule_le))) {
     if (p.semaine !== semaine || p.erreur !== null || p.choix_jours !== 'pont') continue;
-    for (const x of p.envois) if (x.jours?.length) sortie.set(cleProgramme(x), trierJours([...(sortie.get(cleProgramme(x)) ?? []), ...x.jours]));
+    for (const x of p.envois) {
+      if (!x.jours?.length) continue;
+      const avant = sortie.get(cleProgramme(x));
+      const jours = trierJours([...(avant?.jours ?? []), ...x.jours]);
+      sortie.set(cleProgramme(x), { jours, ajoute: avant !== undefined && (avant.ajoute || jours.length > avant.jours.length) });
+    }
   }
   return sortie;
 }
@@ -296,7 +302,9 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
   const resultats = new Map(jours.map((d) => [d, e.kcDuJour(d)]));
   const part = e.solem.reglages.part_pluie_prevue;
   const seuils = e.solem.reglages.mercredi;
-  const reference = e.type === 'mercredi' && e.reference && e.reference.semaine === semaine && e.reference.erreur === null ? e.reference : null;
+  // Lot 27b : un dimanche en jours « pont » n'est jamais parti vers Solem : sans valeur pour un mercredi en jours déclarés.
+  const autreMode = e.reference?.choix_jours === 'pont' && e.solem.choix_jours !== 'pont';
+  const reference = e.type === 'mercredi' && e.reference && !autreMode && e.reference.semaine === semaine && e.reference.erreur === null ? e.reference : null;
   if (e.type === 'mercredi' && !reference) alertes.push('Pas de plan du dimanche pour cette semaine : écart non calculé.');
 
   // Version 2 (lot 24) : le bilan du même jour, sans erreur. Donné mais inutilisable : aucune vanne n'a de manque connu.
@@ -425,14 +433,14 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
   if (pontChoisit) {
     const { ordre, debut, marge_min, heure_limite } = e.solem.enchainement!;
     const heureDebut = debut![0]!;
-    const gardes = e.type === 'dimanche' ? new Map<string, JourSemaine[]>() : joursDeLaSemaine(e.plansDeLaSemaine ?? [], semaine);
+    const gardes = e.type === 'dimanche' ? new Map<string, { jours: JourSemaine[]; ajoute: boolean }>() : joursDeLaSemaine(e.plansDeLaSemaine ?? [], semaine);
     const prepDe = (entite: string) => preparations.find((x) => x.v.entite === entite)!;
     const programmes = ordre.map((r): ProgrammePont => {
       const p = e.solem.programmes.find((x) => cleProgramme(x) === cleProgramme(r))!;
       const preps = p.stations.map((s) => ({ s, x: prepDe(s.vanne) }));
       return {
         cle: cleProgramme(p), nom: `${nomLisible(p.interrupteur)} « ${p.programme} »`, serre: preps.every(({ x }) => x.v.type === 'serre'),
-        minutes_min: p.minutes_min!, minutes_max: p.minutes_max!, jours_gardes: gardes.get(cleProgramme(p)) ?? null,
+        minutes_min: p.minutes_min!, minutes_max: p.minutes_max!, jours_gardes: gardes.get(cleProgramme(p))?.jours ?? null, jour_deja_ajoute: gardes.get(cleProgramme(p))?.ajoute ?? false,
         stations: preps.map(({ s, x }) => ({
           station: s.station, besoin_mm: x.blocage ? null : x.besoin, intensite_mm_h: x.intensite, systeme: x.systeme,
           // Besoin connu : tous les jours sont connus. Un besoin inconnu bloque le programme avant de s'en servir.
@@ -455,7 +463,8 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
       ...e.solem,
       programmes: e.solem.programmes.map((p) => {
         const etat = choix!.etats.get(cleProgramme(p));
-        return etat ? { ...p, departs: { heures: [heureDebut], jours: etat.jours.length ? etat.jours : 'tous' as const } } : p;
+        // Plus aucun départ dans la période : sauté par la chaîne, pas une durée « inconnue ».
+        return etat ? { ...p, departs: { heures: etat.statut === 'sans_depart' ? [] : [heureDebut], jours: etat.jours.length ? etat.jours : 'tous' as const } } : p;
       }),
     };
     for (const p of solemEffectif.programmes) for (const s of p.stations) parVanne.set(s.vanne, { p, station: s.station });
@@ -487,7 +496,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
     const plafond = base.plafond_min ?? lien.p.minutes_max ?? 0;
     const d = dureeParDepart({
       besoin_mm: besoin, intensite_mm_h: intensite ?? 1, departs: Math.max(departs, 1),
-      minutes_min: lien.p.minutes_min ?? 0, minutes_max: plafond, aucune_culture: aucuneCulture,
+      minutes_min: Math.min(lien.p.minutes_min ?? 0, plafond), minutes_max: plafond, aucune_culture: aucuneCulture,
     });
     if (d.non_couvert_mm !== null) {
       alertes.push(`${v.entite} : besoin non couvert, ${d.non_couvert_mm.toFixed(1)} mm (plafond de ${plafond} min par départ${base.plafond_du_sol ? ", au-delà l'eau resterait en surface" : ''}).`);

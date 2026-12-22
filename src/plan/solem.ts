@@ -228,6 +228,8 @@ export function lireFrequence(v: unknown): { reglages: ReglagesFrequence | null;
       const max = estObjet(s) ? (s.dose_max_mm ?? null) : null;
       if (!estObjet(s) || !entier(s.ecart_max_jours, 1, 7) || !nombre(s.dose_min_mm, 0, 40) || !(max === null || nombre(max, 1, 40)) || (max !== null && max < s.dose_min_mm)) {
         erreurs.push(`« frequence: systemes: ${nom} » : ecart_max_jours (1 à 7), dose_min_mm (0 à 40) et dose_max_mm (vide, ou 1 à 40, au moins la dose mini).`);
+      } else if (Object.keys(s).some((k) => !['ecart_max_jours', 'dose_min_mm', 'dose_max_mm'].includes(k))) {
+        erreurs.push(`« frequence: systemes: ${nom} » : réglage inconnu (permis : ecart_max_jours, dose_min_mm, dose_max_mm).`);
       } else systemes[nom] = { ecart_max_jours: s.ecart_max_jours, dose_min_mm: s.dose_min_mm, dose_max_mm: max as number | null };
     }
   }
