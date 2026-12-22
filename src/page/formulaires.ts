@@ -17,11 +17,11 @@ const lien = (t: Tete) => (t.page === 'vannes' || (t.ou && t.ou.sorte !== 'liste
 export const PREFIXE = 'f.';
 
 const cachees = (t: Tete) => `<input type="hidden" name="jeton" value="${e(t.jeton)}"><input type="hidden" name="version" value="${e(t.version)}">`;
-const bouton = (action: string, texte: string, second = false) => `<button name="action" value="${action}"${second ? ' class="second"' : ''}>${e(texte)}</button>`;
-const alerte = (titre: string, contenu: string) => `<section class="alerte"><h2>${e(titre)}</h2>${contenu}</section>`;
-const puces = (l: string[]) => `<ul>${l.map((x) => `<li><div>${e(x)}</div></li>`).join('')}</ul>`;
+export const bouton = (action: string, texte: string, second = false) => `<button name="action" value="${action}"${second ? ' class="second"' : ''}>${e(texte)}</button>`;
+export const alerte = (titre: string, contenu: string) => `<section class="alerte"><h2>${e(titre)}</h2>${contenu}</section>`;
+export const puces = (l: string[]) => `<ul>${l.map((x) => `<li><div>${e(x)}</div></li>`).join('')}</ul>`;
 
-function saisir(c: Champ, valeur: string): string {
+export function saisir(c: Champ, valeur: string): string {
   const nom = `name="${e(PREFIXE + c.id)}" id="${e(c.id)}"`;
   // Case à cocher vide : le navigateur n'envoie rien. Le « non » caché devant distingue « pas cochée » de « absente ».
   if (c.genre === 'switch') return `<input type="hidden" name="${e(PREFIXE + c.id)}" value="non"><input type="checkbox" ${nom} value="oui"${valeur === 'oui' ? ' checked' : ''}>`;

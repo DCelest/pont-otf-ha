@@ -58,7 +58,7 @@ function aSavoir(c: CultureReference): string {
 export const rattachementLisible = (r: Rattachement | undefined): string => (!r ? 'aucune, Kc inconnu' : r.kind === 'engrais_vert' ? 'engrais vert' : nomDeCulture(r.culture));
 
 const ENGRAIS_VERT = 'engrais_vert';
-const OPTIONS = [{ valeur: ENGRAIS_VERT, libelle: 'un engrais vert' }, ...cultures.map((c) => ({ valeur: c.id, libelle: nomDeCulture(c) }))];
+export const OPTIONS = [{ valeur: ENGRAIS_VERT, libelle: 'un engrais vert' }, ...cultures.map((c) => ({ valeur: c.id, libelle: nomDeCulture(c) }))];
 const plat = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 /** Une culture de référence du même nom : proposée en toutes lettres, jamais posée. */
 const memeNom = (nom: string) => cultures.find((c) => plat(c.name) === plat(nom));
@@ -90,7 +90,7 @@ export const tousLesNoms = (s: Reglages, plan: PlanOtf | null): string[] => [...
 export const nomDeLaCle = (s: Reglages, plan: PlanOtf | null, k: string): string | null => tousLesNoms(s, plan).find((n) => cle(n) === k) ?? null;
 
 /** Un nom qui ne peut pas être une clé d'objet JavaScript ordinaire : jamais écrit. */
-const INTERDIT = '__proto__';
+export const INTERDIT = '__proto__';
 function rattacher(c: Cible, nom: string, reference: string | null, aValider: boolean): void {
   const e = c.especes as { especes?: Record<string, unknown> | null };
   const l = (e.especes ??= {});
@@ -101,7 +101,7 @@ const consequence = (s: Reglages, reference: string | null): string => (referenc
   : reference === ENGRAIS_VERT ? (s.zones.arroser_engrais_verts === true ? (s.especes.kcEngraisVert === null || s.especes.joursEngraisVert === null) ? 'la vanne qui l’arrose n’a pas de durée tant que les deux nombres des engrais verts ne sont pas remplis (écran « Cultures »)' : 'un engrais vert n’est arrosé que les premiers jours après le semis' : 'ces planches ne sont plus arrosées du tout par le calcul : « Arroser les engrais verts » est éteint (écran « Saison »)')
     : `${aSavoir(cultures.find((c) => c.id === reference)!)}. Le bilan du sol relit aussi ses derniers jours avec ce Kc`);
 const libelle = (v: string) => OPTIONS.find((o) => o.valeur === v)?.libelle ?? 'aucune, Kc inconnu';
-const noteDuNom = (nom: string) => { const m = memeNom(nom); return m ? `même nom dans la liste : ${nomDeCulture(m)}` : 'pas de culture du même nom : choisir la plus proche'; };
+export const noteDuNom = (nom: string) => { const m = memeNom(nom); return m ? `même nom dans la liste : ${nomDeCulture(m)}` : 'pas de culture du même nom : choisir la plus proche'; };
 
 function liste(s: Reglages, plan: PlanOtf | null): Liste {
   const sans = (duPlan(plan) ?? []).filter((n) => !s.especes.parNom.has(n) && n !== INTERDIT);

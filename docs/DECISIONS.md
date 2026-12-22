@@ -122,3 +122,8 @@
 | 2026-12-22 | 9f : la page ne permet pas de taper un Kc, seulement de choisir une culture des tables. | Un Kc sans source fausserait les durées sans que cela se voie. Les tables ont chacune leur source. |
 | 2026-12-22 | 9f : une culture choisie dans la page est tenue pour validée, sauf si « Encore à valider » est coché. **À confirmer.** | C'est le maraîcher qui choisit ; l'alerte « par analogie » n'a plus de sens. La case reste pour un essai. |
 | 2026-12-22 | 9f : changer une culture ne fait pas refuser l'ancien plan. | L'eau va aux mêmes endroits ; comme pour le sol et les débits (9c), la page dit de recalculer. |
+| 2026-12-22 | 9g : dix étapes au lieu des sept de la maquette (programmateurs, débits et programmes à part). | Une seule question à la fois ; un écran trop long perd celui qui découvre. |
+| 2026-12-22 | 9g : l’assistant ne s’ouvre que pour une ferme sans aucun réglage ; ses réponses vont dans un brouillon que le pont ne lit pas. | Il ne peut pas écraser une ferme en service, ni laisser des réglages à moitié faits. |
+| 2026-12-22 | 9g : un débit ou une culture sans réponse reste inconnu ; coefficients et fréquences viennent des modèles et sont listés à la fin. **À confirmer.** | Une valeur inconnue n’est jamais devinée ; les valeurs de départ doivent se voir. |
+| 2026-12-22 | 9g : les connexions sont dites « rempli » ou « manque », pas testées ; leurs valeurs ne sont jamais montrées. | La page n’appelle rien (sécurité de 9b). |
+| 2026-12-22 | 9g : avec « moi, dans Solem », aucun enchaînement n’est écrit et les programmes de nuit sont seulement observés. | Le pont ne doit pas proposer d’heures que le maraîcher veut garder. |

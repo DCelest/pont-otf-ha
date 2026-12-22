@@ -1,5 +1,13 @@
 # Notes de version
 
+## 0.19.0 (décembre 2026) : l'assistant de départ
+- **Pour un maraîcher qui reprend le projet** : dix étapes dans la page, une explication simple à chaque écran : avant de commencer, programmateurs, vannes, qui arrose quoi, débits, programmes, heures, terre, cultures, relire et terminer.
+- **On peut s'arrêter quand on veut** : les réponses sont gardées dans un brouillon que le pont ne lit pas. Rien ne sert avant « Mettre en service mes réglages ». « Recommencer » met le brouillon de côté, sans l'effacer.
+- **Rien n'est inventé** : un débit inconnu reste inconnu, et la vanne n'a pas de durée. Le dernier écran dit où va l'eau en toutes lettres, ce qui manque, les valeurs de départ, et montre un premier calcul.
+- **Il ne s'ouvre que pour une ferme sans aucun réglage.** Une ferme déjà réglée ne le voit pas, et il n'écrase jamais rien. Avec le faux plan : entraînement seulement.
+- Pas encore : tester les connexions (la page dit seulement « rempli » ou « manque »), choisir les vannes dans une liste lue dans Home Assistant (le nom se tape), remettre une sauvegarde depuis la page.
+- À la mise à jour, rien ne change. Le package Home Assistant ne change pas. Sans relecture (l'envoi n'est pas touché). **Jamais essayé dans un vrai Home Assistant.**
+
 ## 0.18.0 (décembre 2026) : les cultures dans la page
 - **« Cultures » se modifie** : dire à quelle culture des tables (CRIIAM, FAO-56, Pereira 2021) ressemble chaque culture d'OTF. En haut, celles qui n'ont pas de Kc ; puis les ressemblances à valider ; puis toutes les autres. Ajouter une culture que le plan OTF n'a pas encore.
 - **Le Kc reste celui des tables** : la page le montre à côté de chaque choix, elle ne permet pas d'en inventer un.

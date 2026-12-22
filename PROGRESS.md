@@ -2,7 +2,8 @@
 
 Une page. L'historique des lots, mot pour mot, est dans `docs/PROGRESS-ARCHIVE.md` : à ouvrir seulement pour retrouver un détail.
 
-## Où on en est (22/12/2026, version 0.18.0)
+## Où on en est (22/12/2026, version 0.19.0)
+- **Session 9g faite** (0.19.0, sans relecture : l'envoi n'est pas touché) : assistant de départ en dix étapes (`src/page/assistant.ts`, `assistant-ecrans.ts`), seulement pour une ferme sans aucun réglage. Package HA et config de la ferme inchangés. Vu sur le PC en taille téléphone avec une ferme inventée ; **jamais dans un vrai Home Assistant**.
 - **Session 9f faite** (0.18.0, relue : aucun bloquant, 5 « à corriger » traités, **corrections non relues**) : cultures, engrais verts et méthodes OTF dans la page (`src/page/champs-cultures.ts`). Le Kc vient toujours d'une culture des tables, jamais tapé. Package HA et config de la ferme inchangés. Vue sur le PC avec une ferme inventée ; **jamais dans un vrai Home Assistant**.
 - **Session 9e faite** (0.17.0, relue : 1 bloquant et 4 « à corriger » traités, **corrections non relues**) : programmes, stations, ordre du jour, chaîne de nuit et « qui choisit les jours » dans la page (`src/page/champs-programmes.ts`), une explication par partie et par case. Programme, station ou place changés : ancien plan refusé, retour à blanc (`repereVannes`). Package HA inchangé, config de la ferme inchangée, son repère aussi. Vue sur le PC avec une ferme inventée ; **jamais dans un vrai Home Assistant**.
 - **Lot 32 fait** (22/12, sans relecture, pas de nouvelle version : le code du pont ne change pas) : « Plan proposé » en trois colonnes dans le modèle du tableau de bord, repris de la version posée dans HA ; la carte du plan des jardins, hors du dépôt, lit maintenant les capteurs du pont (cumuls sur la période du plan) au lieu de Smart Irrigation. Carte vue dans Edge avec des données inventées ; **jamais dans un vrai Home Assistant**. Aucun modèle générique de cette carte dans le dépôt.
@@ -21,8 +22,8 @@ Une page. L'historique des lots, mot pour mot, est dans `docs/PROGRESS-ARCHIVE.m
 - Commits non poussés : le maraîcher pousse lui-même.
 
 ## Prochaine action exacte
-**Essai de 9b par le maraîcher** (`docs/ha/PAGE-REGLAGES.md`). Réussi : déménagement du pont dans l'application (jetons, service MQTT, détection de deux ponts). Raté : porte B de PROPOSITION-9. Avant l'essai : le maraîcher publie `dist/application-ha/` dans un dépôt à part (étiquette `v0.18.0`), Domotique le relit et l'installe.
-**Session suivante** : 9g (assistant de départ), seulement si on la demande (tableau des sessions de PROPOSITION-9).
+**Essai de 9b par le maraîcher** (`docs/ha/PAGE-REGLAGES.md`). Réussi : déménagement du pont dans l'application (jetons, service MQTT, détection de deux ponts). Raté : porte B de PROPOSITION-9. Avant l'essai : le maraîcher publie `dist/application-ha/` dans un dépôt à part (étiquette `v0.19.0`), Domotique le relit et l'installe.
+**Session suivante** : 9h (package, tableau de bord, heures, téléphone ; relecteur obligatoire), puis 9i (tableau des sessions de PROPOSITION-9).
 **Sur place** : le maraîcher vérifie que HA est en 2026.5 ou plus, met en service la dernière version (image d'abord, sinon le package de la 0.15.0 reste à blanc ; puis `config/zones.yaml`, puis package : `docs/ha/PLAN-SEMAINE.md`), fait « L'essayer (à blanc) » des réglages, une semaine **à blanc**, puis « Premier envoi réel d'un programme complet ». Ses retours font le lot suivant. La migration de 9a attend la fin de cette semaine à blanc.
 Après la mise en service de la 0.16.0 : remplacer le tableau de bord « Irrigation » et la carte du plan des jardins (détail dans `prive/PROGRESS.md`), et répondre aux 4 questions de `docs/PROPOSITION-CARTE.md`.
 
@@ -31,6 +32,7 @@ Après la mise en service de la 0.16.0 : remplacer le tableau de bord « Irrigat
 - Noms des programmes identiques dans l'appli Solem et `config/solem.yaml` ; aucun autre programme actif ; budget eau et pause entre stations.
 
 ## Points ouverts
+- 9g : connexions pas testées, vannes pas lues dans HA (le nom se tape), sauvegarde pas remise depuis la page.
 - 9f : une culture choisie dans la page est tenue pour validée, sauf case cochée (**à confirmer**, `docs/DECISIONS.md`) ; l'essai ne porte que sur une semaine, une culture absente ce jour-là n'y change rien ; dans `especes.yaml`, un nom fait de chiffres sans guillemets peut se retrouver deux fois (la bonne valeur est lue) ; une méthode à deux sens se change dans le fichier seulement.
 - 9e : l'ordre et les heures du jour changés ne font pas refuser l'ancien plan (**à confirmer**, `docs/DECISIONS.md`) ; deux vannes sur la même station : refusé dans la page, pas dans les fichiers ; renommer un programme en cours de semaine fait oublier ses jours déjà choisis (dit à la vérification) ; le filtre des stations de HA et la ligne du tableau de bord ne suivent pas un nom ou un numéro changé.
 - 0.16.0 : valeurs prudentes 44 et 88 mm **à confirmer** ; coefficients de Saxton et Rawls relus dans deux codes, pas dans l'article (ses limites de validité non plus) ; un `zones.yaml` avec un bloc `sol` est refusé par un pont plus ancien.

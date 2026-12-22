@@ -34,8 +34,8 @@ export type Service = {
 };
 
 const lieu = (c: Contexte): Lieu => ({ racine: c.racine, env: c.env, environnement: lireEnvironnement(c.env.PONT_ENV).nom, source: lireSource(c.env.SOURCE_OTF), maintenant: c.maintenant });
-const enReglages = (cible: Cible, k: Calculee) => ({ cible, solem: k.solem, zones: k.zones, sol: k.sol, especes: k.especes, methodes: k.methodes }) as Reglages;
-const cibleDe = (t: Textes): Cible => {
+export const enReglages = (cible: Cible, k: Calculee) => ({ cible, solem: k.solem, zones: k.zones, sol: k.sol, especes: k.especes, methodes: k.methodes }) as Reglages;
+export const cibleDe = (t: Textes): Cible => {
   const c = { solem: parse(t.solem) as unknown, zones: parse(t.zones) as unknown, sol: parse(t.sol) as unknown, especes: parse(t.especes) as unknown, methodes: parse(t.methodes) as unknown };
   if (!estCible(c)) throw new ErreurDepot('réglages illisibles');
   return c;

@@ -1,4 +1,4 @@
-# Essayer la page « Réglages » dans Home Assistant (sessions 9b à 9e, sol)
+# Essayer la page « Réglages » dans Home Assistant (sessions 9b à 9g)
 
 L'application d'essai ne fait que servir la page : ni MQTT, ni OTF, ni Solem, aucun mot de passe. Ce qu'on y change change **sa copie** des réglages, pas l'arrosage. **Le pont reste dans son conteneur** ; ne pas l'arrêter.
 But de l'essai : savoir si la page s'ouvre bien dans HA, sur le téléphone et à distance, et si les écrans qui modifient sont clairs.
@@ -22,6 +22,19 @@ Il faut : **Home Assistant OS** (Paramètres → À propos), version 2026.5 ou p
 3. Configuration de l'application : `reglages: ferme`, puis redémarrer. Le journal dit « Export importé ».
 
 C'est une **copie du jour** : un réglage changé ensuite dans HA n'y est pas. La liste des cultures sans Kc n'y est pas non plus (il faut le plan OTF).
+
+## Première configuration (ferme sans aucun réglage)
+L'accueil propose l'**assistant de départ**. Compter environ une heure, l'application Solem et Home Assistant ouverts à côté.
+1. Remplir d'abord le `.env` et lire le plan OTF (`docs/MISE-EN-SERVICE.md`). Sans plan, l'assistant ne connaît pas les jardins.
+2. Suivre les dix étapes. « Garder » enregistre la réponse ; on peut fermer et revenir plus tard.
+3. On ne sait pas : laisser vide. Le pont ne devine pas, il dit ce qui manque.
+4. Au dernier écran, relire « Où va l'eau » mot à mot, puis **Mettre en service mes réglages**. Rien n'est envoyé à Solem.
+5. Ensuite, tout se change dans les écrans ordinaires de la page.
+
+- L'assistant n'apparaît pas si un seul réglage existe déjà : il n'écrase jamais rien.
+- Avec `reglages: exemple` (ou le faux plan) : pour s'entraîner, sans mise en service.
+- « Recommencer » met les réponses de côté dans `donnees/`, sans les effacer.
+- Une sauvegarde d'une autre installation ne se remet pas ici : `npm run reglages -- importer` (§ P).
 
 ## Modifier
 1. Configuration de l'application, `personnes_autorisees` : ajouter ton **nom d'utilisateur** HA (celui de la connexion, pas le nom affiché ; il est écrit en bas de chaque écran de la page). Redémarrer l'application. Liste vide : personne ne modifie.

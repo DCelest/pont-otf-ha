@@ -88,7 +88,7 @@ export function comparer(avant: Calculee, apres: Calculee): void {
 }
 
 /** Construit donnees/config/ à côté, le relit, le compare, puis le met en place d'un coup. */
-function installer(l: Lieu, p: Prepare, origine: Origine, info: { qui: 'migration' | 'import'; quoi: string[] }, inchange: () => boolean): void {
+function installer(l: Lieu, p: Prepare, origine: Origine, info: { qui: 'migration' | 'import' | 'assistant'; quoi: string[]; par?: string }, inchange: () => boolean): void {
   const dossier = dossierDepot(l.racine);
   const nouveau = `${dossier}.nouveau`;
   // Reste d'une installation coupée : il n'a jamais servi.
@@ -132,6 +132,18 @@ export function migrer(l: Lieu, aBlanc: boolean): Prepare {
   const p = preparer(textes, lireMemoire(l.racine, l.environnement), planGarde(l));
   if (!aBlanc) installer(l, p, origine, { qui: 'migration', quoi: ['Copie de config/', ...p.changes] }, () => texteMemoire(l) === memoire && isDeepStrictEqual(lireFichiers(l).textes, textes));
   return p;
+}
+
+/**
+ * Session 9g : la première mise en service, par l'assistant de départ. Seulement pour la vraie ferme, et seulement si elle n'a aucun
+ * réglage : ni donnees/config/, ni fichier dans config/. Contrôlée, relue et comparée comme une migration.
+ */
+export function installerPremiers(l: Lieu, textes: Textes, par: string): void {
+  if (l.source !== 'vrai') throw new ErreurDepot("L'assistant ne met rien en service avec le faux plan.");
+  const vide = () => !existsSync(dossierDepot(l.racine)) && !NOMS_CONFIG.some((n) => existsSync(path.join(l.racine, 'config', `${n}.yaml`)));
+  if (!vide()) throw new ErreurDepot("La ferme a déjà des réglages : l'assistant n'y touche pas.");
+  const p = preparer(textes, memoireVide(), planGarde(l), true);
+  installer(l, p, Object.fromEntries(NOMS_CONFIG.map((n) => [n, null])) as Origine, { qui: 'assistant', quoi: ['Première configuration, faite avec l’assistant'], par }, vide);
 }
 
 const horodatage = (d: Date) => d.toISOString().replace(/[:.]/g, '-');

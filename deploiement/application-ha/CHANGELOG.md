@@ -2,6 +2,10 @@
 
 Une section par version, la même que `version` dans `config.yaml` et que l'étiquette git `vX.Y.Z`.
 
+## 0.19.0
+- Assistant de départ : une ferme sans aucun réglage est guidée en dix étapes, avec des explications. Avec `reglages: exemple`, il sert à s'entraîner : rien n'est mis en service.
+- Seuls les réglages et le brouillon des réponses dans `/data` changent. Droits demandés : les mêmes qu'en 0.18.0.
+
 ## 0.18.0
 - « Cultures » se modifie : culture de référence de chaque espèce, engrais verts, méthodes notées dans OTF, avec des explications.
 - Seule la copie des réglages dans `/data` change. Droits demandés : les mêmes qu'en 0.17.0.

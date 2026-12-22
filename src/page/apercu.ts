@@ -158,6 +158,20 @@ export function comparer(plan: PlanOtf | null, avant: Reglages, apres: Reglages,
   };
 }
 
+/** Session 9g : ce que donnerait un premier plan, sur la même semaine d'essai. Tout est dit, même ce qui n'a pas de durée. */
+export function premierCalcul(plan: PlanOtf, r: Reglages, aujourdhui: string): { contexte: string; lignes: Array<{ nom: string; texte: string }>; alertes: string[] } {
+  const lundi = semaineDEssai(plan, r, aujourdhui);
+  const p = planDEssai(plan, r, lundi);
+  return {
+    contexte: `Calcul d’essai avec tes cultures de la semaine du ${lundi}, sans pluie, ET0 de ${ET0_ESSAI_MM} mm par jour (une hypothèse, pas une prévision). Ce n’est pas le plan de la semaine.`,
+    lignes: [
+      ...r.zones.vannes.map((v) => ({ nom: nomDeVanne(v), texte: lireVanne(p, v.entite) })),
+      ...(r.solem.enchainement ? [{ nom: 'Tout le jour, du premier départ à la fin', texte: lireChaine(p, 'jour') }, ...(r.solem.enchainement.nuit ? [{ nom: 'Toute la nuit, du premier départ à la fin', texte: lireChaine(p, 'nuit') }] : [])] : []),
+    ],
+    alertes: p.alertes,
+  };
+}
+
 export type CultureDuJardin = {
   /** La culture au Kc le plus haut de la saison, parmi celles dont le Kc est connu ; `null` : aucune. */
   max: { culture: string; kc: number; semaine: string } | null;

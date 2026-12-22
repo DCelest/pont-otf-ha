@@ -21,7 +21,7 @@ export const VERSIONS_GARDEES = 50;
 /** Le même réglage changé plusieurs fois de suite dans HA : une seule version (sinon une automatisation en boucle viderait l'historique). */
 export const REGROUPER_MS = 10 * 60_000;
 
-export type QuiVersion = 'migration' | 'import' | 'Home Assistant' | 'retour' | 'page';
+export type QuiVersion = 'migration' | 'import' | 'Home Assistant' | 'retour' | 'page' | 'assistant';
 export type InfoVersion = {
   numero: number;
   /** Quand (ISO). */

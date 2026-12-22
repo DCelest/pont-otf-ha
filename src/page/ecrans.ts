@@ -142,7 +142,8 @@ nav a{display:flex;justify-content:space-between;align-items:center;min-height:4
 export type Modification = { bas: string; avant: string; contenu: string | null };
 const LECTURE_SEULE: Modification = { bas: 'Lecture seule : rien ne se change ici, rien n’est envoyé à Solem.', avant: '', contenu: null };
 
-const page = (titre: string, contenu: string, bas: string) => `<!DOCTYPE html>
+/** Une page entière. */
+export const page = (titre: string, contenu: string, bas: string) => `<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(titre)}</title><style>${STYLE}</style></head>
 <body><main>${contenu}<p class="note">${e(bas)}</p></main></body></html>
 `;
