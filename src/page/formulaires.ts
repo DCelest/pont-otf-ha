@@ -4,11 +4,13 @@ import type { CultureDuJardin } from './apercu.ts';
 import type { Champ, PageModifiable } from './champs.ts';
 import { adresse, nomDEntite, sansVanne, type Ou } from './champs-vannes.ts';
 import { nomLisible } from '../plan/calcul.ts';
+import { AIDES_SOL, nomDuSol, reserveLisible } from './champs-sol.ts';
+import { reserveDeVanne } from '../sol/reserve.ts';
 import { bloc, e } from './ecrans.ts';
 import type { Service, Verification } from './modifier.ts';
 
 export type Tete = { page: PageModifiable; jeton: string; version: string; /** Écran « vannes » : lequel. */ ou?: Ou };
-const lien = (t: Tete) => (t.page === 'vannes' ? adresse(t.ou ?? { sorte: 'liste' }) : `./${t.page}`);
+const lien = (t: Tete) => (t.page === 'vannes' || t.ou?.sorte === 'sol' ? adresse(t.ou ?? { sorte: 'liste' }) : `./${t.page}`);
 /** Une case du formulaire : `f.` devant l'identifiant. */
 export const PREFIXE = 'f.';
 
@@ -59,10 +61,20 @@ function listeDesVannes(s: Service): string {
     + bloc('Ajouter', `<nav><a href="${adresse({ sorte: 'nouvelle' })}"><b>Une vanne de jardin</b><span>›</span></a><a href="${adresse({ sorte: 'verger' })}"><b>Un verger hors d’OTF</b><span>›</span></a></nav>`)
     + bloc('Jardins sans vanne', sans.length ? `${puces(sans)}<p class="note">Pour en arroser un : ouvrir sa vanne et le cocher.</p>` : '<p class="vide">Aucun.</p>');
 }
+/** 0.16.0, l'écran « Sol » : la réserve de chaque vanne et d'où elle vient ; chacune s'ouvre. */
+function listeDesSols(s: Service): string {
+  const { zones, sol } = s.reglages;
+  return bloc('Réserve d’eau de chaque jardin', `<p class="note">${e(AIDES_SOL_LISTE)}</p><nav>${zones.vannes.map((v, i) => { const r = reserveDeVanne(sol, v); return `<a href="${adresse({ sorte: 'sol', i })}"><span class="sol"><b>${e(nomDuSol(v))}</b><small>${e(r.source)}</small></span><span>${Math.round(r.ru_mm)} mm ›</span></a>`; }).join('')}</nav>`);
+}
+const AIDES_SOL_LISTE = 'La réserve, c’est l’eau que la terre garde pour les racines, comme un réservoir. Ouvre un jardin pour décrire son sol : au toucher, avec une analyse, ou en mm. Une vanne qui arrose plusieurs jardins a une seule réserve : prends le sol le plus léger.';
 /** Au-dessus du formulaire d'une vanne. */
 function titreDeVanne(t: Tete, s: Service): string {
   const { ou } = t;
   if (!ou || ou.sorte === 'liste') return '';
+  if (ou.sorte === 'sol') {
+    const v = s.reglages.zones.vannes[ou.i]!;
+    return `<p><a href="./sol">‹ Tous les sols</a></p><p><b>${e(nomDuSol(v))}</b></p><p>Aujourd’hui : ${e(reserveLisible(reserveDeVanne(s.reglages.sol, v)))}.</p>`;
+  }
   const retour = '<p><a href="./vannes">‹ Toutes les vannes</a></p>';
   if (!('i' in ou)) return `${retour}<p class="note">${ou.sorte === 'verger' ? 'Un verger absent d’OTF.' : 'Une vanne de plus.'} La station et le programme se règlent encore dans solem.yaml.</p>`;
   const v = s.reglages.zones.vannes[ou.i]!;
@@ -72,7 +84,7 @@ function titreDeVanne(t: Tete, s: Service): string {
 
 export function formulaire(t: Tete, s: Service, liste: Champ[], valeurs: Record<string, string>, refus: Record<string, string>, erreur: string | null, cultures: Map<string, CultureDuJardin> | null): string {
   const notes = notesDesJardins(s, cultures);
-  const sections = [...new Set(liste.map((c) => c.section))].map((titre) => bloc(titre, `${titre === "Type d'arrosage par jardin" ? '<p class="note">Une vanne arrose tous ses jardins avec le même type. Le calcul se fait toujours planche par planche ; ce qui est noté dans OTF et les planches à part passent devant.</p>' : ''}<ul>${liste.filter((c) => c.section === titre).map((c) => {
+  const sections = [...new Set(liste.map((c) => c.section))].map((titre) => bloc(titre, `${t.ou?.sorte === 'sol' ? (AIDES_SOL[titre] ?? []).map((x) => `<p class="note">${e(x)}</p>`).join('') : ''}${titre === "Type d'arrosage par jardin" ? '<p class="note">Une vanne arrose tous ses jardins avec le même type. Le calcul se fait toujours planche par planche ; ce qui est noté dans OTF et les planches à part passent devant.</p>' : ''}<ul>${liste.filter((c) => c.section === titre).map((c) => {
     const note = [c.note, c.vide ? `vide : ${c.vide}` : ''].filter(Boolean).join(' ; ');
     return `<li class="case"><label for="${e(c.id)}"><b>${e(c.nom)}</b>${note ? `<small>${e(note)}</small>` : ''}</label>${saisir(c, valeurs[c.id] ?? c.texte)}${notes.get(c.id) ?? ''}${refus[c.id] ? `<div class="refus">Refusé : ${e(refus[c.id])}</div>` : ''}</li>`;
   }).join('')}</ul>`));
@@ -80,7 +92,7 @@ export function formulaire(t: Tete, s: Service, liste: Champ[], valeurs: Record<
     : t.page === 'saison' ? `<p class="note">${s.reglages.zones.semis_direct ? `Station en partie en levée : aucune planche ne reçoit plus de ${100 + (s.reglages.zones.semis_direct.exces_max_pct ?? 20)} % de son besoin.` : 'Levée des semis directs : pas activée, rien n’est déduit d’OTF.'} L’année de la saison OTF se change dans la configuration du pont, pas ici.</p>` : '';
   const liste9d = t.page === 'vannes' && (!t.ou || t.ou.sorte === 'liste');
   return titreDeVanne(t, s) + (erreur ? alerte('Pas enregistré', `<p>${e(erreur)}</p>`) : Object.keys(refus).length ? alerte('Pas enregistré', '<p>Une case est refusée, voir plus bas.</p>') : '')
-    + (liste9d ? listeDesVannes(s) : '')
+    + (liste9d ? listeDesVannes(s) : '') + (t.page === 'sol' && t.ou?.sorte !== 'sol' ? listeDesSols(s) : '')
     + (liste.length ? `<form method="post" action="${lien(t)}">${cachees(t)}${sections.join('')}${plus}<p>${bouton('verifier', 'Vérifier')}</p></form>` : liste9d ? '' : '<p class="vide">Rien à régler ici.</p>');
 }
 

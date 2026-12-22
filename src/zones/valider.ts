@@ -1,5 +1,6 @@
 // Validation de config/zones.yaml contre le plan OTF et la liste des vannes (SPEC § 4).
 import { isValidDateKey } from '../repris/dates.ts';
+import { erreursDuSol } from '../sol/reserve.ts';
 import { TYPES, estObjet, nomsProches, type JardinPlan, type TypeVanne } from './commun.ts';
 
 export type Bilan = {
@@ -154,7 +155,8 @@ export function validerZones(zones: unknown, { plan, entitesConnues }: Contexte)
     }
     const entite = typeof v.entite === 'string' ? v.entite : '';
     const ou = entite || `Vanne n° ${i + 1}`;
-    clesPermises(v, ['entite', 'programmateur', 'type', 'jardins_otf', 'systeme', 'exceptions', 'kc_fixe', 'surface_m2', 'surface_lignes_m2', 'semis_direct', 'intensites'], ou);
+    clesPermises(v, ['entite', 'programmateur', 'type', 'jardins_otf', 'systeme', 'exceptions', 'kc_fixe', 'surface_m2', 'surface_lignes_m2', 'semis_direct', 'intensites', 'sol'], ou);
+    if (v.sol !== undefined && v.sol !== null) erreurs.push(...erreursDuSol(v.sol).map((x) => `${ou} : ${x}`));
     if (!entite) erreurs.push(`${ou} : « entite » manque.`);
     else if (!entitesConnues.includes(entite)) erreurs.push(`${ou} : vanne inconnue (absente de la liste des vannes).`);
     if (entite && vues.has(entite)) erreurs.push(`${ou} : vanne écrite deux fois.`);

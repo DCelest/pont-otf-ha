@@ -563,7 +563,7 @@ describe('npm run plan', () => {
     // Lot 24 : le bilan relu d'abord (faux historique), le plan en version 2 ; une vanne au manque inconnu sans proposition.
     expect(lignes[0]).toMatch(/^Bilan du sol \(relu du 2027-06-06 au 2027-06-12/);
     expect(lignes.join('\n')).toContain('météo faux, avec le bilan du sol)');
-    expect(lignes.join('\n')).toMatch(/valve\.exemple_serre_1 : besoin 3\.9 mm \[bilan : manque de départ [\d.]+ mm, sol \d+ %, cible 20 mm ; version 1 : [\d.]+ mm\] → 2 min/);
+    expect(lignes.join('\n')).toMatch(/valve\.exemple_serre_1 : besoin 12\.9 mm \[bilan : manque de départ [\d.]+ mm, sol \d+ %, cible 11 mm ; version 1 : [\d.]+ mm\] → 4 min/);
     expect(await commandePlan(appel(['--date=2027-06-13']), { delaiMs: 0 })).toBe(0);
     expect(JSON.parse(readFileSync(fichierPlan(d, 'dimanche'), 'utf8')).semaine).toBe('2027-06-14');
     expect(JSON.parse(broker.retenus.get('pont-otf-dev/plan_semaine')!).stations).toBe(2);

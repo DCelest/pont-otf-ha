@@ -12,7 +12,7 @@ import { arroseLe, departsDansLaPeriode, heuresRestantes, jourSemaine, type Depu
 import { arrosagesProposes, besoinBilan, manqueDeDepart, solDuBilan, verifier, type Depart, type JourProjete } from './bilan-v2.ts';
 import { jeuDuSol, type BilanSol, type BilanVanne } from '../sol/calcul.ts';
 import { capteurProgrammation, type ProgrammeSolem, type Solem } from './solem.ts';
-import { KC_MAX_PART_MIN_PCT_DEFAUT, kcMaxAssoiffe, kcMaxDePeriode, kcRetenu, partDuKcMax, type KcMax, type PartKcMax } from './kc-max.ts';
+import { KC_MAX_PART_MIN_PCT_DEFAUT, kcMaxAssoiffe, kcMaxDePeriode, intensiteDuKcMax, kcRetenu, partDuKcMax, partRecue, type KcMax, type PartKcMax } from './kc-max.ts';
 import { codesJours, joursLisibles, trierJours, type JoursStation } from './frequence.ts';
 import { choisirJours, type EtatProgramme, type ProgrammePont, type ResultatChoix } from './jours-pont.ts';
 import { cleProgramme, enchainer, heure as heureLisible, minutes, type EnchainementPlan } from './enchainement.ts';
@@ -118,6 +118,8 @@ export type VannePlan = {
   /** Lot 27c-bis : eau déjà coulée le jour du calcul (mm), ôtée du manque de départ ; absent : pas lue. */
   eau_du_jour_mm?: number | null;
   ru_mm: number | null;
+  /** 0.16.0 : d'où vient la réserve ; absent : inconnu. */
+  ru_source?: string;
   raw_mm: number | null;
   cible_mm: number | null;
   /** Vérification par `suivre()` avec les arrosages proposés (vanne proposée seulement). */
@@ -440,7 +442,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
       raisonJour ??= raison ?? (pluieUtile === null ? 'pluie_inconnue' : null);
       if (etm_mm !== null && etm_mm > ETM_ALERTE_MM) alertes.push(`${v.entite} : ETM de ${etm_mm.toFixed(1)} mm le ${d} (au-delà de ${ETM_ALERTE_MM} mm/j).`);
       const max = vj?.cultureKcMax;
-      return { date: d, et0_mm: m?.et0_mm ?? null, kc, ...(v.type === 'verger' ? {} : { kc_max: max ? { culture: max.culture, kc: max.kc } : null }), k_abri: kAbri, aucune_culture: aucune, etm_mm, pluie_mm: pluie, pluie_utile_mm: pluieUtile, systeme: vj?.systeme ?? v.systeme, ...(vj?.semisDirect ? { semis_direct: vj.semisDirect } : {}),
+      return { date: d, et0_mm: m?.et0_mm ?? null, kc, ...(v.type === 'verger' ? {} : { kc_max: max ? { culture: max.culture, kc: max.kc, ...(vj!.intensiteKcMaxMmH === undefined ? {} : { intensite_mm_h: vj!.intensiteKcMaxMmH }) } : null }), k_abri: kAbri, aucune_culture: aucune, etm_mm, pluie_mm: pluie, pluie_utile_mm: pluieUtile, systeme: vj?.systeme ?? v.systeme, ...(vj?.semisDirect ? { semis_direct: vj.semisDirect } : {}),
         intensite_mm_h: intensiteDeCeJour(v, vj, e.zones.systemes), intensite_max_mm_h: vj?.intensiteMaxMmH ?? null, ...(vj?.melange ? { melange: vj.melange } : {}) };
     });
     const besoinV1 = besoinBrut(js);
@@ -501,6 +503,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
       systeme, intensite_mm_h: intensite, departs: null, non_couvert_mm: null, besoin_dimanche_mm: null, depasse: null, jours: js,
       methode: v2 ? 'bilan' : 'brut', besoin_brut_mm: besoinV1,
       manque_depart_mm: depart?.dr_mm ?? null, remplissage_depart_pct: depart?.remplissage_pct ?? null, raison_manque: depart?.raison ?? null,
+      ...(sol && bv?.ru_source ? { ru_source: bv.ru_source } : {}),
       ru_mm: sol?.ru_mm ?? null, raw_mm: sol?.raw_mm ?? null, cible_mm: sol?.cible_mm ?? null,
       manque_prevu_mm: null, manque_max_prevu_mm: null, jours_au_dela_raw: null, drainage_prevu_mm: null, plan_juste: null,
       kc_retenu: kcRetenu(js), ...(v.type === 'verger' ? {} : { kc_max: kcMaxDePeriode(js) }),
@@ -762,15 +765,23 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
   // 0 min reste dans Solem jusqu'au prochain plan validé : le maraîcher doit le voir avant de valider.
   const aZero = vannes.filter((v) => v.situation === 'proposee' && v.duree_min === 0 && !v.jours.every((j) => j.aucune_culture));
   if (aZero.length) alertes.push(`Besoin 0 mm, 0 min proposé malgré des cultures (plus d'arrosage par ce programme jusqu'au prochain plan validé) : ${aZero.map((v) => v.vanne).join(', ')}.`);
-  const seuilKcMax = e.solem.reglages.kc_max_part_min_pct ?? KC_MAX_PART_MIN_PCT_DEFAUT;
-  const assoiffees = vannes.filter((v) => v.kc_max && v.part_kc_max && kcMaxAssoiffe(v.part_kc_max, seuilKcMax));
-  if (assoiffees.length) {
-    alertes.push(`Culture au Kc le plus haut : moins de ${seuilKcMax} % de son besoin, car la durée suit le Kc moyen de la vanne : ${assoiffees.map((v) => `${v.vanne}, ${v.kc_max!.culture} ${Math.floor(v.part_kc_max!.part_pct!)} % (${mmLisible(v.part_kc_max!.recu_mm)} mm sur ${mmLisible(v.part_kc_max!.besoin_mm)})`).join(' ; ')}.`);
-  }
   const depassent = vannes.filter((v) => v.depasse === true);
   // Recalcul (lot 25) : demandé par le maraîcher, proposé dès qu'il a un envoi, comme le dimanche.
   const changes = e.changesDepuisDimanche ?? [];
   const a_proposer = e.type === 'mercredi' ? reference !== null && envois.length > 0 && (depassent.length > 0 || changes.length > 0) : envois.length > 0;
+  // Mercredi, plan du dimanche gardé : Solem garde ses durées, la part se compte sur l'eau qu'elles apportent (version 2).
+  if (e.type === 'mercredi' && reference && !a_proposer && v2) {
+    for (const v of vannes) {
+      if (!v.part_kc_max) continue;
+      const sienne = v.besoin_dimanche_mm === null || v.intensite_mm_h === null ? null : intensiteDuKcMax(v.jours, v.intensite_mm_h);
+      v.part_kc_max = sienne === null ? null : partRecue(v.part_kc_max.besoin_mm, (v.besoin_dimanche_mm! * sienne) / v.intensite_mm_h!);
+    }
+  }
+  const seuilKcMax = e.solem.reglages.kc_max_part_min_pct ?? KC_MAX_PART_MIN_PCT_DEFAUT;
+  const assoiffees = vannes.filter((v) => v.kc_max && v.part_kc_max && kcMaxAssoiffe(v.part_kc_max, seuilKcMax));
+  if (assoiffees.length) {
+    alertes.push(`Culture au Kc le plus haut : moins de ${seuilKcMax} % de son besoin (une vanne n'a qu'une durée, calculée sur son Kc moyen, dans les limites du programme) : ${assoiffees.map((v) => `${v.vanne}, ${v.kc_max!.culture} ${Math.floor(v.part_kc_max!.part_pct!)} % (${mmLisible(v.part_kc_max!.recu_mm)} mm sur ${mmLisible(v.part_kc_max!.besoin_mm)})`).join(' ; ')}.`);
+  }
   if (e.type === 'mercredi' && reference) {
     const ecarts = depassent.filter((v) => !nouvelles.includes(v.vanne) && !deplacees.includes(v.vanne));
     if (ecarts.length) alertes.push(`Écart au plan du dimanche au-delà de ${seuils.ecart_pct} % et ${seuils.ecart_mm} mm : ${ecarts.map((v) => v.vanne).join(', ')}.`);

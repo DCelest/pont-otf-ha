@@ -9,7 +9,8 @@ import {
   type ArrosageDuJour, type CodeInconnu, type JeuDeReglages, type JourDonnees, type JourSortie,
 } from '../repris/moteur/moteur-hydrique.mjs';
 import { etmDuJour, ETM_ALERTE_MM, type RaisonJour } from '../plan/besoin.ts';
-import { reserveUtile, type ConfigSol } from './config.ts';
+import type { ConfigSol } from './config.ts';
+import { reserveDeVanne, type SolVanne } from './reserve.ts';
 import type { JourJournal } from './journal.ts';
 
 /**
@@ -70,6 +71,8 @@ export type BilanVanne = {
   /** Le soir auquel se rapporte le manque (la veille du calcul), ou le début du suivi s'il commence aujourd'hui. */
   soir_du: string | null;
   ru_mm: number | null;
+  /** 0.16.0 : d'où vient la réserve, en clair ; absent : bilan d'avant, ou en erreur. */
+  ru_source?: string;
   raw_mm: number | null;
   cible_mm: number | null;
   /** Pluie : la source des jours lus (plein champ) ; `null` sous serre (la pluie n'y est pas lue). */
@@ -113,7 +116,7 @@ export type EntreeBilan = {
   calculeLe: Date;
   debutSuivi: string;
   sol: ConfigSol;
-  vannes: Array<{ entite: string; type: 'serre' | 'plein_champ' | 'verger' }>;
+  vannes: Array<{ entite: string; type: 'serre' | 'plein_champ' | 'verger'; sol?: SolVanne | null }>;
   /** Le journal : un jour absent est inconnu. */
   journal: (date: string) => JourJournal | null;
   jeu: JeuDeReglages;
@@ -128,8 +131,8 @@ const arrondi = (v: number | null, c = 2) => (v === null ? null : Math.round(v *
 const midi = (date: string) => new Date(bornesDuJour(date).debut + 12 * 3_600_000).toISOString();
 
 /** Les jours du moteur et les arrosages d'une vanne, depuis le journal. */
-export function entreesDuMoteur(e: EntreeBilan, v: { entite: string; type: 'serre' | 'plein_champ' | 'verger' }, jours: string[]): { jours: JourDonnees[]; arrosages: ArrosageDuJour[]; alertes: string[] } {
-  const ru = reserveUtile(e.sol, v.type);
+export function entreesDuMoteur(e: EntreeBilan, v: EntreeBilan['vannes'][number], jours: string[]): { jours: JourDonnees[]; arrosages: ArrosageDuJour[]; alertes: string[] } {
+  const ru = reserveDeVanne(e.sol, v).ru_mm;
   const sol = { theta_u_mm_m: ru, zr_m: 1, p_tableau: e.sol.part_facile, plancher_mm: ru };
   const abri = v.type === 'serre';
   const arrosages: ArrosageDuJour[] = [];
@@ -173,11 +176,11 @@ export function calculerBilanSol(e: EntreeBilan): BilanSol {
   const alertes: string[] = [];
   const hypothese = `sol plein le ${e.debutSuivi} au matin (début du suivi, hypothèse)`;
   const vannes = e.vannes.map((v): BilanVanne => {
-    const ru = reserveUtile(e.sol, v.type);
+    const { ru_mm: ru, source } = reserveDeVanne(e.sol, v);
     const raw = e.sol.part_facile * ru;
     const base: BilanVanne = {
       vanne: v.entite, type: v.type, manque_mm: null, remplissage_pct: null, soir_du: null,
-      ru_mm: ru, raw_mm: raw, cible_mm: e.sol.cible_part_raw * raw, source_pluie: null, jours_inconnus: 0, raison_inconnu: null,
+      ru_mm: ru, ru_source: source, raw_mm: raw, cible_mm: e.sol.cible_part_raw * raw, source_pluie: null, jours_inconnus: 0, raison_inconnu: null,
       hypothese_depart: hypothese, drainage_7j_mm: null, eau_perdue_7j_mm: null, arrosage_7j_mm: null, pluie_7j_mm: null, etm_7j_mm: null,
       jours: [], erreur: null,
     };

@@ -9,7 +9,7 @@ import { intensiteSysteme } from '../zones/intensite.ts';
 import { choix, nombre, nomSysteme, typesPossibles, virgule, type Champ, type Cible, type EnService, type Liste } from './champs.ts';
 
 /** Quel écran : la liste, une vanne, ses planches, ou une vanne de plus. */
-export type Ou = { sorte: 'liste' } | { sorte: 'vanne' | 'planches'; i: number } | { sorte: 'nouvelle' | 'verger' };
+export type Ou = { sorte: 'liste' } | { sorte: 'vanne' | 'planches'; i: number } | { sorte: 'nouvelle' | 'verger' } | /** 0.16.0, écran « Sol » : la réserve d'une vanne. */ { sorte: 'sol'; i: number };
 /** `?v=3`, `?v=3p`, `?v=nouvelle`, `?v=verger`, ou rien ; `null` : adresse inconnue. */
 export function lireOu(v: string | null): Ou | null {
   if (v === null) return { sorte: 'liste' };
@@ -17,7 +17,9 @@ export function lireOu(v: string | null): Ou | null {
   const m = /^(\d{1,3})(p?)$/.exec(v);
   return m ? { sorte: m[2] ? 'planches' : 'vanne', i: Number(m[1]) } : null;
 }
-export const adresse = (o: Ou): string => (o.sorte === 'liste' ? './vannes' : `./vannes?v=${'i' in o ? `${o.i}${o.sorte === 'planches' ? 'p' : ''}` : o.sorte}`);
+/** L'écran « Sol » : `?v=3`, ou rien. */
+export const lireOuSol = (v: string | null): Ou | null => (v === null ? { sorte: 'liste' } : /^\d{1,3}$/.test(v) ? { sorte: 'sol', i: Number(v) } : null);
+export const adresse = (o: Ou): string => (o.sorte === 'sol' ? `./sol?v=${o.i}` : o.sorte === 'liste' ? './vannes' : `./vannes?v=${'i' in o ? `${o.i}${o.sorte === 'planches' ? 'p' : ''}` : o.sorte}`);
 
 type ZonesLues = Zones & { jardins_sans_vanne?: unknown };
 /** L'identifiant vient du nom, pas du rang : un plan OTF relu entre-temps ne peut pas faire cocher un autre jardin. */
@@ -72,7 +74,7 @@ function casesJardins(z: ZonesLues, jardins: JardinPlan[] | null, i: number | nu
     const avant = aSoi ? ici : autre ? nomDEntite(autre.entite) : 'aucune vanne';
     return {
       id: idJardin(nom), section: 'Jardins arrosés', genre: 'switch', nom, texte: aSoi ? 'oui' : 'non', ...(aSoi ? {} : { note: autre ? `aujourd’hui sur ${avant} : cocher l’enlève de là` : 'aujourd’hui sans vanne' }), ...(i === null ? { muet: true } : {}),
-      consequence: aSoi ? 'un jardin sans vanne n’est plus arrosé, et ses planches à part sont oubliées' : PLACE,
+      consequence: (aSoi ? 'un jardin sans vanne n’est plus arrosé, et ses planches à part sont oubliées' : PLACE) + (i !== null && z.vannes[i]!.sol ? ' ; la réserve du sol décrite pour cette vanne ne change pas toute seule : la revoir dans l’écran « Sol »' : ''),
       dire: () => `${nom} : ${avant} → ${aSoi ? 'aucune vanne' : ici}`,
       lire: (t) => (t === 'oui' || t === 'non' ? { valeur: t === 'oui' } : { raison: 'oui ou non est attendu' }),
       poser: i === null ? () => {} : (c, v) => placer(c, nom, v ? c.zones.vannes[i]! : null),

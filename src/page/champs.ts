@@ -5,6 +5,7 @@ import type { Zones } from '../kc/calcul.ts';
 import type { Solem } from '../plan/solem.ts';
 import { definitions, lireValeur, type Definition } from '../reglages/definitions.ts';
 import type { ConfigSol } from '../sol/config.ts';
+import { reservePrudente } from '../sol/reserve.ts';
 import { estObjet } from '../zones/commun.ts';
 import { intensiteSysteme } from '../zones/intensite.ts';
 
@@ -116,18 +117,19 @@ const PAGES: Record<PageSimple, (s: EnService, defs: Definition[]) => Champ[]> =
   }),
 
   sol: (s) => {
+    const enTexte = (v: number | null) => (v === null ? '' : virgule(v));
     const reserve = (c: Cible) => c.sol.reserve_utile_mm as Record<string, unknown>;
     const f = s.solem.choix_jours === 'pont' ? s.solem.frequence : null;
     const frequence = (c: Cible) => c.solem.frequence as Record<string, unknown>;
     const consequence = 'le manque d’eau du sol est recalculé depuis le début du suivi';
     return [
-      { id: 'reserve_jardin', section: 'Réserve d’eau', genre: 'number', nom: 'Jardins', texte: virgule(s.sol.reserve_utile_mm.jardin), unite: 'mm', consequence, lire: nombre({ min: 5, max: 500 }), poser: (c, v) => { reserve(c).jardin = v; } },
-      { id: 'reserve_verger', section: 'Réserve d’eau', genre: 'number', nom: 'Vergers', texte: virgule(s.sol.reserve_utile_mm.verger), unite: 'mm', consequence, lire: nombre({ min: 5, max: 500 }), poser: (c, v) => { reserve(c).verger = v; } },
+      { id: 'reserve_jardin', section: 'Réserve commune', genre: 'number', nom: 'Jardins', texte: enTexte(s.sol.reserve_utile_mm.jardin), unite: 'mm', note: 'pour tous les jardins sans réglage à part', vide: `valeur prudente, ${virgule(Math.round(reservePrudente('plein_champ')))} mm`, consequence, lire: nombre({ min: 5, max: 500, vide: true }), poser: (c, v) => { reserve(c).jardin = v; } },
+      { id: 'reserve_verger', section: 'Réserve commune', genre: 'number', nom: 'Vergers', texte: enTexte(s.sol.reserve_utile_mm.verger), unite: 'mm', note: 'pour tous les vergers sans réglage à part', vide: `valeur prudente, ${virgule(Math.round(reservePrudente('verger')))} mm`, consequence, lire: nombre({ min: 5, max: 500, vide: true }), poser: (c, v) => { reserve(c).verger = v; } },
       ...(f ? [
         { id: 'infiltration', section: 'Flaques', genre: 'number' as const, nom: 'Vitesse d’absorption du sol', texte: virgule(f.infiltration_mm_h), unite: 'mm/h', note: 'limon argileux : 5 à 10 (FAO, Training Manual 5)', lire: nombre({ min: 0, max: 100 }), poser: (c: Cible, v: Valeur) => { frequence(c).infiltration_mm_h = v; } },
         { id: 'eau_en_surface', section: 'Flaques', genre: 'number' as const, nom: 'Eau tolérée en surface', texte: virgule(f.eau_en_surface_mm), unite: 'mm', note: 'à régler par un essai', lire: nombre({ min: 0.1, max: 50 }), poser: (c: Cible, v: Valeur) => { frequence(c).eau_en_surface_mm = v; } },
       ] : []),
-      { id: 'part_facile', section: 'Expert : à ne changer que si tu sais pourquoi', genre: 'number', nom: 'Part facile à prendre', texte: virgule(s.sol.part_facile), note: 'de 0,1 à 0,8 (FAO-56)', consequence, lire: nombre({ min: 0.1, max: 0.8 }), poser: (c, v) => { c.sol.part_facile = v; } },
+      { id: 'part_facile', section: 'Expert : à ne changer que si tu sais pourquoi', genre: 'number', nom: 'Part facile à prendre', texte: virgule(s.sol.part_facile), note: 'part de la réserve que la plante prend sans souffrir ; de 0,1 à 0,8 (FAO-56)', consequence, lire: nombre({ min: 0.1, max: 0.8 }), poser: (c, v) => { c.sol.part_facile = v; } },
       { id: 'cible', section: 'Expert : à ne changer que si tu sais pourquoi', genre: 'number', nom: 'Cible', texte: virgule(s.sol.cible_part_raw), note: '0 : sol toujours plein ; 1 : toute l’eau facile utilisée', lire: nombre({ min: 0, max: 1 }), poser: (c, v) => { c.sol.cible_part_raw = v; } },
       { id: 'ouverture_max', section: 'Expert : à ne changer que si tu sais pourquoi', genre: 'number', nom: 'Vanne figée après', texte: virgule(s.sol.ouverture_max_min), unite: 'min', note: 'vannes sans programme', lire: nombre({ min: 1, max: 1440, pas: 1 }), poser: (c, v) => { c.sol.ouverture_max_min = v; } },
       { id: 'indisponible_max', section: 'Expert : à ne changer que si tu sais pourquoi', genre: 'number', nom: 'Jour inconnu si vanne injoignable plus de', texte: virgule(s.sol.indisponible_max_min), unite: 'min', lire: nombre({ min: 0, max: 1440, pas: 1 }), poser: (c, v) => { c.sol.indisponible_max_min = v; } },

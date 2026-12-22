@@ -3,12 +3,17 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import type { ResultatKc, VanneJour, Zones } from '../src/kc/calcul.ts';
+import { calculerKc, type ResultatKc, type VanneJour, type Zones } from '../src/kc/calcul.ts';
+import { lireEspeces } from '../src/kc/especes.ts';
+import { lireMethodes } from '../src/kc/methodes.ts';
 import type { Meteo } from '../src/meteo/client.ts';
+import { lirePlan } from '../src/otf/lecture.ts';
+import { creerClient } from '../src/otf/source.ts';
 import { calculerPlan, type EntreePlan, type PlanSemaine } from '../src/plan/calcul.ts';
 import { kcMaxAssoiffe, kcMaxDePeriode, kcRetenu, partDuKcMax } from '../src/plan/kc-max.ts';
 import { messagesPlan } from '../src/plan/messages.ts';
 import { validerSolem } from '../src/plan/solem.ts';
+import type { BilanSol } from '../src/sol/calcul.ts';
 import { lireEnvironnement } from '../src/publication/sujets.ts';
 import { appliquerReglages, memoireVide, recevoir, reglagesChanges } from '../src/reglages/memoire.ts';
 
@@ -36,6 +41,13 @@ describe('formules', () => {
     const jours = Array.from({ length: 7 }, () => jour(0.8, 1.2));
     expect(partDuKcMax({ jours, sol: { depart_mm: 10, cible_mm: 20 }, duree_min: 12, departs: 14, intensite_mm_h: 10 })!.besoin_mm).toBeCloseTo(32, 10);
     expect(partDuKcMax({ jours: [jour(0.8, 1.2, { k_abri: 0.8, pluie_utile_mm: 1 })], sol: null, duree_min: 1, departs: 1, intensite_mm_h: 10 })!.besoin_mm).toBeCloseTo(3.8, 10);
+  });
+  it('l’eau de SA planche, pas de la station : 13 min × 3 mm/h × 14 = 9,1 mm sur 29,75 → 30,6 % (la station, à 8,6 mm/h, en reçoit 26,1)', () => {
+    const jours = (i?: number | null) => Array.from({ length: 7 }, () => jour(0.7, 0.85, { kc_max: { culture: 'Tomate', kc: 0.85, ...(i === undefined ? {} : { intensite_mm_h: i }) } }));
+    const e = { sol: null, duree_min: 13, departs: 14, intensite_mm_h: 8.6 };
+    expect(partDuKcMax({ ...e, jours: jours(3) })).toMatchObject({ recu_mm: expect.closeTo(9.1, 10), part_pct: expect.closeTo(30.59, 2) });
+    expect(partDuKcMax({ ...e, jours: jours() })!.recu_mm).toBeCloseTo(26.0867, 3);
+    expect(partDuKcMax({ ...e, jours: jours(null) })).toBeNull();
   });
   it('pièges : jour inconnu → rien ; besoin 0 → pas de part ; petit besoin d’hiver → pas d’alerte', () => {
     const e = { sol: null, duree_min: 2, departs: 1, intensite_mm_h: 10 };
@@ -74,7 +86,7 @@ describe('dans le plan', () => {
   it('28 mm donnés, 42 voulus par la tomate : dit, sans changer la durée ; attributs publiés', () => {
     const p = plan(TOMATE);
     expect(p.vannes[0]).toMatchObject({ duree_min: 12, departs: 14 });
-    expect(alerte(p)).toEqual(['Culture au Kc le plus haut : moins de 80 % de son besoin, car la durée suit le Kc moyen de la vanne : valve.t_un, Tomate 66 % (28 mm sur 42).']);
+    expect(alerte(p)).toEqual(['Culture au Kc le plus haut : moins de 80 % de son besoin (une vanne n\'a qu\'une durée, calculée sur son Kc moyen, dans les limites du programme) : valve.t_un, Tomate 66 % (28 mm sur 42).']);
     const etats = messagesPlan(lireEnvironnement('dev'), p).etats.map((x) => JSON.parse(x.charge));
     expect(etats[0]).toMatchObject({ kc_retenu: 0.8, culture_kc_max: 'Tomate', culture_kc_max_kc: 1.2, kc_max_part_pct: 67, kc_max_besoin_mm: 42, kc_max_recu_mm: 28 });
     expect(etats[1].kc_retenu).toBe(0.8);
@@ -85,9 +97,38 @@ describe('dans le plan', () => {
     expect(alerte(plan({ ...TOMATE, kc: 0.9 }, 100))).toHaveLength(1);
     expect(plan(null).vannes[0]).toMatchObject({ kc_max: null, part_kc_max: null });
   });
+  it('mercredi, plan du dimanche gardé : la part se compte sur les 12 min du dimanche (20 mm sur 32), pas sur les 13 du jour', () => {
+    const bilan = (date: string, soir_du: string, manque_mm: number) => ({ date_du_calcul: date, calcule_le: date, alertes: [], erreur: null, vannes: [{ vanne: 'valve.t_un', type: 'plein_champ', manque_mm, remplissage_pct: 50, soir_du, ru_mm: 80, raw_mm: 40, cible_mm: 20, jours: [], erreur: null }] }) as unknown as BilanSol;
+    const dimanche = plan(TOMATE, undefined, { bilan: bilan('2027-06-13', '2027-06-12', 16) });
+    // 16 + 4 (dimanche) + 28 − 20 = 28 mm : 12 min. Tomate : 20 + 42 − 20 = 42 mm.
+    expect(dimanche.vannes[0]).toMatchObject({ duree_min: 12, part_kc_max: { besoin_mm: expect.closeTo(42, 10), recu_mm: expect.closeTo(28, 10) } });
+    const mercredi = plan(TOMATE, undefined, { type: 'mercredi', date: '2027-06-16', calculeLe: new Date('2027-06-16T05:00:00Z'), reference: dimanche, bilan: bilan('2027-06-16', '2027-06-15', 22) });
+    expect([mercredi.a_proposer, mercredi.vannes[0]!.duree_min]).toEqual([false, 13]);
+    expect(mercredi.vannes[0]!.part_kc_max).toEqual({ besoin_mm: expect.closeTo(32, 10), recu_mm: expect.closeTo(20, 10), part_pct: expect.closeTo(62.5, 10) });
+    expect(alerte(mercredi)).toHaveLength(1);
+  });
   it('version 2 sans bilan connu : pas de proposition, donc pas de part devinée', () => {
     const p = plan(TOMATE, undefined, { bilan: null });
     expect([p.vannes[0]!.part_kc_max, alerte(p)]).toEqual([undefined, []]);
+  });
+});
+
+describe('intensité de la planche, avec le faux plan', () => {
+  it('débit mesuré de 5 mm/h sur la planche de la culture la plus gourmande : c’est lui qui compte', async () => {
+    const lire = (f: string) => parse(readFileSync(path.join(RACINE, 'config', f), 'utf8'));
+    const z = lire('zones.exemple.yaml') as Zones;
+    const p = await lirePlan(creerClient('faux', {}, RACINE), 2027);
+    const especes = lireEspeces(lire('especes.exemple.yaml'), 'especes.exemple.yaml');
+    const methodes = lireMethodes(lire('methodes.exemple.yaml'), 'methodes.exemple.yaml', Object.keys(z.systemes));
+    const kc = (zz: Zones) => calculerKc(p, zz, especes, methodes, '2027-05-05').vannes.find((v) => v.entite === 'valve.exemple_serre_1')!;
+    const avant = kc(z);
+    // Dans le modèle, la tomate est sur une planche à part en goutte-à-goutte (15 mm/h), la vanne est en pendulaire (14).
+    expect([avant.intensiteMmH, avant.intensiteKcMaxMmH]).toEqual([14, 15]);
+    const siennes = avant.planches.filter((x) => x.cultures.some((c) => c.espece === avant.cultureKcMax!.culture));
+    const lente = structuredClone(z);
+    const v = lente.vannes.find((x) => x.entite === 'valve.exemple_serre_1')!;
+    v.exceptions = siennes.map((x) => ({ jardin: x.jardin, planche: x.planche!, debits_l_h: { [x.systeme!]: 5 * x.surfaceM2! } }));
+    expect(kc(lente).intensiteKcMaxMmH).toBeCloseTo(5, 10);
   });
 });
 

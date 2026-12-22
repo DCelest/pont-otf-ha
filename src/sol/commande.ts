@@ -62,7 +62,7 @@ const sourcePluie = (m: Meteo) => (m.source === 'vrai' ? 'open-meteo' : 'faux');
 
 /** Calcule le bilan ; toute erreur donne un bilan « en erreur » (vannes inconnues, l'erreur dite), jamais une exception. */
 export async function preparerBilanSol(d: DemandeBilan): Promise<BilanSol> {
-  const vannesConnues = d.entrees.zones?.vannes.map((v) => ({ entite: v.entite, type: v.type })) ?? [];
+  const vannesConnues = d.entrees.zones?.vannes.map((v) => ({ entite: v.entite, type: v.type, ...(v.sol ? { sol: v.sol } : {}) })) ?? [];
   try {
     const environnement = lireEnvironnement(d.env.PONT_ENV);
     const sourceOtf = lireSource(d.env.SOURCE_OTF);
@@ -209,7 +209,7 @@ export function lignesBilan(b: BilanSol, detail: boolean): string[] {
     for (const v of b.vannes) {
       if (v.erreur) lignes.push(`  ${v.vanne} : erreur (${v.erreur})`);
       else if (v.manque_mm === null) lignes.push(`  ${v.vanne} : manque inconnu${v.raison_inconnu ? ` (${v.raison_inconnu.texte}${v.raison_inconnu.date ? ` le ${v.raison_inconnu.date}` : ''}${v.raison_inconnu.detail ? `, ${v.raison_inconnu.detail}` : ''})` : ''}`);
-      else lignes.push(`  ${v.vanne} : manque ${mm(v.manque_mm)} au soir du ${v.soir_du}, remplissage ${Math.round(v.remplissage_pct ?? 0)} % (RU ${v.ru_mm} mm, RAW ${v.raw_mm} mm) ; 7 j : ETM ${mm(v.etm_7j_mm)}, pluie ${mm(v.pluie_7j_mm)}, arrosage ${mm(v.arrosage_7j_mm)}${v.eau_du_jour ? ` ; aujourd'hui : arrosage ${mm(v.eau_du_jour.mm)}${v.eau_du_jour.raison ? ` (${v.eau_du_jour.raison})` : ''}` : ''}`);
+      else lignes.push(`  ${v.vanne} : manque ${mm(v.manque_mm)} au soir du ${v.soir_du}, remplissage ${Math.round(v.remplissage_pct ?? 0)} % (RU ${mm(v.ru_mm)}, ${v.ru_source ?? 'source inconnue'} ; RAW ${mm(v.raw_mm)}) ; 7 j : ETM ${mm(v.etm_7j_mm)}, pluie ${mm(v.pluie_7j_mm)}, arrosage ${mm(v.arrosage_7j_mm)}${v.eau_du_jour ? ` ; aujourd'hui : arrosage ${mm(v.eau_du_jour.mm)}${v.eau_du_jour.raison ? ` (${v.eau_du_jour.raison})` : ''}` : ''}`);
     }
   }
   for (const a of b.alertes) lignes.push(`Alerte (bilan) : ${a}`);

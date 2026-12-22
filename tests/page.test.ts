@@ -91,7 +91,7 @@ describe('les écrans', () => {
     await chargerPlan(ENV, d);
     const l = lireReglages(d, ENV);
     expect(rendre(l, 'types')).toMatch(/pendulaire<\/b>.*?14 mm\/h/);
-    expect(rendre(l, 'sol')).toContain('80 mm');
+    expect(rendre(l, 'sol')).toContain('44 mm');
     expect(rendre(l, 'vannes')).toContain('Érable 1');
     expect(l.sansReference).toEqual(['Plante-sans-Kc (fictive)']);
     expect(rendre(l, 'accueil')).toContain('1 culture(s) sans Kc');
@@ -114,7 +114,7 @@ describe('les écrans', () => {
     writeFileSync(path.join(d, 'config', 'solem.exemple.yaml'), 'programmes: [');
     const r = await demander(d, '/');
     expect([r.code, r.texte.includes('YAML illisible'), r.texte.includes(e(d))]).toEqual([200, true, false]);
-    expect((await demander(d, '/sol')).texte).toContain('80 mm');
+    expect((await demander(d, '/sol')).texte).toContain('44 mm');
     expect((await demander(d, '/programmes')).texte).toContain('Pas lisible');
   });
   it('« ferme » sans fichier de la ferme : jamais les exemples à la place', () => {

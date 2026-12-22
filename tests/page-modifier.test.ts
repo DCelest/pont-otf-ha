@@ -164,7 +164,7 @@ describe('vérifier, puis enregistrer', () => {
     const vue = await demander('/sol', remplir(depart, 'verifier', { reserve_jardin: '95' }));
     expect((await demander('/sol', remplir(vue.texte, 'corriger'))).texte).toMatch(/id="reserve_jardin" value="95"/);
     for (const [v, dit] of [['0', 'de 5 à 500'], ['', 'un nombre est attendu'], ['-3', 'un nombre est attendu'], ['1e2', 'un nombre est attendu']] as const) {
-      const r = await demander('/sol', remplir(depart, 'enregistrer', { reserve_jardin: v }));
+      const r = await demander('/sol', remplir(depart, 'enregistrer', { [v === '' ? 'part_facile' : 'reserve_jardin']: v }));
       expect([v, r.code, r.texte.includes(dit)]).toEqual([v, 422, true]);
     }
     expect((await demander('/sol', remplir(depart, 'enregistrer'))).texte).toContain('Rien n’a changé');
@@ -178,7 +178,7 @@ describe('vérifier, puis enregistrer', () => {
     const depart = (await demander('/sol')).texte;
     expect(depart).toContain('sans enregistrer');
     const vue = await demander('/sol', remplir(depart, 'verifier', { reserve_jardin: '95' }));
-    expect([vue.texte.includes('80 mm → 95 mm'), vue.texte.includes('value="enregistrer"')]).toEqual([true, false]);
+    expect([vue.texte.includes('vide (valeur prudente, 44 mm) → 95 mm'), vue.texte.includes('value="enregistrer"')]).toEqual([true, false]);
     const force = await demander('/sol', remplir(vue.texte, 'enregistrer'));
     expect([force.code, force.texte.includes('migration')]).toEqual([409, true]);
     expect([readFileSync(path.join(d, 'config', 'sol.exemple.yaml'), 'utf8') === avant, existsSync(path.join(d, 'donnees', 'config'))]).toEqual([true, false]);
@@ -238,10 +238,10 @@ describe("l'effet montré avant d'enregistrer", () => {
   });
   it('sol : l’eau facile et le manque visé, avec l’écart du premier plan', async () => {
     const { apercu } = essayer(await ferme(), 'sol', { reserve_jardin: '40' }).v;
-    // RAW = 0,5 × RU ; cible = 0,5 × RAW : 80 → 40 mm donne 40 → 20 et 20 → 10. Les vergers ne changent pas.
+    // RAW = 0,5 × RU ; cible = 0,5 × RAW : 44 (prudent) → 40 mm donne 22 → 20 et 11 → 10. Les vergers ne changent pas.
     expect(apercu!.lignes).toEqual([
-      { nom: 'Jardins : eau facile du sol', avant: '40 mm', apres: '20 mm' },
-      { nom: 'Jardins : manque d’eau visé', avant: '20 mm', apres: '10 mm ; au premier plan, une seule fois : environ 10 mm d’eau en plus, si le sol est à sa cible' },
+      { nom: 'Jardins : eau facile du sol', avant: '22 mm', apres: '20 mm' },
+      { nom: 'Jardins : manque d’eau visé', avant: '11 mm', apres: '10 mm ; au premier plan, une seule fois : environ 1 mm d’eau en plus, si le sol est à sa cible' },
     ]);
   });
   it('un type qui ne sert qu’à une planche à part : son débit changé se voit quand même', async () => {

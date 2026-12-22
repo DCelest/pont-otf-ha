@@ -44,6 +44,9 @@ function etatVannePlan(env: Environnement, plan: PlanSemaine, v: VannePlan): Mes
     remplissage_depart_pct: arrondi(v.remplissage_depart_pct, 0),
     raison_manque: v.raison_manque,
     cible_mm: arrondi(v.cible_mm, 1),
+    // 0.16.0 : la réserve du sol de cette vanne et d'où elle vient.
+    ru_mm: arrondi(v.ru_mm, 1),
+    ru_source: v.ru_source ?? null,
     raw_mm: arrondi(v.raw_mm, 1),
     manque_max_prevu_mm: arrondi(v.manque_max_prevu_mm, 1),
     jours_au_dela_raw: v.jours_au_dela_raw,
@@ -68,7 +71,7 @@ function etatVannePlan(env: Environnement, plan: PlanSemaine, v: VannePlan): Mes
     pluie_utile_mm: v.jours.map((j) => arrondi(j.pluie_utile_mm, 1)),
     et0_mm: v.jours.map((j) => arrondi(j.et0_mm, 2)),
     kc: v.jours.map((j) => arrondi(j.kc, 3)),
-    // 0.16.0 : le Kc qui fait la durée (moyenne pondérée), et la culture la plus gourmande (absente : verger).
+    // 0.16.0 : le Kc moyen de la vanne (moyenne des jours cultivés ; la durée suit chaque jour), et la culture la plus gourmande (absente : verger).
     kc_retenu: arrondi(v.kc_retenu ?? null, 2),
     ...(v.type === 'verger' ? {} : {
       culture_kc_max: v.kc_max?.culture ?? null, culture_kc_max_kc: arrondi(v.kc_max?.kc ?? null, 2),

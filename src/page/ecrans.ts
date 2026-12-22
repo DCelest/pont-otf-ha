@@ -7,6 +7,7 @@ import type { RefProgramme, Solem } from '../plan/solem.ts';
 import type { InfoVersion } from '../reglages/depot.ts';
 import type { ReglageEffectif } from '../reglages/memoire.ts';
 import type { ConfigSol } from '../sol/config.ts';
+import { erreursDuSol, reserveCommune, reserveDeVanne } from '../sol/reserve.ts';
 import { intensiteSysteme } from '../zones/intensite.ts';
 
 export type Lecture = {
@@ -102,10 +103,14 @@ const ECRANS: Record<NomPage, (l: Lecture) => string> = {
     const dose = f as { dose_min_mm?: number; dose_max_mm?: number | null } | undefined;
     return ligne(nomSysteme(s), chiffre(mm, 'mm/h'), f ? `au plus tous les ${f.ecart_max_jours} jours ; dose min ${chiffre(dose?.dose_min_mm, 'mm')}, max ${typeof dose?.dose_max_mm === 'number' ? chiffre(dose.dose_max_mm, 'mm') : 'calculée'}` : '');
   }), 'Aucun type.') + '<p class="note">Toutes les durées dépendent de ces débits. Des pots droits, 15 minutes d’arrosage : la hauteur d’eau en mm × 4 donne le débit.</p>') : PAS_LU),
-  sol: ({ sol }) => (sol ? bloc('Réserve', liste([
-    ligne("Jardins : réserve d'eau", chiffre(sol.reserve_utile_mm.jardin, 'mm')), ligne("Vergers : réserve d'eau", chiffre(sol.reserve_utile_mm.verger, 'mm')),
-    ligne('Jardins : eau facile à prendre', chiffre(sol.part_facile * sol.reserve_utile_mm.jardin, 'mm'), `part facile ${chiffre(sol.part_facile)}`), ligne('Début du suivi', sol.debut_suivi ?? 'date du premier calcul'),
-  ], '')) + bloc('Expert', liste([ligne('Cible', chiffre(sol.cible_part_raw)), ligne('Vanne figée après', chiffre(sol.ouverture_max_min, 'min')), ligne('Jour inconnu si vanne injoignable plus de', chiffre(sol.indisponible_max_min, 'min'))], '')) : PAS_LU),
+  sol: ({ sol, zones: z }) => (sol ? bloc('Réserve commune', liste([
+    ...([['Jardins', 'plein_champ'], ['Vergers', 'verger']] as const).map(([nom, type]) => { const r = reserveCommune(sol, type); return ligne(`${nom} : réserve d'eau`, chiffre(r.ru_mm, 'mm'), r.source); }),
+    ligne('Jardins : eau facile à prendre', chiffre(sol.part_facile * reserveCommune(sol, 'plein_champ').ru_mm, 'mm'), `part facile ${chiffre(sol.part_facile)}`), ligne('Début du suivi', sol.debut_suivi ?? 'date du premier calcul'),
+  ], '')) + (z ? bloc('Réserve de chaque jardin', liste(z.vannes.map((v) => {
+    const faux = v.sol ? erreursDuSol(v.sol) : [];
+    const r = faux.length ? null : reserveDeVanne(sol, v);
+    return ligne(v.jardins_otf.join(', ') || nomVanne(v.entite), r ? `${Math.round(r.ru_mm)} mm` : 'inconnu', r?.source ?? faux.join(' '));
+  }), '')) : '') + bloc('Expert', liste([ligne('Cible', chiffre(sol.cible_part_raw)), ligne('Vanne figée après', chiffre(sol.ouverture_max_min, 'min')), ligne('Jour inconnu si vanne injoignable plus de', chiffre(sol.indisponible_max_min, 'min'))], '')) : PAS_LU),
   cultures: ({ especes, sansReference }) => (especes ? bloc('Cultures sans Kc', sansReference ? liste(sansReference.map((x) => ligne(x, 'à rattacher')), 'Aucune.') : '<p class="vide">Pas vérifié : aucun plan OTF lisible ici.</p>')
     + bloc('Cultures connues', liste([...especes.parNom].sort(([a], [b]) => a.localeCompare(b, 'fr')).map(([n, r]) => (r.kind === 'engrais_vert' ? ligne(n, 'engrais vert') : ligne(n, r.culture.name, r.analogie ? 'par analogie, à valider' : ''))), 'Aucune.')) : PAS_LU),
   saison: (l) => bloc('Saison OTF', `<p>${e(l.saison ?? 'pas réglée')}</p>`)
@@ -118,7 +123,7 @@ const ECRANS: Record<NomPage, (l: Lecture) => string> = {
 
 const resumes: Record<NomPage, (l: Lecture) => string> = {
   semaine: () => 'heures, interdits', vannes: (l) => (l.zones ? `${l.zones.vannes.length} vannes` : '?'), programmes: (l) => (l.solem ? String(l.solem.programmes.length) : '?'),
-  types: (l) => (l.zones ? String(Object.keys(l.zones.systemes).length) : '?'), sol: (l) => (l.sol ? `${chiffre(l.sol.reserve_utile_mm.jardin)} / ${chiffre(l.sol.reserve_utile_mm.verger)} mm` : '?'),
+  types: (l) => (l.zones ? String(Object.keys(l.zones.systemes).length) : '?'), sol: (l) => (l.sol ? `${chiffre(reserveCommune(l.sol, 'plein_champ').ru_mm)} / ${chiffre(reserveCommune(l.sol, 'verger').ru_mm)} mm` : '?'),
   cultures: (l) => (l.especes ? `${l.especes.parNom.size} espèces` : '?'), saison: (l) => l.saison ?? '?', versions: (l) => (l.ou === 'donnees' ? String(l.versions.length) : ''),
 };
 
@@ -131,7 +136,7 @@ small{display:block;color:var(--d)}p{margin:4px 0;overflow-wrap:anywhere}.vide,.
 li.case{align-items:center;flex-wrap:wrap}.cultures{flex:1 1 100%}.cultures small{display:block}li label{flex:1 1 45%;min-width:0;overflow-wrap:anywhere}input,select,button{font:inherit;color:inherit;background:var(--f);border:1px solid var(--d);border-radius:8px;min-height:44px;padding:6px 10px;max-width:100%}
 li input[type=text]{width:6.5em;text-align:right}li input.long{width:100%;text-align:left}li select{flex:0 1 auto;max-width:55%}input[type=checkbox]{width:26px;height:26px;min-height:0}button{background:var(--v);color:var(--f);border:0;font-weight:600;padding:10px 18px;margin:0 8px 8px 0}button.second{background:none;color:var(--v);border:1px solid var(--v)}
 .alerte{border-color:#c0392b}.alerte h2,.refus{color:#c0392b}.refus{flex-basis:100%;font-size:.9rem}@media(prefers-color-scheme:dark){.alerte h2,.refus{color:#ff9d8f}}
-nav a{display:flex;justify-content:space-between;align-items:center;min-height:48px;gap:12px;text-decoration:none;color:var(--t);border-top:1px solid var(--b)}nav a:first-child{border-top:0}nav span{color:var(--d)}.retour{display:inline-block;padding:10px 12px 10px 0}`;
+nav a{display:flex;justify-content:space-between;align-items:center;min-height:48px;gap:12px;text-decoration:none;color:var(--t);border-top:1px solid var(--b)}nav a:first-child{border-top:0}nav span{color:var(--d)}nav .sol{color:var(--t);min-width:0}nav .sol+span{flex-shrink:0}.retour{display:inline-block;padding:10px 12px 10px 0}`;
 
 /** Ce que la page dit en bas, et ce qui remplace ou précède l'écran (session 9c). */
 export type Modification = { bas: string; avant: string; contenu: string | null };

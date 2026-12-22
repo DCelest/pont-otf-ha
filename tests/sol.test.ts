@@ -9,7 +9,7 @@ import { sujetPermis, lireEnvironnement } from '../src/publication/sujets.ts';
 import { arrosagesDesJours, departsReels, instantParis, ouverteDepuis } from '../src/sol/arrosages.ts';
 import { calculerBilanSol, jeuDuSol, type EntreeBilan } from '../src/sol/calcul.ts';
 import { commandeBilan, lignesBilan, preparerBilanSol, retenirBilanPublie } from '../src/sol/commande.ts';
-import { reserveUtile, validerSol, type ConfigSol } from '../src/sol/config.ts';
+import { validerSol, type ConfigSol } from '../src/sol/config.ts';
 import {
   adresseHistorique, adresseHistoriquePermise, lireHistorique, lireProgrammes, lireReponseHistorique, lireReponseProgrammes, lireSourceHistorique, restreindre, type RequeteHa,
 } from '../src/sol/historique-ha.ts';
@@ -35,13 +35,10 @@ const proche = (a: number | null | undefined, b: number, c = 2) => expect(a).toB
 // ---------- config/sol.yaml ----------
 
 describe('config/sol.yaml', () => {
-  it('le modèle suivi est valide (RU 80 / 160 mm, p 0,5, Q9)', () => {
+  it('le modèle suivi est valide (réserves vides : valeurs prudentes, p 0,5)', () => {
     const v = validerSol(lireYaml(path.join(RACINE, 'config', 'sol.exemple.yaml')).toJS());
     expect(v.erreurs).toEqual([]);
-    expect(v.sol).toEqual({ reserve_utile_mm: { jardin: 80, verger: 160 }, part_facile: 0.5, cible_part_raw: 0.5, ouverture_max_min: 240, indisponible_max_min: 120, debut_suivi: '2027-06-06' });
-    expect(reserveUtile(v.sol!, 'serre')).toBe(80);
-    expect(reserveUtile(v.sol!, 'plein_champ')).toBe(80);
-    expect(reserveUtile(v.sol!, 'verger')).toBe(160);
+    expect(v.sol).toEqual({ reserve_utile_mm: { jardin: null, verger: null }, part_facile: 0.5, cible_part_raw: 0.5, ouverture_max_min: 240, indisponible_max_min: 120, debut_suivi: '2027-06-06' });
   });
 
   it('debut_suivi vide : date du premier calcul ; valeurs absentes ou hors bornes : erreurs, pas de défaut caché', () => {

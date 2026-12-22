@@ -15,6 +15,7 @@ import { jardinsDuPlan } from '../zones/commun.ts';
 import { validerZones } from '../zones/valider.ts';
 import { comparer, culturesDesJardins, type Apercu, type CultureDuJardin, type Reglages } from './apercu.ts';
 import { destinations, deplacements } from '../zones/destination.ts';
+import { champsSolDeVanne } from './champs-sol.ts';
 import { champsVannes, type Ou } from './champs-vannes.ts';
 import { champs, estCible, lireSaisie, type Champ, type Cible, type Liste, type PageModifiable, type Saisie } from './champs.ts';
 
@@ -71,7 +72,9 @@ export function preparerTextes(s: Service, cible: Cible): { textes: Textes; regl
 
 /** Les cases d'un écran. « vannes » : une vanne, ses planches, ou une de plus (`ou`) ; vanne disparue : la liste. */
 export function casesDe(s: Service, page: PageModifiable, ou: Ou = { sorte: 'liste' }): Liste {
-  return page === 'vannes' ? champsVannes(s.reglages, ouConnu(s, ou), s.plan ? jardinsDuPlan(s.plan).jardins : null) : { champs: champs(page, s.reglages) };
+  const la = ouConnu(s, ou);
+  if (page === 'sol' && la.sorte === 'sol') return champsSolDeVanne(s.reglages, la.i);
+  return page === 'vannes' ? champsVannes(s.reglages, la, s.plan ? jardinsDuPlan(s.plan).jardins : null) : { champs: champs(page, s.reglages) };
 }
 export const ouConnu = (s: Service, ou: Ou): Ou => ('i' in ou && !s.reglages.zones.vannes[ou.i] ? { sorte: 'liste' } : ou);
 

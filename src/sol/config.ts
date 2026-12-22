@@ -1,12 +1,12 @@
 // config/sol.yaml : la réserve du sol suivie par le bilan (lot 23, session 6d ; docs/PROPOSITION-6.md § 2.6, § 2.7).
 // Le vrai fichier est privé (non suivi) ; le modèle suivi est config/sol.exemple.yaml (valeurs génériques).
-// Première version, sans profondeur par culture : une réserve utile (RU) fixe par type de vanne.
+// Une réserve utile (RU) commune par type de vanne ; une vanne peut avoir la sienne (zones.yaml, « sol » : reserve.ts).
 import { isValidDateKey } from '../repris/dates.ts';
 import { estObjet } from '../zones/commun.ts';
 
 export type ConfigSol = {
-  /** RU (mm) : jardin pour les serres et le plein champ, verger pour les vergers (QUESTIONS Q9). */
-  reserve_utile_mm: { jardin: number; verger: number };
+  /** RU (mm) : jardin pour les serres et le plein champ, verger pour les vergers (QUESTIONS Q9). `null` (vide) : valeur prudente (reserve.ts). */
+  reserve_utile_mm: { jardin: number | null; verger: number | null };
   /** Part facile p (FAO-56) : RAW = p × RU. */
   part_facile: number;
   /** Cible du plan (session 7) : manque visé = cible_part_raw × RAW. */
@@ -30,19 +30,19 @@ export type ValidationSol = { sol: ConfigSol | null; erreurs: string[] };
 
 const nombre = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 
-/** Vérifie config/sol.yaml. Aucune valeur par défaut cachée : une valeur absente est une erreur (pas de bilan). */
+/** Vérifie config/sol.yaml. Aucune valeur par défaut cachée : une valeur absente est une erreur (pas de bilan), sauf une réserve laissée vide : valeur prudente, toujours dite. */
 export function validerSol(brut: unknown): ValidationSol {
   const erreurs: string[] = [];
   if (!estObjet(brut)) return { sol: null, erreurs: ['le fichier doit contenir des réglages (clé: valeur).'] };
   const ru = brut.reserve_utile_mm;
-  let jardin = 0;
-  let verger = 0;
+  let jardin: number | null = null;
+  let verger: number | null = null;
   if (!estObjet(ru)) erreurs.push('« reserve_utile_mm » manque (jardin et verger, en mm).');
   else {
     if (nombre(ru.jardin, 5, 500)) jardin = ru.jardin;
-    else erreurs.push('« reserve_utile_mm.jardin » doit être un nombre de mm entre 5 et 500.');
+    else if (ru.jardin !== null) erreurs.push('« reserve_utile_mm.jardin » doit être un nombre de mm entre 5 et 500 (ou vide : valeur prudente).');
     if (nombre(ru.verger, 5, 500)) verger = ru.verger;
-    else erreurs.push('« reserve_utile_mm.verger » doit être un nombre de mm entre 5 et 500.');
+    else if (ru.verger !== null) erreurs.push('« reserve_utile_mm.verger » doit être un nombre de mm entre 5 et 500 (ou vide : valeur prudente).');
   }
   if (!nombre(brut.part_facile, 0.1, 0.8)) erreurs.push('« part_facile » doit être un nombre entre 0,1 et 0,8 (FAO-56).');
   if (!nombre(brut.cible_part_raw, 0, 1)) erreurs.push('« cible_part_raw » doit être un nombre entre 0 et 1.');
@@ -70,9 +70,4 @@ export function validerSol(brut: unknown): ValidationSol {
     },
     erreurs,
   };
-}
-
-/** La RU d'une vanne selon son type. */
-export function reserveUtile(sol: ConfigSol, type: 'serre' | 'plein_champ' | 'verger'): number {
-  return type === 'verger' ? sol.reserve_utile_mm.verger : sol.reserve_utile_mm.jardin;
 }

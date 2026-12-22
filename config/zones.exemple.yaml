@@ -33,6 +33,13 @@ systemes:                 # intensité en mm/h sur la surface arrosée (null = i
 # (« kc_engrais_vert », « jours_engrais_vert » de especes.yaml). Réglable aussi dans Home Assistant.
 arroser_engrais_verts: false
 
+# Réserve d'eau du sol d'une vanne (facultatif ; absent : le réglage commun de sol.yaml). Une seule des trois façons :
+#   sol: { texture: limon, profondeur_cm: 40, cailloux_pct: 10 }        # au toucher ; FAO-56, tableau 19
+#   sol: { analyse: { argile_pct: 18, limon_pct: 45, sable_pct: 37, matiere_organique_pct: 2.5 }, profondeur_cm: 40 }   # laboratoire ; Saxton et Rawls 2006
+#   sol: { reserve_utile_mm: 80 }                                        # réserve déjà connue
+# Textures : sable, sable_limoneux, limon_sableux, limon, limon_fin, limon_tres_fin, limon_argileux, argile_limoneuse, argile.
+# « cailloux_pct » : part du volume de terre. Explications dans la page « Réglages », écran « Sol ».
+
 vannes:
   - entite: valve.exemple_serre_1
     programmateur: Programmateur A

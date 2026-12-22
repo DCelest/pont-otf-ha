@@ -27,6 +27,7 @@ function etatBilanVanne(env: Environnement, b: BilanSol, v: BilanVanne): Message
     remplissage_pct: arrondi(v.remplissage_pct, 0),
     soir_du: v.soir_du,
     ru_mm: arrondi(v.ru_mm),
+    ru_source: v.ru_source ?? null,
     raw_mm: arrondi(v.raw_mm),
     cible_mm: arrondi(v.cible_mm),
     source_pluie: v.source_pluie,

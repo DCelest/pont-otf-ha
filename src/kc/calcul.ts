@@ -6,6 +6,7 @@ import { stageKc } from '../repris/kc.ts';
 import { stageOfDay } from '../repris/stage.ts';
 import { placesDuPlan, seriesDatees, seriesSurfaceLibre, type CultureDatee, type Place } from './cultures.ts';
 import type { Especes } from './especes.ts';
+import type { SolVanne } from '../sol/reserve.ts';
 import { intensiteSysteme } from '../zones/intensite.ts';
 import { EXCES_MAX_PCT_DEFAUT, intensiteStation, type IntensiteStation, type MelangeLevee } from './melange.ts';
 import { finDeLevee, semisDeLaVanne, semisLisible, type ReglagesSemis, type SemisManuel, type SemisVanne } from './semis.ts';
@@ -29,6 +30,8 @@ export type VanneZones = {
   semis_direct?: SemisManuel | null;
   /** Suite du lot 29 : intensités mesurées sur cette vanne (système → mm/h) ; elles passent devant `systemes`. */
   intensites?: Record<string, number> | null;
+  /** 0.16.0 : la réserve d'eau de ce sol (sol/reserve.ts) ; absent : le réglage commun de sol.yaml. */
+  sol?: SolVanne | null;
 };
 /** `config/zones.yaml`, déjà vérifié par validerZones. */
 export type Zones = {
@@ -104,6 +107,8 @@ export type VanneJour = {
   /** Suite du lot 29 : intensité de calcul du jour (mm/h), `null` inconnue ; celle de la planche la plus arrosée. Absentes : verger. */
   intensiteMmH?: number | null;
   intensiteMaxMmH?: number | null;
+  /** Ce que reçoit la planche de la culture au Kc le plus haut (la moins arrosée, s'il y en a plusieurs). Absente : verger ou sans culture. */
+  intensiteKcMaxMmH?: number | null;
   /** Station en partie en levée : les deux parts et ce que chacune reçoit. */
   melange?: MelangeLevee;
   /** Une planche cultivée de la vanne est en arrosage de reprise (aucun coefficient, voir SPEC § 5). */
@@ -169,22 +174,28 @@ function exceptionDe(v: VanneZones, p: Pick<Place, 'jardin' | 'planche'>): Excep
 }
 
 /** Intensité de la vanne ce jour : son système ; station en levée : ses planches, chacune avec le sien (melange.ts). */
-function intensiteDuJour(v: VanneZones, zones: Zones, cultivees: PlancheJour[], systeme: string, semis: SemisVanne | undefined, date: string): IntensiteStation {
+function intensiteDuJour(v: VanneZones, zones: Zones, cultivees: PlancheJour[], systeme: string, semis: SemisVanne | undefined, date: string): IntensiteStation & { /** Intensité propre à chaque planche cultivée. */ parPlanche: Map<PlancheJour, number | null> } {
   const debitDe = (p: PlancheJour, s: string) => exceptionDe(v, p)?.debits_l_h?.[s];
   const planche = (p: PlancheJour, s: string, levee: boolean) => {
     const debit = debitDe(p, s);
     const intensite_mm_h = debit === undefined ? intensiteSysteme(v, zones.systemes, s) : p.surfaceM2 ? debit / p.surfaceM2 : null;
     return { surface_m2: p.surfaceM2, intensite_mm_h, levee, mesuree: debit !== undefined };
   };
-  if (semis && cultivees.length) {
-    const enLevee = (p: PlancheJour) => semis.origine === 'manuel' || finDeLevee(p, zones.semis_direct!, date) !== null;
-    return intensiteStation(cultivees.map((p) => (enLevee(p) ? planche(p, systeme, true) : planche(p, p.systeme!, false))), zones.semis_direct!.exces_max_pct ?? EXCES_MAX_PCT_DEFAUT);
-  }
+  const enLevee = (p: PlancheJour) => !!semis && (semis.origine === 'manuel' || finDeLevee(p, zones.semis_direct!, date) !== null);
+  const chacune = cultivees.map((p) => (enLevee(p) ? planche(p, systeme, true) : planche(p, p.systeme!, false)));
+  const parPlanche = new Map(cultivees.map((p, i) => [p, chacune[i]!.intensite_mm_h]));
+  if (semis && cultivees.length) return { ...intensiteStation(chacune, zones.semis_direct!.exces_max_pct ?? EXCES_MAX_PCT_DEFAUT), parPlanche };
   // Débits mesurés : leur moyenne sur les planches du système de la vanne.
   const siennes = cultivees.filter((p) => p.systeme === systeme);
-  if (siennes.some((p) => debitDe(p, systeme) !== undefined)) return intensiteStation(siennes.map((p) => planche(p, systeme, false)), Infinity);
+  if (siennes.some((p) => debitDe(p, systeme) !== undefined)) return { ...intensiteStation(siennes.map((p) => planche(p, systeme, false)), Infinity), parPlanche };
   const intensite = intensiteSysteme(v, zones.systemes, systeme);
-  return { calcul: intensite, max: intensite };
+  return { calcul: intensite, max: intensite, parPlanche };
+}
+
+/** L'intensité que reçoit la culture au Kc le plus haut, là où elle a ce Kc : la planche la moins arrosée. Une inconnue : `null`. */
+function intensiteDuKcMax(max: CultureKcMax, parPlanche: Map<PlancheJour, number | null>): number | null {
+  const siennes = [...parPlanche].filter(([p]) => p.cultures.some((c) => c.espece === max.culture && c.kc !== null && Math.round(c.kc * (p.facteurPaillage ?? 1) * 1000) >= Math.round(max.kc * 1000)));
+  return !siennes.length || siennes.some(([, i]) => i === null) ? null : Math.min(...siennes.map(([, i]) => i!));
 }
 
 export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, methodes: TableMethodes, date: string): ResultatKc {
@@ -384,13 +395,14 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
     const semisDirect = semisDeLaVanne(v, planches, zones.semis_direct, date);
     const systeme = semisDirect ? zones.semis_direct!.systeme : Object.entries(systemes).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? v.systeme;
     const station = v.type === 'verger' ? null : intensiteDuJour(v, zones, cultivees, systeme, semisDirect ?? undefined, date);
+    const kcMax = cultureAuKcMax(cultivees);
     const enReprise = cultivees.some((p) => p.origineSysteme === 'reprise');
 
     return {
       entite: v.entite, type: v.type, kc, kcSurfaceConnue: complet ? null : kcSurfaceConnue, partInconnue,
-      partCultivee, surfaceCultiveeM2: surfaceCultivee, culturePrincipale, cultureKcMax: cultureAuKcMax(cultivees), aucuneCulture, engraisVertHorsCalcul, kAbri, systeme, systemes, enReprise, planches,
+      partCultivee, surfaceCultiveeM2: surfaceCultivee, culturePrincipale, cultureKcMax: kcMax, aucuneCulture, engraisVertHorsCalcul, kAbri, systeme, systemes, enReprise, planches,
       ...(semisDirect ? { semisDirect } : {}),
-      ...(station ? { intensiteMmH: station.calcul, intensiteMaxMmH: station.max } : {}), ...(station?.melange ? { melange: station.melange } : {}),
+      ...(station ? { intensiteMmH: station.calcul, intensiteMaxMmH: station.max, ...(kcMax ? { intensiteKcMaxMmH: intensiteDuKcMax(kcMax, station.parPlanche) } : {}) } : {}), ...(station?.melange ? { melange: station.melange } : {}),
     };
   });
   const informations: string[] = [];

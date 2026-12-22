@@ -2,9 +2,10 @@
 # Sert au bilan du sol (docs/PROPOSITION-6.md § 2.6 et § 2.7, lot 23) : le pont suit, pour chaque vanne, le « manque »
 # d'eau du sol (mm, 0 = sol plein) avec le moteur hydrique commun. Il publie des capteurs ; il ne commande rien.
 #
-# Première version : une réserve utile (RU) fixe par type de vanne, sans profondeur de racines par culture.
-# - reserve_utile_mm : RU en mm. « jardin » pour les serres et le plein champ, « verger » pour les vergers.
-#   Défaut FAO-56 (QUESTIONS Q9) : 80 mm jardins, 160 mm vergers (RFU = 50 %), à confirmer.
+# - reserve_utile_mm : la réserve d'eau du sol (RU, en mm) des vannes sans réglage à part. « jardin » pour les serres et le plein
+#   champ, « verger » pour les vergers. Vide : valeur prudente, 44 mm (jardins) et 88 mm (vergers) : limon sableux, bas du
+#   tableau 19 de FAO-56, 40 et 80 cm de racines. Chaque vanne peut avoir la sienne dans zones.yaml (bloc « sol ») ou, plus
+#   simple, dans la page « Réglages », écran « Sol » : au toucher, avec une analyse de sol, ou en mm.
 # - part_facile : p de FAO-56 ; RAW (eau facile) = p × RU. Au-delà de la RAW, la culture peut souffrir.
 # - cible_part_raw : manque visé par le plan (session 7) = cible_part_raw × RAW (0,5 : milieu de la zone facile).
 # - ouverture_max_min : une vanne ouverte plus longtemps a sans doute un état figé (liaison perdue) : l'eau de cet
@@ -17,8 +18,8 @@
 #   Ici, une date inventée pour le faux plan de dev (semaine du 2027-06-06).
 
 reserve_utile_mm:
-  jardin: 80
-  verger: 160
+  jardin:                  # exemple : 80
+  verger:                  # exemple : 160
 part_facile: 0.5
 cible_part_raw: 0.5
 ouverture_max_min: 240

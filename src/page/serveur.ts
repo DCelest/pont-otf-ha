@@ -7,7 +7,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { contientSecret, masquer } from '../publication/suivi.ts';
 import { ErreurDepot } from '../reglages/depot.ts';
-import { lireOu, type Ou } from './champs-vannes.ts';
+import { lireOu, lireOuSol, type Ou } from './champs-vannes.ts';
 import { estModifiable, type PageModifiable } from './champs.ts';
 import { e, estPage, rendre, STYLE, type Modification, type NomPage } from './ecrans.ts';
 import { ecranVerifier, formulaire, PREFIXE, type Tete } from './formulaires.ts';
@@ -152,7 +152,7 @@ export function creerPage(porte: Porte, c: Contexte): Server {
       const nom = chemin!.replace(/^\/+/, '');
       if (nom !== '' && !estPage(nom)) return simple(404, 'Page inconnue.');
       const demande = new URLSearchParams(question ?? '');
-      const ou = nom === 'vannes' ? lireOu(demande.get('v')) : ({ sorte: 'liste' } as const);
+      const ou = nom === 'vannes' ? lireOu(demande.get('v')) : nom === 'sol' ? lireOuSol(demande.get('v')) : ({ sorte: 'liste' } as const);
       if (!ou) return simple(404, 'Page inconnue.');
       const p = personne(porte, req.headers, c.env);
       const lire = req.method === 'GET' || req.method === 'HEAD';

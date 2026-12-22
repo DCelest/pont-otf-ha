@@ -8,7 +8,7 @@ import type { PlanOtf } from '../otf/lecture.ts';
 import { calculerPlan, lundiDe, nomLisible, type PlanSemaine, type RaisonSansProposition, type VannePlan } from '../plan/calcul.ts';
 import { addDaysToDateKey } from '../repris/dates.ts';
 import type { BilanSol } from '../sol/calcul.ts';
-import { reserveUtile } from '../sol/config.ts';
+import { reserveCommune, reserveDeVanne, type Reserve } from '../sol/reserve.ts';
 import { intensiteDeCeJour } from '../zones/intensite.ts';
 import type { EnService } from './champs.ts';
 
@@ -71,7 +71,7 @@ function planDEssai(plan: PlanOtf, r: Reglages, lundi: string): PlanSemaine {
   const bilan: BilanSol = {
     date_du_calcul: dimanche, calcule_le: instant.toISOString(), debut_suivi: null, relus: null, historique: null, source_meteo: null, methode: 'moteur-hydrique-commun 0.3.0, jeu OTF', alertes: [], erreur: null,
     vannes: r.zones.vannes.map((v) => {
-      const ru_mm = reserveUtile(r.sol, v.type);
+      const { ru_mm } = reserveDeVanne(r.sol, v);
       const raw_mm = r.sol.part_facile * ru_mm;
       const cible_mm = r.sol.cible_part_raw * raw_mm;
       return {
@@ -90,15 +90,20 @@ function planDEssai(plan: PlanOtf, r: Reglages, lundi: string): PlanSemaine {
 
 /** Le sol : l'eau facile et le manque visé. L'essai part d'un sol déjà à sa cible, donc ces changements n'y bougent pas les durées : ils sont dits ici. */
 function lignesDuSol(avant: Reglages, apres: Reglages): Array<{ nom: string; avant: string; apres: string }> {
-  return (['jardin', 'verger'] as const).flatMap((type) => {
-    const [x, y] = [avant, apres].map((r) => { const raw = r.sol.part_facile * r.sol.reserve_utile_mm[type]; return { raw, cible: r.sol.cible_part_raw * raw }; }) as [{ raw: number; cible: number }, { raw: number; cible: number }];
+  const deux = (nom: string, reserve: (r: Reglages) => Reserve) => {
+    const [x, y] = [avant, apres].map((r) => { const raw = r.sol.part_facile * reserve(r).ru_mm; return { raw, cible: r.sol.cible_part_raw * raw }; }) as [{ raw: number; cible: number }, { raw: number; cible: number }];
     const d = y.cible - x.cible;
-    const nom = type === 'jardin' ? 'Jardins' : 'Vergers';
     return [
       { nom: `${nom} : eau facile du sol`, avant: `${chiffre(x.raw)} mm`, apres: `${chiffre(y.raw)} mm` },
       { nom: `${nom} : manque d’eau visé`, avant: `${chiffre(x.cible)} mm`, apres: `${chiffre(y.cible)} mm${Math.abs(d) < 0.05 ? '' : ` ; au premier plan, une seule fois : environ ${chiffre(Math.abs(d))} mm d’eau ${d < 0 ? 'en plus' : 'en moins'}, si le sol est à sa cible`}` },
     ];
+  };
+  // Une vanne qui a (ou avait) sa propre réserve est dite à part ; les autres suivent le réglage commun de leur type.
+  const vannes = apres.zones.vannes.flatMap((v) => {
+    const w = avant.zones.vannes.find((x) => x.entite === v.entite);
+    return w && (v.sol || w.sol) ? deux(nomDeVanne(v), (r) => reserveDeVanne(r.sol, r === avant ? w : v)) : [];
   });
+  return [...deux('Jardins', (r) => reserveCommune(r.sol, 'plein_champ')), ...deux('Vergers', (r) => reserveCommune(r.sol, 'verger')), ...vannes];
 }
 
 /** Combien de minutes pour la même eau. */
