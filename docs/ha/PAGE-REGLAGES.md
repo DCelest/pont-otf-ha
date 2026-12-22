@@ -25,7 +25,7 @@ C'est une **copie du jour** : un réglage changé ensuite dans HA n'y est pas. L
 
 ## Modifier
 1. Configuration de l'application, `personnes_autorisees` : ajouter ton **nom d'utilisateur** HA (celui de la connexion, pas le nom affiché ; il est écrit en bas de chaque écran de la page). Redémarrer l'application. Liste vide : personne ne modifie.
-2. Ouvrir **Cette semaine**, **Vannes et zones**, **Programmes et ordre**, **Types d'arrosage**, **Sol** ou **Saison**, changer une case, **Vérifier**. L'écran dit avant et après, les nouvelles alertes, et les vannes où l'effet n'est pas calculé.
+2. Ouvrir **Cette semaine**, **Vannes et zones**, **Programmes et ordre**, **Types d'arrosage**, **Sol**, **Cultures** ou **Saison**, changer une case, **Vérifier**. L'écran dit avant et après, les nouvelles alertes, et les vannes où l'effet n'est pas calculé.
 3. **Enregistrer** crée une version (écran Versions). **Corriger** ou **Annuler** ne changent rien.
 
 - **Vannes et zones** : ouvrir une vanne, puis au besoin « Planches à part ». « Où va l'eau : à relire » dit en toutes lettres ce qui change de place. Sans plan OTF (application d'essai), seuls les jardins et planches déjà déclarés sont proposés. Une nouvelle vanne n'a pas de durée tant qu'elle n'a pas de station (**Programmes et ordre**).
@@ -40,6 +40,10 @@ C'est une **copie du jour** : un réglage changé ensuite dans HA n'y est pas. L
   3. **réserve connue** : la réserve utile (RU) en mm, donnée par un conseiller. Pas la RFU, plus petite.
 
   On ne sait pas : laisser « comme le réglage commun ». Exemple : limon équilibré, racines à 40 cm → 62 mm, soit 62 litres par m². La réserve ne dit pas combien d'eau donner en tout, mais jusqu'où on peut attendre entre deux arrosages.
+- **Cultures** : le Kc dit combien une culture boit, comparée à un gazon bien arrosé (1 : autant ; 0,5 : moitié moins). Il vient de tables ; tu choisis seulement la ligne qui ressemble à ta culture.
+  - **Sans Kc**, en haut : choisir la culture la plus proche. Sinon la vanne qui l'arrose n'a pas de durée proposée. Il faut le plan OTF pour les voir ; dans l'application d'essai, « Ajouter une culture ».
+  - **Ressemblances à valider** : ouvrir, décocher « Encore à valider » si tu es d'accord. Le Kc ne change pas.
+  - **Méthodes notées dans OTF** : dire ce que veut dire chaque nom (« Aspersion », « Paille »…). « pas réglée » : le pont la signale et n'en tient pas compte.
 - L'effet est un calcul d'essai : sans pluie, ET0 de 5 mm par jour, une hypothèse. Dans l'application d'essai il n'y a pas de plan OTF : ni cultures, ni jours, seulement les minutes pour apporter 10 mm.
 - Avec `reglages: exemple`, la page montre l'effet mais n'enregistre rien. Avec `ferme` (copie importée), elle enregistre dans la copie.
 - Sur le PC, enregistrer demande la migration (`docs/MISE-EN-SERVICE.md`, § P). Ne pas modifier depuis le PC et dans HA en même temps.

@@ -1,6 +1,7 @@
 // Les cases que la page peut modifier (session 9c, docs/PROPOSITION-9.md § 4) : semaine, types d'arrosage, sol, saison.
 // Fonctions pures. Ce que Home Assistant règle déjà garde sa définition, ses bornes et ses contrôles (reglages/definitions.ts).
 // Vannes, zones et planches : `champs-vannes.ts` (9d). Programmes, stations, ordre et nuit : `champs-programmes.ts` (9e).
+// Cultures et méthodes OTF : `champs-cultures.ts` (9f).
 // Une case vide ne devient jamais 0.
 import type { Zones } from '../kc/calcul.ts';
 import type { Solem } from '../plan/solem.ts';
@@ -10,14 +11,14 @@ import { reservePrudente } from '../sol/reserve.ts';
 import { estObjet } from '../zones/commun.ts';
 import { intensiteSysteme } from '../zones/intensite.ts';
 
-export const MODIFIABLES = ['semaine', 'types', 'sol', 'saison', 'vannes', 'programmes'] as const;
+export const MODIFIABLES = ['semaine', 'types', 'sol', 'saison', 'vannes', 'programmes', 'cultures'] as const;
 export type PageModifiable = (typeof MODIFIABLES)[number];
-/** Les écrans d'un seul formulaire ; « vannes » et « programmes » en ont plusieurs (`Ou`). */
-export type PageSimple = Exclude<PageModifiable, 'vannes' | 'programmes'>;
+/** Les écrans d'un seul formulaire ; « vannes », « programmes » et « cultures » en ont plusieurs (`Ou`). */
+export type PageSimple = Exclude<PageModifiable, 'vannes' | 'programmes' | 'cultures'>;
 export const estModifiable = (p: string): p is PageModifiable => (MODIFIABLES as readonly string[]).includes(p);
 
-/** Les trois fichiers touchés, tels que lus. */
-export type Cible = { solem: Record<string, unknown>; zones: Zones; sol: Record<string, unknown> };
+/** Les cinq fichiers, tels que lus. */
+export type Cible = { solem: Record<string, unknown>; zones: Zones; sol: Record<string, unknown>; especes: Record<string, unknown>; methodes: Record<string, unknown> };
 export type Valeur = string | number | boolean | null;
 export type Champ = {
   id: string;
@@ -217,4 +218,4 @@ export function lireSaisie(liste: Champ[], valeurs: Record<string, string>, base
   return { cible, changes, refus };
 }
 
-export const estCible = (c: { solem: unknown; zones: unknown; sol: unknown }): c is Cible => estObjet(c.solem) && estObjet(c.zones) && estObjet(c.sol);
+export const estCible = (c: { [k in keyof Cible]: unknown }): c is Cible => estObjet(c.solem) && estObjet(c.zones) && estObjet(c.sol) && estObjet(c.especes) && estObjet(c.methodes);

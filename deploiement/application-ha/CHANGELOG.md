@@ -2,6 +2,10 @@
 
 Une section par version, la même que `version` dans `config.yaml` et que l'étiquette git `vX.Y.Z`.
 
+## 0.18.0
+- « Cultures » se modifie : culture de référence de chaque espèce, engrais verts, méthodes notées dans OTF, avec des explications.
+- Seule la copie des réglages dans `/data` change. Droits demandés : les mêmes qu'en 0.17.0.
+
 ## 0.17.0
 - « Programmes et ordre » se modifie : programmes, stations, ordre du jour et de la nuit, durées, avec des explications.
 - Seule la copie des réglages dans `/data` change. Droits demandés : les mêmes qu'en 0.16.0.

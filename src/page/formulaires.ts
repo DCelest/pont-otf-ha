@@ -2,9 +2,10 @@
 // Fonctions pures. Tout texte passe par `e()`.
 import type { CultureDuJardin } from './apercu.ts';
 import type { Champ, PageModifiable } from './champs.ts';
-import { adresse, nomDEntite, sansVanne, type Ou } from './champs-vannes.ts';
+import { adresse, cle, nomDEntite, sansVanne, type Ou } from './champs-vannes.ts';
 import { nomLisible } from '../plan/calcul.ts';
 import { AIDES_PROGRAMMES, nomDeProgramme } from './champs-programmes.ts';
+import { AIDES_CULTURES, duPlan, kcParStade, methodesDoubles, nomDeLaCle, rattachementLisible } from './champs-cultures.ts';
 import { AIDES_SOL, nomDuSol, reserveLisible } from './champs-sol.ts';
 import { reserveDeVanne } from '../sol/reserve.ts';
 import { bloc, e } from './ecrans.ts';
@@ -24,7 +25,7 @@ function saisir(c: Champ, valeur: string): string {
   const nom = `name="${e(PREFIXE + c.id)}" id="${e(c.id)}"`;
   // Case à cocher vide : le navigateur n'envoie rien. Le « non » caché devant distingue « pas cochée » de « absente ».
   if (c.genre === 'switch') return `<input type="hidden" name="${e(PREFIXE + c.id)}" value="non"><input type="checkbox" ${nom} value="oui"${valeur === 'oui' ? ' checked' : ''}>`;
-  if (c.genre === 'select') return `<select ${nom}>${c.options!.map((o) => `<option value="${e(o.valeur)}"${o.valeur === valeur ? ' selected' : ''}>${e(o.libelle)}</option>`).join('')}</select>`;
+  if (c.genre === 'select') return `<select${c.options!.some((o) => o.libelle.length > 30) ? ' class="long"' : ''} ${nom}>${c.options!.map((o) => `<option value="${e(o.valeur)}"${o.valeur === valeur ? ' selected' : ''}>${e(o.libelle)}</option>`).join('')}</select>`;
   if (c.genre === 'time' || c.genre === 'date') return `<input type="${c.genre}" ${nom} value="${e(valeur)}">`;
   if (c.genre === 'text') return `<input class="long" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="100" ${nom} value="${e(valeur)}">`;
   return `<span><input type="text" inputmode="decimal" autocomplete="off" ${nom} value="${e(valeur)}">${c.unite ? ` ${e(c.unite)}` : ''}</span>`;
@@ -73,7 +74,19 @@ function listeDesProgrammes(s: Service): string {
   const nom = (entite: string) => { const v = s.reglages.zones.vannes.find((x) => x.entite === entite); return v?.jardins_otf.join(', ') || nomDEntite(entite); };
   return bloc('Les programmes', `<p class="note">Un programme Solem ouvre plusieurs vannes, l’une après l’autre. Ouvre-le pour changer son nom, ses stations ou ses durées.</p><nav>${s.reglages.solem.programmes.map((p, i) => `<a href="${adresse({ sorte: 'programme', i })}"><span class="sol"><b>${e(nomDeProgramme(p))}</b><small>${e(p.stations.map((x) => `${x.station} : ${nom(x.vanne)}`).join(' · '))}</small></span><span>${p.minutes_max === null ? '' : `max ${p.minutes_max} min `}›</span></a>`).join('')}<a href="${adresse({ sorte: 'programme_neuf' })}"><b>+ Ajouter un programme</b><span>›</span></a></nav>`);
 }
-/** Au-dessus du formulaire d'une vanne ou d'un programme. */
+/** 9f, l'écran « Cultures » : ce qui reste à valider d'abord, puis tout le reste ; chaque culture s'ouvre. */
+function listeDesCultures(s: Service): string {
+  const connues = duPlan(s.plan);
+  const toutes = [...s.reglages.especes.parNom].sort(([a], [b]) => a.localeCompare(b, 'fr'));
+  const une = ([nom, r]: (typeof toutes)[number]) => `<a href="${adresse({ sorte: 'culture', k: cle(nom) })}"><span class="sol"><b>${e(nom)}</b><small>${e(rattachementLisible(r))}${connues && !connues.includes(nom) ? ' ; pas dans le plan OTF lu ici' : ''}</small></span><span>›</span></a>`;
+  const douteux = ([, r]: (typeof toutes)[number]) => r.kind === 'reference' && r.analogie;
+  const [aValider, reste] = [toutes.filter(douteux), toutes.filter((x) => !douteux(x))];
+  return (connues ? '' : `<p class="note">${s.plan ? 'Une espèce du plan OTF n’a pas de nom' : 'Aucun plan OTF gardé ici'} : les cultures sans Kc ne sont pas connues.</p>`)
+    + (aValider.length ? bloc(`Ressemblances à valider (${aValider.length})`, `<p class="note">Ces cultures n’ont pas leur propre ligne dans les tables : elles suivent une culture proche. Ouvre-les pour dire si tu es d’accord.</p><nav>${aValider.map(une).join('')}</nav>`) : '')
+    + bloc('Cultures connues', `<nav>${reste.map(une).join('')}<a href="${adresse({ sorte: 'culture_neuve' })}"><b>+ Ajouter une culture</b><span>›</span></a></nav>`)
+    + bloc('Méthodes notées dans OTF', `<nav><a href="${adresse({ sorte: 'methodes' })}"><b>Arrosage, reprise, paillage</b><span>›</span></a></nav>`);
+}
+/** Au-dessus du formulaire d'une vanne, d'un programme ou d'une culture. */
 function titreDeVanne(t: Tete, s: Service): string {
   const { ou } = t;
   if (!ou || ou.sorte === 'liste') return '';
@@ -83,6 +96,13 @@ function titreDeVanne(t: Tete, s: Service): string {
   }
   if (ou.sorte === 'programme' || ou.sorte === 'programme_neuf') {
     return `<p><a href="./programmes">‹ Tous les programmes</a></p>${ou.sorte === 'programme' ? `<p><b>${e(nomDeProgramme(s.reglages.solem.programmes[ou.i]!))}</b></p>` : '<p class="note">Crée d’abord le programme dans l’application Solem, puis décris-le ici. Le pont ne crée rien dans Solem.</p>'}`;
+  }
+  if (ou.sorte === 'culture' || ou.sorte === 'culture_neuve' || ou.sorte === 'methodes') {
+    const haut = '<p><a href="./cultures">‹ Toutes les cultures</a></p>';
+    if (ou.sorte === 'methodes') { const d = methodesDoubles(s.reglages, s.plan); return haut + (d.length ? `<p class="note">À changer dans le fichier methodes.yaml seulement, elles ont deux sens : ${e(d.join(', '))}.</p>` : ''); }
+    const nom = ou.sorte === 'culture' ? nomDeLaCle(s.reglages, s.plan, ou.k)! : null;
+    const r = nom === null ? undefined : s.reglages.especes.parNom.get(nom);
+    return haut + (nom === null ? '' : `<p><b>${e(nom)}</b></p><p>Aujourd’hui : ${e(rattachementLisible(r))}.${r?.kind === 'reference' ? ` <small>Kc selon l’âge : ${e(kcParStade(r.culture))}.</small>` : ''}</p>`);
   }
   const retour = '<p><a href="./vannes">‹ Toutes les vannes</a></p>';
   if (!('i' in ou)) return `${retour}<p class="note">${ou.sorte === 'verger' ? 'Un verger absent d’OTF.' : 'Une vanne de plus.'} Après l’enregistrement, donne-lui une station dans « Programmes et ordre » : sans cela, pas de durée proposée.</p>`;
@@ -95,7 +115,7 @@ function titreDeVanne(t: Tete, s: Service): string {
 
 export function formulaire(t: Tete, s: Service, liste: Champ[], valeurs: Record<string, string>, refus: Record<string, string>, erreur: string | null, cultures: Map<string, CultureDuJardin> | null): string {
   const notes = notesDesJardins(s, cultures);
-  const aides = t.ou?.sorte === 'sol' ? AIDES_SOL : t.page === 'programmes' ? AIDES_PROGRAMMES : {};
+  const aides = t.ou?.sorte === 'sol' ? AIDES_SOL : t.page === 'programmes' ? AIDES_PROGRAMMES : t.page === 'cultures' ? AIDES_CULTURES : {};
   /** « Plus : … » : replié, sauf si une case y est refusée ou déjà changée. */
   const partie = (titre: string, contenu: string) => (titre.startsWith('Plus : ') ? `<section><details${liste.some((c) => c.section === titre && (refus[c.id] || (valeurs[c.id] ?? c.texte) !== c.texte)) ? ' open' : ''}><summary>${e(titre)}</summary>${contenu}</details></section>` : bloc(titre, contenu));
   const sections = [...new Set(liste.map((c) => c.section))].map((titre) => partie(titre, `${aides[titre] ? aides[titre].map((x) => `<p class="note">${e(x)}</p>`).join('') : ''}${titre === "Type d'arrosage par jardin" ? '<p class="note">Une vanne arrose tous ses jardins avec le même type. Le calcul se fait toujours planche par planche ; ce qui est noté dans OTF et les planches à part passent devant.</p>' : ''}<ul>${liste.filter((c) => c.section === titre).map((c) => {
@@ -107,7 +127,7 @@ export function formulaire(t: Tete, s: Service, liste: Champ[], valeurs: Record<
   const liste9d = t.page === 'vannes' && (!t.ou || t.ou.sorte === 'liste');
   return titreDeVanne(t, s) + (erreur ? alerte('Pas enregistré', `<p>${e(erreur)}</p>`) : Object.keys(refus).length ? alerte('Pas enregistré', '<p>Une case est refusée, voir plus bas.</p>') : '')
     + (liste9d ? listeDesVannes(s) : '') + (t.page === 'programmes' && (!t.ou || t.ou.sorte === 'liste') ? listeDesProgrammes(s) : '') + (t.page === 'sol' && t.ou?.sorte !== 'sol' ? listeDesSols(s) : '')
-    + (liste.length ? `<form method="post" action="${lien(t)}">${cachees(t)}${sections.join('')}${plus}<p>${bouton('verifier', 'Vérifier')}</p></form>` : liste9d ? '' : '<p class="vide">Rien à régler ici.</p>');
+    + (liste.length ? `<form method="post" action="${lien(t)}">${cachees(t)}${sections.join('')}${plus}<p>${bouton('verifier', 'Vérifier')}</p></form>${t.page === 'cultures' && (!t.ou || t.ou.sorte === 'liste') ? listeDesCultures(s) : ''}` : liste9d ? '' : '<p class="vide">Rien à régler ici.</p>');
 }
 
 /** « Vérifier » : ce qui change, l'effet, puis « Enregistrer ». Les valeurs repartent telles quelles, et tout est contrôlé de nouveau. */
@@ -117,7 +137,7 @@ export function ecranVerifier(t: Tete, s: Service, v: Verification, valeurs: Rec
   return bloc(`Vérifier : ${v.saisie.changes.length} changement(s)`, puces(v.saisie.changes.map((c) => c.texte)))
     + (v.interdictions ? bloc('Ce que le pont interdit', `<p>Avant : ${e(v.interdictions.avant)}</p><p><b>Après : ${e(v.interdictions.apres)}</b></p>`) : '')
     + (v.eau.length ? alerte('Où va l’eau : à relire', `<ul>${v.eau.map((x) => `<li><div><b>${e(x.nom)}</b><small>avant : ${e(x.avant)}</small>après : ${e(x.apres)}</div></li>`).join('')}</ul>`) : '')
-    + bloc('Effet sur l’arrosage', `<p class="note">${e(a.contexte)}</p>${a.lignes.length ? `<ul>${a.lignes.map((l) => `<li><div><b>${e(l.nom)}</b><small>avant : ${e(l.avant)}</small>après : ${e(l.apres)}</div></li>`).join('')}</ul>` : '<p>Aucune durée calculée ne change dans cet essai. Une autre semaine peut donner un autre effet (levée, engrais verts, planche vide ici).</p>'}${a.pasCalculees.length ? `<p><b>Pas calculé, l’effet y est inconnu :</b></p>${puces(a.pasCalculees)}` : ''}`)
+    + bloc('Effet sur l’arrosage', `<p class="note">${e(a.contexte)}</p>${a.lignes.length ? `<ul>${a.lignes.map((l) => `<li><div><b>${e(l.nom)}</b><small>avant : ${e(l.avant)}</small>après : ${e(l.apres)}</div></li>`).join('')}</ul>` : '<p>Aucune durée calculée ne change dans cet essai. Une autre semaine peut donner un autre effet (levée, engrais verts, culture pas en place cette semaine-là).</p>'}${a.pasCalculees.length ? `<p><b>Pas calculé, l’effet y est inconnu :</b></p>${puces(a.pasCalculees)}` : ''}`)
     + (a.nouvelles.length ? alerte('Nouvelles alertes de cet essai', puces(a.nouvelles)) : '')
     + (a.finies.length ? bloc('Alertes qui disparaissent', puces(a.finies)) : '')
     + bloc('Après l’enregistrement', puces([

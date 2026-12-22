@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Zones } from '../kc/calcul.ts';
 import { cheminConfig } from '../kc/commande.ts';
 import { lireEspeces, type Especes } from '../kc/especes.ts';
-import { idRelation, lireCache } from '../otf/lecture.ts';
+import { lireCache } from '../otf/lecture.ts';
 import { lireSource } from '../otf/source.ts';
 import { lireEnvironnement } from '../publication/sujets.ts';
 import { alerteOrigine, configPresente, dossierActif, versions, type NomConfig } from '../reglages/depot.ts';
@@ -12,6 +12,7 @@ import { appliquerReglages, lireMemoire } from '../reglages/memoire.ts';
 import { validerSol } from '../sol/config.ts';
 import { estObjet, jardinsDuPlan, lireYaml } from '../zones/commun.ts';
 import { validerZones } from '../zones/valider.ts';
+import { especesDuPlan } from './champs-cultures.ts';
 import type { Lecture } from './ecrans.ts';
 
 export function lireReglages(racine: string, env: Record<string, string | undefined>): Lecture {
@@ -71,20 +72,4 @@ export function lireReglages(racine: string, env: Record<string, string | undefi
     if (l.sansReference?.length) l.aVerifier.push(`${l.sansReference.length} culture(s) sans Kc : voir « Cultures ».`);
   }
   return l;
-}
-
-/** Les noms d'espèces cultivées dans le plan gardé. */
-function especesDuPlan(plan: NonNullable<ReturnType<typeof lireCache>>): string[] {
-  const parId = new Map(plan.plantes.map((p) => [idRelation(p.id), p.name]));
-  const noms = new Set<string>();
-  for (const s of plan.series as unknown[]) {
-    if (!estObjet(s) || !Array.isArray(s.cultivations)) continue;
-    for (const c of s.cultivations as unknown[]) {
-      const p = estObjet(c) ? parId.get(idRelation(c.plant)) : undefined;
-      // Une espèce qu'on ne sait pas nommer : la liste serait fausse, elle n'est pas donnée.
-      if (typeof p !== 'string') throw new Error("espèce sans nom dans le plan gardé, liste des cultures sans Kc pas faite.");
-      noms.add(p);
-    }
-  }
-  return [...noms].sort((a, b) => a.localeCompare(b, 'fr'));
 }

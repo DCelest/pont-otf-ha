@@ -11,11 +11,12 @@ import { lireEnvironnement } from '../publication/sujets.ts';
 import { empreinte, enregistrer, ErreurDepot, lireActuelle, modifierYaml, NOMS_CONFIG, type InfoVersion, type Textes } from '../reglages/depot.ts';
 import { memoireVide } from '../reglages/memoire.ts';
 import { pourModifier, preparer, type Calculee, type Lieu } from '../reglages/migration.ts';
-import { estObjet, jardinsDuPlan } from '../zones/commun.ts';
+import { ErreurZones, estObjet, jardinsDuPlan } from '../zones/commun.ts';
 import { validerZones } from '../zones/valider.ts';
 import { comparer, culturesDesJardins, type Apercu, type CultureDuJardin, type Reglages } from './apercu.ts';
 import { destinations, deplacements, repereVannes } from '../zones/destination.ts';
 import { validerSolem } from '../plan/solem.ts';
+import { champsCultures, nomDeLaCle } from './champs-cultures.ts';
 import { champsProgrammes } from './champs-programmes.ts';
 import { champsSolDeVanne } from './champs-sol.ts';
 import { champsVannes, type Ou } from './champs-vannes.ts';
@@ -35,7 +36,7 @@ export type Service = {
 const lieu = (c: Contexte): Lieu => ({ racine: c.racine, env: c.env, environnement: lireEnvironnement(c.env.PONT_ENV).nom, source: lireSource(c.env.SOURCE_OTF), maintenant: c.maintenant });
 const enReglages = (cible: Cible, k: Calculee) => ({ cible, solem: k.solem, zones: k.zones, sol: k.sol, especes: k.especes, methodes: k.methodes }) as Reglages;
 const cibleDe = (t: Textes): Cible => {
-  const c = { solem: parse(t.solem) as unknown, zones: parse(t.zones) as unknown, sol: parse(t.sol) as unknown };
+  const c = { solem: parse(t.solem) as unknown, zones: parse(t.zones) as unknown, sol: parse(t.sol) as unknown, especes: parse(t.especes) as unknown, methodes: parse(t.methodes) as unknown };
   if (!estCible(c)) throw new ErreurDepot('réglages illisibles');
   return c;
 };
@@ -64,7 +65,7 @@ export function preparerTextes(s: Service, cible: Cible): { textes: Textes; regl
   const b = validerZones(z, { plan, entitesConnues: z.vannes.map((v) => v.entite) });
   const erreurs = b.erreurs.filter((x) => !b.orphelins.includes(x));
   if (erreurs.length) throw new ErreurDepot(erreurs.join(' ; '));
-  const textes: Textes = { ...s.textes, solem: modifierYaml(s.textes.solem, cible.solem), zones: modifierYaml(s.textes.zones, cible.zones), sol: modifierYaml(s.textes.sol, cible.sol) };
+  const textes: Textes = { ...s.textes, solem: modifierYaml(s.textes.solem, cible.solem), zones: modifierYaml(s.textes.zones, cible.zones), sol: modifierYaml(s.textes.sol, cible.sol), especes: modifierYaml(s.textes.especes, cible.especes), methodes: modifierYaml(s.textes.methodes, cible.methodes) };
   const p = preparer(textes, memoireVide(), s.plan, true);
   const reglages = enReglages(cible, p.avant);
   // Dans un fichier, un enchaînement mal réglé n'est qu'un avertissement : depuis la page, c'est un refus. Coupé exprès (9e) : permis.
@@ -82,9 +83,10 @@ export function casesDe(s: Service, page: PageModifiable, ou: Ou = { sorte: 'lis
   const la = ouConnu(s, ou);
   if (page === 'sol' && la.sorte === 'sol') return champsSolDeVanne(s.reglages, la.i);
   if (page === 'programmes') return champsProgrammes(s.reglages, la);
+  if (page === 'cultures') return champsCultures(s.reglages, la, s.plan);
   return page === 'vannes' ? champsVannes(s.reglages, la, s.plan ? jardinsDuPlan(s.plan).jardins : null) : { champs: champs(page, s.reglages) };
 }
-export const ouConnu = (s: Service, ou: Ou): Ou => ('i' in ou && !(ou.sorte === 'programme' ? s.reglages.solem.programmes : s.reglages.zones.vannes)[ou.i] ? { sorte: 'liste' } : ou);
+export const ouConnu = (s: Service, ou: Ou): Ou => (ou.sorte === 'culture' ? (nomDeLaCle(s.reglages, s.plan, ou.k) === null ? { sorte: 'liste' } : ou) : 'i' in ou && !(ou.sorte === 'programme' ? s.reglages.solem.programmes : s.reglages.zones.vannes)[ou.i] ? { sorte: 'liste' } : ou);
 
 export type Verification = {
   champs: Champ[];
@@ -110,7 +112,7 @@ export function verifier(c: Contexte, s: Service, page: PageModifiable, valeurs:
   try {
     fait = preparerTextes(s, saisie.cible);
   } catch (x) {
-    if (!(x instanceof ErreurDepot)) throw x;
+    if (!(x instanceof ErreurZones)) throw x;
     return { ...vide, erreur: x.message };
   }
   const [avant, apres] = [s.textes, fait.textes].map((t) => preparer(t, memoireVide(), s.plan, true).avant.interdictions ?? 'inconnu');

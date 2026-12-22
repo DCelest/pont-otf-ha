@@ -10,7 +10,8 @@ import { choix, nombre, nomSysteme, typesPossibles, virgule, type Champ, type Ci
 
 /** Quel écran : la liste, une vanne, ses planches, ou une vanne de plus. */
 export type Ou = { sorte: 'liste' } | { sorte: 'vanne' | 'planches'; i: number } | { sorte: 'nouvelle' | 'verger' } | /** 0.16.0, écran « Sol » : la réserve d'une vanne. */ { sorte: 'sol'; i: number }
-  | /** 9e, écran « Programmes et ordre » : un programme, ou un de plus. */ { sorte: 'programme'; i: number } | { sorte: 'programme_neuf' };
+  | /** 9e, écran « Programmes et ordre » : un programme, ou un de plus. */ { sorte: 'programme'; i: number } | { sorte: 'programme_neuf' }
+  | /** 9f, écran « Cultures » : une espèce (clé tirée de son nom), une de plus, ou les méthodes d'OTF. */ { sorte: 'culture'; k: string } | { sorte: 'culture_neuve' | 'methodes' };
 /** `?v=3`, `?v=3p`, `?v=nouvelle`, `?v=verger`, ou rien ; `null` : adresse inconnue. */
 export function lireOu(v: string | null): Ou | null {
   if (v === null) return { sorte: 'liste' };
@@ -22,7 +23,9 @@ export function lireOu(v: string | null): Ou | null {
 export const lireOuSol = (v: string | null): Ou | null => (v === null ? { sorte: 'liste' } : /^\d{1,3}$/.test(v) ? { sorte: 'sol', i: Number(v) } : null);
 /** L'écran « Programmes et ordre » : `?v=3`, `?v=nouveau`, ou rien. */
 export const lireOuProgramme = (v: string | null): Ou | null => (v === null ? { sorte: 'liste' } : v === 'nouveau' ? { sorte: 'programme_neuf' } : /^\d{1,3}$/.test(v) ? { sorte: 'programme', i: Number(v) } : null);
-export const adresse = (o: Ou): string => (o.sorte === 'sol' ? `./sol?v=${o.i}` : o.sorte === 'programme' ? `./programmes?v=${o.i}` : o.sorte === 'programme_neuf' ? './programmes?v=nouveau' : o.sorte === 'liste' ? './vannes' : `./vannes?v=${'i' in o ? `${o.i}${o.sorte === 'planches' ? 'p' : ''}` : o.sorte}`);
+/** L'écran « Cultures » : `?v=<clé>`, `?v=nouvelle`, `?v=methodes`, ou rien. */
+export const lireOuCulture = (v: string | null): Ou | null => (v === null ? { sorte: 'liste' } : v === 'nouvelle' ? { sorte: 'culture_neuve' } : v === 'methodes' ? { sorte: v } : /^[0-9a-f]{12}$/.test(v) ? { sorte: 'culture', k: v } : null);
+export const adresse = (o: Ou): string => (o.sorte === 'culture' ? `./cultures?v=${o.k}` : o.sorte === 'culture_neuve' ? './cultures?v=nouvelle' : o.sorte === 'methodes' ? './cultures?v=methodes' : o.sorte === 'sol' ? `./sol?v=${o.i}` : o.sorte === 'programme' ? `./programmes?v=${o.i}` : o.sorte === 'programme_neuf' ? './programmes?v=nouveau' : o.sorte === 'liste' ? './vannes' : `./vannes?v=${'i' in o ? `${o.i}${o.sorte === 'planches' ? 'p' : ''}` : o.sorte}`);
 
 type ZonesLues = Zones & { jardins_sans_vanne?: unknown };
 /** L'identifiant vient du nom, pas du rang : un plan OTF relu entre-temps ne peut pas faire cocher un autre jardin. */

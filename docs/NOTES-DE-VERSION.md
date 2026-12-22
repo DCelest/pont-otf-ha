@@ -1,5 +1,14 @@
 # Notes de version
 
+## 0.18.0 (décembre 2026) : les cultures dans la page
+- **« Cultures » se modifie** : dire à quelle culture des tables (CRIIAM, FAO-56, Pereira 2021) ressemble chaque culture d'OTF. En haut, celles qui n'ont pas de Kc ; puis les ressemblances à valider ; puis toutes les autres. Ajouter une culture que le plan OTF n'a pas encore.
+- **Le Kc reste celui des tables** : la page le montre à côté de chaque choix, elle ne permet pas d'en inventer un.
+- **Engrais verts** : Kc pendant la levée et nombre de jours arrosés.
+- **Méthodes notées dans OTF** : ce que veut dire chacune (arrosage, reprise après plantation, paillage posé ou enlevé).
+- **Une explication simple** : ce qu'est le Kc, comment choisir, ce que change chaque case. « Vérifier » montre l'effet sur les minutes, le Kc à chaque âge, et prévient s'il tombe à 0 (plus d'eau) ou si la culture suit des dates fixes.
+- Changer une culture ne change pas où va l'eau : pas de retour au mode à blanc. Un plan déjà proposé garde les anciennes valeurs : le recalculer.
+- À la mise à jour, rien ne change. Le package Home Assistant ne change pas. Sans la migration, la page montre l'effet mais n'enregistre rien. Relu : aucun bloquant (corrections non relues). **Jamais essayé dans un vrai Home Assistant.**
+
 ## 0.17.0 (décembre 2026) : programmes, stations, ordre et nuit dans la page
 - **« Programmes et ordre » se modifie** : qui choisit les jours (le pont ou toi), la place de chaque programme (le jour, la nuit, jamais touché), les heures et les pauses. L'ordre s'enregistre d'un coup.
 - **Chaque programme s'ouvre** : nom, programmateur, station de chaque vanne, durées permises ; heures et jours notés et réglages techniques repliés. Ajouter ou retirer un programme.
