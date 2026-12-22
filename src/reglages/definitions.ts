@@ -159,6 +159,10 @@ function toutes(solem: Solem, zones: Zones): Definition[] {
       poser: (c, x) => { c.zones.vannes.find((y) => y.entite === v.entite)!.surface_lignes_m2 = x as number; },
     });
   }
+  sortie.push({
+    id: 'arroser_engrais_verts', genre: 'switch', nom: 'Arroser les engrais verts', icone: 'mdi:grass', fichier: zones.arroser_engrais_verts === true, note: RELIT,
+    poser: (c, v) => { c.zones.arroser_engrais_verts = v as boolean; },
+  });
   if (zones.semis_direct) {
     sortie.push({
       id: 'semis_jours', genre: 'number', nom: 'Levée des semis directs : durée', icone: 'mdi:sprout', fichier: zones.semis_direct.jours ?? JOURS_LEVEE_DEFAUT, min: 1, max: JOURS_LEVEE_MAX, unite: 'j', note: RELIT,

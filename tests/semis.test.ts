@@ -55,7 +55,7 @@ describe('semis direct lu dans OTF', () => {
     const sansSemis = structuredClone(plan);
     for (const t of sansSemis.taches) if (t.action === 1) t.action = 2;
     expect(vanne('2027-04-19', zones(), CHAMP, sansSemis).semisDirect).toBeUndefined();
-    const v = vanne('2027-09-07');
+    const v = vanne('2027-09-07', { ...zones(), arroser_engrais_verts: true });
     expect(v.planches.some((p) => p.cultures.some((c) => c.reference === 'engrais_vert' && c.semisLe === '2027-09-06'))).toBe(true);
     expect(v.semisDirect).toBeUndefined();
   });

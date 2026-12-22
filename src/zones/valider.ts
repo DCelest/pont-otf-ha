@@ -34,7 +34,8 @@ export function validerZones(zones: unknown, { plan, entitesConnues }: Contexte)
       if (!permises.includes(c)) erreurs.push(`${ou} : mot inconnu ${q(c)} (faute de frappe ?).`);
     }
   };
-  clesPermises(zones, ['source_plan', 'coefficients', 'systemes', 'semis_direct', 'vannes', 'jardins_sans_vanne'], 'Fichier');
+  clesPermises(zones, ['source_plan', 'coefficients', 'systemes', 'semis_direct', 'arroser_engrais_verts', 'vannes', 'jardins_sans_vanne'], 'Fichier');
+  if (zones.arroser_engrais_verts !== undefined && typeof zones.arroser_engrais_verts !== 'boolean') erreurs.push('arroser_engrais_verts doit valoir true ou false (absent : false).');
 
   const coefficients = estObjet(zones.coefficients) ? zones.coefficients : {};
   clesPermises(coefficients, ['k_abri', 'paillage_plastique'], 'coefficients');

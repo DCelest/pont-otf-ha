@@ -122,7 +122,7 @@ describe('une valeur reçue', () => {
 describe('heures, plage et jours interdits (8b)', () => {
   it('seuls les réglages utilisés sont montrés ; chaque discovery est permise, chaque « …/set » refusé', () => {
     expect(banc(SOLEM).defs().map((d) => d.id)).toEqual([
-      'heure_limite', 'duree_max_programmateur_a_programme_a', 'duree_max_programmateur_b_programme_a', 'type_arrosage_programmateur_a_programme_a', 'type_arrosage_programmateur_b_programme_a', 'ordre_jour_1', 'ordre_jour_2', 'surface_lignes_exemple_verger_1',
+      'heure_limite', 'duree_max_programmateur_a_programme_a', 'duree_max_programmateur_b_programme_a', 'type_arrosage_programmateur_a_programme_a', 'type_arrosage_programmateur_b_programme_a', 'ordre_jour_1', 'ordre_jour_2', 'surface_lignes_exemple_verger_1', 'arroser_engrais_verts',
     ]);
     const defs = banc(solemPont()).defs();
     const ids = defs.map((d) => d.id);
@@ -292,6 +292,13 @@ describe('levée des semis directs (suite du lot 29)', () => {
     expect(b.mettre('semis_jours', '10').refus).toBeNull();
     expect(b.appliquer().zones.semis_direct!.jours).toBe(10);
     expect(sujetPermis(prod, discoveryReglage(prod, b.un('semis_jours')).sujet)).toBe(true);
+  });
+  it('engrais verts : éteint au départ, allumé depuis HA, posé dans les zones', () => {
+    const b = banc(SOLEM);
+    expect(b.montre('arroser_engrais_verts')).toBe(false);
+    expect(b.mettre('arroser_engrais_verts', 'ON').refus).toBeNull();
+    expect(b.appliquer().zones.arroser_engrais_verts).toBe(true);
+    expect(sujetPermis(prod, discoveryReglage(prod, b.un('arroser_engrais_verts')).sujet)).toBe(true);
   });
   it('le plan et le passage de 02 h 30 comptent avec la durée réglée dans HA', async () => {
     const d = racine();

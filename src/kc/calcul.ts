@@ -36,6 +36,8 @@ export type Zones = {
   systemes: Record<string, number | null>;
   /** Lot 28 : système pendant la levée des semis directs ; absent : rien n'est déduit. */
   semis_direct?: ReglagesSemis | null;
+  /** Suite du lot 29 : arroser les engrais verts pendant leur levée ; absent : non. Réglable aussi depuis Home Assistant. */
+  arroser_engrais_verts?: boolean;
   vannes: VanneZones[];
 };
 
@@ -65,7 +67,7 @@ export type PlancheJour = {
   /** Système du jour (planche cultivée seulement) et d'où il vient. */
   systeme: string | null;
   origineSysteme: 'serie' | 'reprise' | 'exception' | 'vanne' | null;
-  /** Seul un engrais vert passé sa période d'arrosage est là : planche non arrosée, hors calcul, comptée à part. */
+  /** Seul un engrais vert passé sa période d'arrosage (ou option éteinte) est là : planche non arrosée, hors calcul, comptée à part. */
   engraisVertHorsCalcul: boolean;
 };
 
@@ -260,6 +262,11 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
         if (date < d.presenceStart || (d.lastHarvest !== null && date > d.lastHarvest)) continue;
         if (rattachement?.kind === 'engrais_vert') {
           // Arrosé les premiers jours après semis (jour 0 compté), puis la planche sort du calcul. Coefficients de ferme.
+          // Option éteinte (par défaut) : jamais arrosé, la planche est hors calcul dès le semis.
+          if (zones.arroser_engrais_verts !== true) {
+            engraisVertSorti = true;
+            continue;
+          }
           const { kcEngraisVert, joursEngraisVert } = especes;
           if (joursEngraisVert !== null && daysFromTo(d.dayZero, date) >= joursEngraisVert) {
             engraisVertSorti = true;
@@ -397,7 +404,7 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
   const avecEngraisVert = vannes.filter((v) => v.engraisVertHorsCalcul.planches > 0);
   if (avecEngraisVert.length) {
     const n = somme(avecEngraisVert.map((v) => v.engraisVertHorsCalcul.planches));
-    informations.push(`Engrais vert hors calcul : ${avecEngraisVert.length} vanne(s), ${n} planche(s).`);
+    informations.push(`Engrais vert hors calcul : ${avecEngraisVert.length} vanne(s), ${n} planche(s)${zones.arroser_engrais_verts === true ? '' : ' (option « arroser les engrais verts » éteinte)'}.`);
   }
   const vides = vannes.filter((v) => v.aucuneCulture);
   if (vides.length) informations.push(`Aucune culture à arroser ce jour : ${vannesEtNoms(vides)}.`);

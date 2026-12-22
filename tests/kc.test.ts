@@ -25,7 +25,8 @@ let methodes: TableMethodes;
 
 beforeAll(async () => {
   plan = await lirePlan(creerClient('faux', {}, RACINE), 2027);
-  zones = lireYaml(path.join(RACINE, 'config', 'zones.exemple.yaml')).toJS() as Zones;
+  // Option allumée ici : ce fichier vérifie la règle des engrais verts arrosés ; l'option éteinte a son propre test.
+  zones = { ...lireYaml(path.join(RACINE, 'config', 'zones.exemple.yaml')).toJS() as Zones, arroser_engrais_verts: true };
   especes = lireEspeces(lireYaml(path.join(RACINE, 'config', 'especes.exemple.yaml')).toJS(), 'especes.exemple.yaml');
   methodes = lireMethodes(lireYaml(path.join(RACINE, 'config', 'methodes.exemple.yaml')).toJS(), 'methodes.exemple.yaml', Object.keys(zones.systemes));
 });
@@ -153,6 +154,18 @@ describe('cas pièges', () => {
     expect(v.surfaceCultiveeM2).toBe(temoin.surfaceCultiveeM2);
     expect(v.partCultivee).toBe(temoin.partCultivee);
     expect(r.informations).toContain('Engrais vert hors calcul : 1 vanne(s), 4 planche(s).');
+  });
+
+  it.each([0, 20])('option « arroser les engrais verts » éteinte ou absente, jour %i : planches hors calcul dès le semis, sans alerte même sans coefficient', (j) => {
+    for (const choix of [false, undefined]) {
+      const r = calculerKc(plan, { ...zones, arroser_engrais_verts: choix } as Zones, { ...especes, kcEngraisVert: null }, methodes, addDaysToDateKey(jourZero(), j));
+      expect(sureau3(r)).toHaveLength(4);
+      expect(sureau3(r).every((x) => x.engraisVertHorsCalcul && x.kc === null)).toBe(true);
+      expect(vanne(r, CHAMP).engraisVertHorsCalcul).toEqual({ planches: 4, surfaceM2: 120 }); // 4 × 30 m²
+      expect(vanne(r, CHAMP).kc).not.toBeNull();
+      expect(r.aTraiter.some((x) => x.includes('Phacélie'))).toBe(false);
+      expect(r.informations).toContain('Engrais vert hors calcul : 1 vanne(s), 4 planche(s) (option « arroser les engrais verts » éteinte).');
+    }
   });
 
   it('engrais vert sorti avec une autre culture sur la même planche : la planche reste comptée avec l\'autre culture', () => {

@@ -29,6 +29,10 @@ systemes:                 # intensité en mm/h sur la surface arrosée (null = i
 # s'arrête pas et compte aussi pour les 7 jours relus). Bloc absent : rien n'est déduit. Pour s'en servir, enlever les « # » :
 #semis_direct: { systeme: micro_aspersion, jours: 14, types: [plein_champ] }
 
+# Engrais verts : false (ou absent) = jamais arrosés, leurs planches sont hors du calcul dès le semis. true = arrosés à la levée
+# (« kc_engrais_vert », « jours_engrais_vert » de especes.yaml). Réglable aussi dans Home Assistant.
+arroser_engrais_verts: false
+
 vannes:
   - entite: valve.exemple_serre_1
     programmateur: Programmateur A

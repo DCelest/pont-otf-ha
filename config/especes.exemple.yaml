@@ -5,7 +5,7 @@
 # pereira-basilic-recoltes-multiples, pereira-persil.
 # Une espèce absente d'ici a un Kc INCONNU, signalé par `npm run kc` : jamais deviné.
 
-# Engrais vert : arrosé à la levée seulement. Pendant `jours_engrais_vert` jours après le semis (jour 0 compté),
+# Engrais vert : arrosé seulement si « arroser_engrais_verts: true » (zones.yaml, ou Home Assistant), et à la levée seulement. Pendant `jours_engrais_vert` jours après le semis (jour 0 compté),
 # Kc = `kc_engrais_vert` ; ensuite la planche SORT du calcul (non arrosée, comptée à part). En cas de sécheresse,
 # ajustement à la main par le maraîcher. AUCUNE SOURCE (FAO-56, tableau 12 : pas de ligne « engrais vert »).
 # null = inconnu (signalé).

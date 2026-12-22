@@ -24,7 +24,7 @@ let methodes: TableMethodes;
 beforeAll(async () => {
   plan = await lirePlan(creerClient('faux', {}, RACINE), 2027);
   const yaml = (n: string) => lireYaml(path.join(RACINE, 'config', `${n}.exemple.yaml`)).toJS();
-  zones = yaml('zones');
+  zones = { ...yaml('zones'), arroser_engrais_verts: true }; // option allumée : la règle de levée des engrais verts est vérifiée ici
   especes = lireEspeces(yaml('especes'), 'especes.exemple.yaml');
   methodes = lireMethodes(yaml('methodes'), 'methodes.exemple.yaml', Object.keys(zones.systemes));
 });

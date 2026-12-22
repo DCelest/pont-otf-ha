@@ -218,6 +218,8 @@ views:
             title: Cultures et types d'arrosage
             show_header_toggle: false
             entities:
+              - entity: switch.pont_otf_reglage_arroser_engrais_verts
+                name: Arroser les engrais verts
               # Seulement si config/zones.yaml a le bloc « semis_direct ».
               - entity: number.pont_otf_reglage_semis_jours
                 name: "Levée des semis directs : durée"
