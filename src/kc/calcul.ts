@@ -6,6 +6,7 @@ import { stageKc } from '../repris/kc.ts';
 import { stageOfDay } from '../repris/stage.ts';
 import { placesDuPlan, seriesDatees, seriesSurfaceLibre, type CultureDatee, type Place } from './cultures.ts';
 import type { Especes } from './especes.ts';
+import { semisDeLaVanne, semisLisible, type ReglagesSemis, type SemisManuel, type SemisVanne } from './semis.ts';
 import { interventionsParSerie, paillageDuJour, systemeDuJour, type TableMethodes, type TypePaillage } from './methodes.ts';
 
 export type ExceptionZones = { jardin?: string; planche: string | number; systeme?: string; paillage?: boolean };
@@ -19,11 +20,15 @@ export type VanneZones = {
   surface_m2?: number | null;
   /** Lot 27c, verger : surface des lignes d'arbres (m²), sans la prairie ; `null` ou absente : inconnue. */
   surface_lignes_m2?: number | null;
+  /** Lot 28 : micro-aspersion des semis, à la main (`auto` si absent). */
+  semis_direct?: SemisManuel | null;
 };
 /** `config/zones.yaml`, déjà vérifié par validerZones. */
 export type Zones = {
   coefficients: { k_abri: number; paillage_plastique: number };
   systemes: Record<string, number | null>;
+  /** Lot 28 : système pendant la levée des semis directs ; absent : rien n'est déduit. */
+  semis_direct?: ReglagesSemis | null;
   vannes: VanneZones[];
 };
 
@@ -35,6 +40,8 @@ export type CultureJour = {
   reference: string | null;
   stade: string | null;
   kc: number | null;
+  /** Lot 28 : lundi de la semaine de semis, seulement pour un semis direct noté dans OTF. */
+  semisLe?: string;
 };
 
 export type PlancheJour = {
@@ -83,6 +90,8 @@ export type VanneJour = {
   systeme: string;
   /** Surface cultivée (m², surfaces connues) par système ce jour : l'écart entre systèmes est publié. */
   systemes: Record<string, number>;
+  /** Lot 28 : la vanne est comptée dans le système des semis directs, et pourquoi ; absent : non. */
+  semisDirect?: SemisVanne;
   /** Une planche cultivée de la vanne est en arrosage de reprise (aucun coefficient, voir SPEC § 5). */
   enReprise: boolean;
   planches: PlancheJour[];
@@ -200,6 +209,7 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
       for (const c of serie?.cultures ?? []) {
         if (!c.ok) continue;
         const d = c.dates;
+        const semis = d.implantationKind === 'direct-sowing' && !c.datesPrevues ? { semisLe: d.dayZero } : {};
         const rattachement = especes.parNom.get(d.plantName);
         if (rattachement?.kind === 'reference') {
           const crop = rattachement.culture;
@@ -207,12 +217,12 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
           if (st.status === 'absent') continue;
           if (st.status !== 'staged') {
             aTraiter.add(`« ${d.plantName} » (${crop.id}) : stade introuvable ce jour (${st.status}), Kc inconnu.`);
-            resultat.push({ idSerie: d.seriesId, serie: d.seriesName, espece: d.plantName, reference: crop.id, stade: null, kc: null });
+            resultat.push({ idSerie: d.seriesId, serie: d.seriesName, espece: d.plantName, reference: crop.id, stade: null, kc: null, ...semis });
             continue;
           }
           const k = stageKc(crop, st.position, [], date);
           if (k === null) aTraiter.add(`« ${d.plantName} » (${crop.id}) : Kc du stade introuvable, Kc inconnu.`);
-          resultat.push({ idSerie: d.seriesId, serie: d.seriesName, espece: d.plantName, reference: crop.id, stade: st.label, kc: k?.kc ?? null });
+          resultat.push({ idSerie: d.seriesId, serie: d.seriesName, espece: d.plantName, reference: crop.id, stade: st.label, kc: k?.kc ?? null, ...semis });
           continue;
         }
         // Engrais vert ou espèce non rattachée : présence de la semaine d'implantation à la dernière récolte connue.
@@ -226,10 +236,10 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
           }
           const connu = kcEngraisVert !== null && joursEngraisVert !== null;
           if (!connu) aTraiter.add(`Engrais vert « ${d.plantName} » : Kc inconnu (kc_engrais_vert ou jours_engrais_vert non renseigné).`);
-          resultat.push({ idSerie: d.seriesId, serie: d.seriesName, espece: d.plantName, reference: 'engrais_vert', stade: null, kc: connu ? kcEngraisVert : null });
+          resultat.push({ idSerie: d.seriesId, serie: d.seriesName, espece: d.plantName, reference: 'engrais_vert', stade: null, kc: connu ? kcEngraisVert : null, ...semis });
         } else {
           aTraiter.add(`Espèce « ${d.plantName} » sans Kc (à ajouter dans especes.yaml) : Kc inconnu.`);
-          resultat.push({ idSerie: d.seriesId, serie: d.seriesName, espece: d.plantName, reference: null, stade: null, kc: null });
+          resultat.push({ idSerie: d.seriesId, serie: d.seriesName, espece: d.plantName, reference: null, stade: null, kc: null, ...semis });
         }
       }
     }
@@ -332,12 +342,15 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
     // Système de la vanne (Q3) : celui de la plus grande surface cultivée connue ; sinon son système par défaut.
     const systemes: Record<string, number> = {};
     for (const p of cultivees) if (p.systeme !== null && p.surfaceM2 !== null) systemes[p.systeme] = (systemes[p.systeme] ?? 0) + p.surfaceM2;
-    const systeme = Object.entries(systemes).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? v.systeme;
+    // Lot 28 : une planche en levée (ou un réglage à la main) met toute la station dans le système des semis.
+    const semisDirect = semisDeLaVanne(v, planches, zones.semis_direct, date);
+    const systeme = semisDirect ? zones.semis_direct!.systeme : Object.entries(systemes).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? v.systeme;
     const enReprise = cultivees.some((p) => p.origineSysteme === 'reprise');
 
     return {
       entite: v.entite, type: v.type, kc, kcSurfaceConnue: complet ? null : kcSurfaceConnue, partInconnue,
       partCultivee, surfaceCultiveeM2: surfaceCultivee, culturePrincipale, cultureKcMax: cultureAuKcMax(cultivees), aucuneCulture, engraisVertHorsCalcul, kAbri, systeme, systemes, enReprise, planches,
+      ...(semisDirect ? { semisDirect } : {}),
     };
   });
   const informations: string[] = [];
@@ -357,6 +370,7 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
   if (vides.length) informations.push(`Aucune culture à arroser ce jour : ${vannesEtNoms(vides)}.`);
   const sansKc = vannes.filter((v) => v.kc === null && !v.aucuneCulture);
   if (sansKc.length) informations.push(`Kc inconnu : ${vannesEtNoms(sansKc)}.`);
+  for (const v of vannes) if (v.semisDirect && !v.aucuneCulture) informations.push(`${v.entite} : comptée en ${v.systeme} (${semisLisible(v.semisDirect)}).`);
   informations.push(...comptes.liste());
   return { date, vannes, aTraiter: [...aTraiter], informations, methodesInconnues: [...inconnues] };
 }

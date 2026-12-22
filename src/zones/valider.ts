@@ -1,4 +1,5 @@
 // Validation de config/zones.yaml contre le plan OTF et la liste des vannes (SPEC § 4).
+import { isValidDateKey } from '../repris/dates.ts';
 import { TYPES, estObjet, nomsProches, type JardinPlan, type TypeVanne } from './commun.ts';
 
 export type Bilan = {
@@ -30,7 +31,7 @@ export function validerZones(zones: unknown, { plan, entitesConnues }: Contexte)
       if (!permises.includes(c)) erreurs.push(`${ou} : mot inconnu ${q(c)} (faute de frappe ?).`);
     }
   };
-  clesPermises(zones, ['source_plan', 'coefficients', 'systemes', 'vannes', 'jardins_sans_vanne'], 'Fichier');
+  clesPermises(zones, ['source_plan', 'coefficients', 'systemes', 'semis_direct', 'vannes', 'jardins_sans_vanne'], 'Fichier');
 
   const coefficients = estObjet(zones.coefficients) ? zones.coefficients : {};
   clesPermises(coefficients, ['k_abri', 'paillage_plastique'], 'coefficients');
@@ -52,6 +53,26 @@ export function validerZones(zones: unknown, { plan, entitesConnues }: Contexte)
     if (typeof s !== 'string' || !Object.hasOwn(systemes, s)) {
       erreurs.push(`${ou} : système inconnu ${q(String(s))} (déclarés dans « systemes » : ${Object.keys(systemes).join(', ')}).`);
     } else systemesUtilises.add(s);
+  };
+
+  // Lot 28 : système pendant la levée des semis directs.
+  const semis = zones.semis_direct;
+  if (semis !== undefined && semis !== null) {
+    if (!estObjet(semis)) erreurs.push('semis_direct : écrire { systeme: micro_aspersion, jours: 21, types: [plein_champ] }.');
+    else {
+      clesPermises(semis, ['systeme', 'jours', 'types'], 'semis_direct');
+      verifierSysteme(semis.systeme, 'semis_direct');
+      if (typeof semis.jours !== 'number' || !Number.isInteger(semis.jours) || semis.jours < 1 || semis.jours > 90) erreurs.push('semis_direct : « jours » doit être un nombre entier de 1 à 90.');
+      if (!Array.isArray(semis.types) || !semis.types.every((t) => t === 'serre' || t === 'plein_champ')) erreurs.push('semis_direct : « types » doit être une liste de serre et plein_champ (vide : seulement à la main).');
+    }
+  }
+  const verifierSemis = (s: unknown, type: unknown, ou: string) => {
+    if (s === undefined || s === null) return;
+    if (type === 'verger') erreurs.push(`${ou} : semis_direct n'existe pas pour un verger.`);
+    else if (!estObjet(semis)) erreurs.push(`${ou} : semis_direct demande le bloc « semis_direct » du fichier (système, jours, types).`);
+    const date = (d: unknown): d is string => typeof d === 'string' && isValidDateKey(d);
+    const dates = estObjet(s) && Object.keys(s).every((c) => c === 'du' || c === 'au') && date(s.du) && date(s.au) && s.du <= s.au;
+    if (!dates && !['auto', 'oui', 'non'].includes(s as string)) erreurs.push(`${ou} : semis_direct vaut auto, oui, non, ou { du: AAAA-MM-JJ, au: AAAA-MM-JJ }.`);
   };
 
   const parNom = new Map<string, JardinPlan[]>();
@@ -113,7 +134,7 @@ export function validerZones(zones: unknown, { plan, entitesConnues }: Contexte)
     }
     const entite = typeof v.entite === 'string' ? v.entite : '';
     const ou = entite || `Vanne n° ${i + 1}`;
-    clesPermises(v, ['entite', 'programmateur', 'type', 'jardins_otf', 'systeme', 'exceptions', 'kc_fixe', 'surface_m2', 'surface_lignes_m2'], ou);
+    clesPermises(v, ['entite', 'programmateur', 'type', 'jardins_otf', 'systeme', 'exceptions', 'kc_fixe', 'surface_m2', 'surface_lignes_m2', 'semis_direct'], ou);
     if (!entite) erreurs.push(`${ou} : « entite » manque.`);
     else if (!entitesConnues.includes(entite)) erreurs.push(`${ou} : vanne inconnue (absente de la liste des vannes).`);
     if (entite && vues.has(entite)) erreurs.push(`${ou} : vanne écrite deux fois.`);
@@ -122,6 +143,7 @@ export function validerZones(zones: unknown, { plan, entitesConnues }: Contexte)
     const type = v.type as TypeVanne;
     if (!TYPES.includes(type)) erreurs.push(`${ou} : « type » doit valoir ${TYPES.join(', ')}.`);
     verifierSysteme(v.systeme, ou);
+    verifierSemis(v.semis_direct, type, ou);
 
     const jardins: string[] = [];
     if (!Array.isArray(v.jardins_otf)) erreurs.push(`${ou} : « jardins_otf » doit être une liste, par exemple ["Nom"] ou [].`);

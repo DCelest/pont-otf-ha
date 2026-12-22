@@ -5,7 +5,7 @@ Une page. L'historique des lots, mot pour mot, est dans `docs/PROGRESS-ARCHIVE.m
 ## Où on en est (22/12/2026, version 0.8.0)
 - **Lots 27a (vérifications sur place) : à faire par le maraîcher.** 27b, 27c, **27c-bis** (eau coulée après minuit comptée, départs réels lus dans Solem par l'historique HA, nuit ajoutée si la chaîne ne tient plus) et **27d** (envoi complet par HA) : faits, relus.
 - 27d n'a **jamais tourné dans un vrai Home Assistant** : simulé (Jinja, services remplacés), aucun envoi réel fait.
-- **Lot 28 en cours** : 1 (alertes et recalculs) fait ; 2 (micro-aspersion et semis directs) ; 3 (PROPOSITION-8, réglages depuis HA, sans code).
+- **Lot 28 en cours** : 1 (alertes et recalculs) et 2 (micro-aspersion selon les semis directs d'OTF, secours à la main) faits ; 3 (PROPOSITION-8, réglages depuis HA, sans code).
 - Commits non poussés : le maraîcher pousse lui-même.
 
 ## Prochaine action exacte
@@ -19,4 +19,5 @@ Aucun code. Le maraîcher met en service la 0.8.0, pose le package (`docs/ha/PLA
 - Recalcul pendant un arrosage : dit en tête des alertes (lot 28). Pas vu entre deux stations (vannes toutes fermées une minute), ni si l'historique HA n'est pas lu.
 - Contrôles d'avant l'envoi faits une seule fois : la marge de 15 min peut être entamée si plusieurs appels traînent.
 - Programmateur en Bluetooth seul : peut rester « en attente », donc toujours retenu ; dit en première ligne de la notification (lot 28).
+- Semis directs : 21 jours, plein champ seulement, une planche suffit pour toute la station : à confirmer. Un système qui change en milieu de semaine : celui du premier jour est gardé, dit en alerte.
 - La simulation du package n'est pas dans le dépôt.

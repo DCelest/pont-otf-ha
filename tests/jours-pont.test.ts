@@ -284,6 +284,16 @@ describe('plan entier, jours choisis par le pont', () => {
     expect(vanne(p, 'valve.pre_1')).toMatchObject({ departs: 4, plafond_min: 40, plafond_du_sol: false, frequence: { dose: 4, sol: null, ecart: 3, retenu: 4 } });
     expect(p.resume).toContain('Tunnel « Tunnel » : lun, mar, jeu, ven, sam : st. 1 28 min (28 mm)');
   });
+  it('lot 28, semis direct sur une station : 34 mm/h, 11 min au plus (sol), dit dans le plan ; sa voisine reste en aspersion', () => {
+    const z = { ...zones, systemes: { ...zones.systemes, micro_aspersion: 34 } };
+    const semisDirect = { origine: 'otf' as const, planches: ['B planche 1'], jusqu_au: '2027-06-27' };
+    const p = plan({ zones: z, kcDuJour: (d) => ({ ...kc(d), vannes: kc(d).vannes.map((v) => (v.entite === 'valve.pre_1' ? { ...v, systeme: 'micro_aspersion', semisDirect } : v)) }) });
+    expect(vanne(p, 'valve.pre_1')).toMatchObject({ systeme: 'micro_aspersion', intensite_mm_h: 34, plafond_min: 11, plafond_du_sol: true, semis_direct: semisDirect });
+    // 26,5 mm : 5 jours × 6,2 mm au plus ; 26,5 / 5 = 5,3 mm = 9 min. La voisine : 26,5 / 5 = 32 min.
+    expect(p.envois.find((x) => x.programme === 'Pré')!.durations).toEqual({ 1: 9, 2: 32 });
+    expect(p.alertes).toContainEqual(expect.stringContaining("valve.pre_1 calculée en micro_aspersion (semis direct dans OTF : B planche 1, jusqu'au 2027-06-27) : 34 mm/h"));
+    expect(lignesPlan(p, true).join('\n')).toContain('semis direct dans OTF : B planche 1');
+  });
   it('programme exclu : jamais touché ; verger : toujours en observation (27c)', () => {
     const p = plan();
     expect(vanne(p, 'valve.haie')).toMatchObject({ situation: 'sans_proposition', raison: 'exclu_de_la_chaine', duree_min: null });

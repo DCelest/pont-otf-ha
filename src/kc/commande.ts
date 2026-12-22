@@ -10,6 +10,7 @@ import { validerZones } from '../zones/valider.ts';
 import { saisonAVerifier } from '../publication/alertes.ts';
 import { calculerKc, type VanneJour, type Zones } from './calcul.ts';
 import { lireEspeces } from './especes.ts';
+import { semisLisible } from './semis.ts';
 import { lireMethodes } from './methodes.ts';
 
 /** Aujourd'hui à la ferme (heure de Paris), `AAAA-MM-JJ`. */
@@ -43,7 +44,7 @@ function ligneVanne(v: VanneJour): string {
   const ev = v.engraisVertHorsCalcul;
   if (ev.planches > 0) morceaux.push(`engrais vert hors calcul : ${ev.planches} planche(s), ${ev.surfaceM2 ?? '?'} m²`);
   const autres = Object.keys(v.systemes).filter((s) => s !== v.systeme);
-  morceaux.push(`système ${v.systeme}${autres.length ? ` (aussi : ${autres.map((s) => `${s} ${v.systemes[s]} m²`).join(', ')})` : ''}${v.enReprise ? ', en reprise' : ''}`);
+  morceaux.push(`système ${v.systeme}${autres.length ? ` (aussi : ${autres.map((s) => `${s} ${v.systemes[s]} m²`).join(', ')})` : ''}${v.enReprise ? ', en reprise' : ''}${v.semisDirect ? `, ${semisLisible(v.semisDirect)}` : ''}`);
   if (v.type === 'serre') morceaux.push(`K_abri ${v.kAbri} (à part, pour l'ETM)`);
   return `${v.entite} (${v.type}) : ${morceaux.join(' · ')}`;
 }

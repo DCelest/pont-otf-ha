@@ -56,6 +56,7 @@ function etatVannePlan(env: Environnement, plan: PlanSemaine, v: VannePlan): Mes
     interrupteur: v.interrupteur,
     station: v.station,
     systeme: v.systeme,
+    ...(v.semis_direct ? { semis_direct: v.semis_direct } : {}),
     intensite_mm_h: v.intensite_mm_h,
     departs: v.departs,
     non_couvert_mm: arrondi(v.non_couvert_mm, 1),
