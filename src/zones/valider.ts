@@ -63,7 +63,9 @@ export function validerZones(zones: unknown, { plan, entitesConnues }: Contexte)
   if (semis !== undefined && semis !== null) {
     if (!estObjet(semis)) erreurs.push('semis_direct : écrire { systeme: micro_aspersion, jours: 14, types: [plein_champ] }.');
     else {
-      clesPermises(semis, ['systeme', 'jours', 'types'], 'semis_direct');
+      clesPermises(semis, ['systeme', 'jours', 'types', 'exces_max_pct'], 'semis_direct');
+      const exces = semis.exces_max_pct;
+      if (exces !== undefined && (typeof exces !== 'number' || !(exces >= 0 && exces <= 100))) erreurs.push('semis_direct : « exces_max_pct » doit être un nombre de 0 à 100 (absent : 20).');
       verifierSysteme(semis.systeme, 'semis_direct');
       if (semis.jours !== undefined && (typeof semis.jours !== 'number' || !Number.isInteger(semis.jours) || semis.jours < 1 || semis.jours > JOURS_LEVEE_MAX)) erreurs.push(`semis_direct : « jours » doit être un nombre entier de 1 à ${JOURS_LEVEE_MAX} (absent : 14).`);
       if (!Array.isArray(semis.types) || !semis.types.every((t) => t === 'serre' || t === 'plein_champ')) erreurs.push('semis_direct : « types » doit être une liste de serre et plein_champ (vide : seulement à la main).');
@@ -121,8 +123,9 @@ export function validerZones(zones: unknown, { plan, entitesConnues }: Contexte)
         erreurs.push(`${la} : ligne illisible.`);
         return;
       }
-      clesPermises(e, ['jardin', 'planche', 'systeme', 'paillage'], la);
-      if (e.systeme === undefined && e.paillage === undefined) erreurs.push(`${la} : indiquer « systeme » ou « paillage ».`);
+      clesPermises(e, ['jardin', 'planche', 'systeme', 'paillage', 'debits_l_h'], la);
+      if (e.systeme === undefined && e.paillage === undefined && e.debits_l_h === undefined) erreurs.push(`${la} : indiquer « systeme », « paillage » ou « debits_l_h ».`);
+      verifierParSysteme(e.debits_l_h, la, 'debits_l_h', 'L/h');
       if (e.systeme !== undefined) verifierSysteme(e.systeme, la);
       if (e.paillage !== undefined && typeof e.paillage !== 'boolean') erreurs.push(`${la} : paillage doit valoir true ou false.`);
       const nomJardin = e.jardin ?? (jardins.length === 1 ? jardins[0] : undefined);

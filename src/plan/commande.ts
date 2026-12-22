@@ -338,7 +338,7 @@ export function lignesPlan(plan: PlanSemaine, detail: boolean): string[] {
   if (plan.type === 'mercredi' && !plan.erreur) lignes.push(plan.a_proposer ? 'Mercredi : écart au-delà des seuils, nouvelle proposition.' : 'Mercredi : rien à proposer (plan maintenu ou pas de plan du dimanche).');
   if (detail) {
     for (const v of plan.vannes) {
-      const ou = v.programme ? ` (« ${v.programme} », station ${v.station}, ${v.departs ?? '?'} départ(s), ${v.systeme} ${v.intensite_mm_h === null ? '?' : Math.round(v.intensite_mm_h * 100) / 100} mm/h${v.surface_lignes_m2 !== undefined ? ` sur ${v.surface_lignes_m2} m² de lignes d'arbres` : ''}${v.semis_direct ? `, ${semisLisible(v.semis_direct)}` : ''})` : '';
+      const ou = v.programme ? ` (« ${v.programme} », station ${v.station}, ${v.departs ?? '?'} départ(s), ${v.systeme} ${v.intensite_mm_h === null ? '?' : Math.round(v.intensite_mm_h * 100) / 100} mm/h${v.surface_lignes_m2 !== undefined ? ` sur ${v.surface_lignes_m2} m² de lignes d'arbres` : ''}${v.semis_direct ? `, ${semisLisible(v.semis_direct)}` : ''}${v.melange ? ', station en partie en levée' : ''})` : '';
       // Lot 24 : en version 2, le manque de départ, la cible et la version 1 (pour comparer), puis la vérification.
       const sol = v.methode === 'bilan' && v.manque_depart_mm !== null ? ` [bilan : manque de départ ${mm(v.manque_depart_mm)}, sol ${v.remplissage_depart_pct === null ? '?' : Math.round(v.remplissage_depart_pct)} %, cible ${mm(v.cible_mm)} ; version 1 : ${mm(v.besoin_brut_mm)}]` : '';
       const ver = v.manque_max_prevu_mm !== null ? ` ; manque prévu au plus ${mm(v.manque_max_prevu_mm)} (RAW ${mm(v.raw_mm)})${v.plan_juste ? ', plan juste' : ''}` : '';

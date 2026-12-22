@@ -16,7 +16,11 @@ systemes:                 # intensité en mm/h sur la surface arrosée (null = i
 # Intensité mesurée sur une vanne : « intensites: { pendulaire: 9 } » dans la vanne ; elle passe devant ce tableau.
 
 # Lot 28 : micro-aspersion pendant la levée des semis directs. Le pont les lit dans OTF (tâche « Semis direct » de la série).
-# Une seule planche en levée suffit : toute la station est alors calculée dans ce système (intensité, durée max du sol, écart).
+# Une seule planche en levée suffit : la station suit alors la fréquence de ce système.
+# Station en partie en levée : une seule durée pour des débits différents. La durée est calculée avec le débit de chaque part
+# (intensité × surface), et raccourcie pour qu'aucune planche ne reçoive plus de 100 + « exces_max_pct » % du besoin (20 si
+# absent : valeur prudente, sans source). Les autres reçoivent moins : le plan le dit. Débit mesuré sur une planche, dans les
+# « exceptions » de la vanne : { planche: "3", debits_l_h: { micro_aspersion: 750, aspersion: 240 } } ; sinon les intensités de « systemes ».
 # - systeme : un nom de « systemes » ci-dessus ; - jours : durée de la levée, à compter du lundi de la semaine de semis
 #   (14 si absent ; réglable aussi dans Home Assistant) ;
 # - types : où le déduire (plein_champ, serre) ; liste vide : seulement à la main.

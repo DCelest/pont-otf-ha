@@ -20,7 +20,7 @@ import { addDaysToDateKey, isValidDateKey } from '../repris/dates.ts';
 import { bornesDuJour } from '../repris/moteur/moteur-hydrique.mjs';
 import type { Appel } from '../zones/commandes.ts';
 import { lireYaml } from '../zones/commun.ts';
-import { intensiteSysteme, intensiteVanne } from '../zones/intensite.ts';
+import { intensiteDeCeJour } from '../zones/intensite.ts';
 import { arrosagesDesJours, departsReels, ouverteDepuis, type ArrosagesJour } from './arrosages.ts';
 import { bilanEnErreur, calculerBilanSol, jeuDuSol, type BilanSol } from './calcul.ts';
 import { validerSol } from './config.ts';
@@ -134,7 +134,7 @@ export async function preparerBilanSol(d: DemandeBilan): Promise<BilanSol> {
     }
     const programme = (entite: string) => d.entrees.solem?.programmes.find((p) => p.stations.some((s) => s.vanne === entite)) ?? null;
     const systemeDuJour = (entite: string, defaut: string, jour: string) => kc.get(jour)?.vannes.find((x) => x.entite === entite)?.systeme ?? defaut;
-    const intensiteDe = (vz: VanneZones, jour: string) => intensiteVanne(vz, intensiteSysteme(vz, zones.systemes, systemeDuJour(vz.entite, vz.systeme, jour)));
+    const intensiteDe = (vz: VanneZones, jour: string) => intensiteDeCeJour(vz, kc.get(jour)?.vannes.find((x) => x.entite === vz.entite), zones.systemes);
     const arrosages = new Map<string, Record<string, ArrosagesJour>>();
     for (const vz of zones.vannes) {
       const p = programme(vz.entite);

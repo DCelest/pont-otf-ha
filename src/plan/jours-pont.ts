@@ -20,6 +20,8 @@ export type StationPont = {
   /** `null` : inconnu, le programme entier est bloqué. */
   besoin_mm: number | null;
   intensite_mm_h: number | null;
+  /** Suite du lot 29 : la planche la plus arrosée d'une station en partie en levée : les flaques commencent là. Absente : la même. */
+  intensite_max_mm_h?: number | null;
   systeme: string;
   /** Consommation de la période (mm). */
   etm_mm: number;
@@ -90,7 +92,7 @@ export function evaluerProgramme(p: ProgrammePont, frequence: ReglagesFrequence,
   if (actives.some((s) => s.besoin_mm === null || s.intensite_mm_h === null || !frequence.systemes[s.systeme])) return { ...etat, statut: 'incomplet' };
   for (const s of actives) {
     const f = frequence.systemes[s.systeme]!;
-    const plafond = plafondStation(s.intensite_mm_h!, p.minutes_max, frequence, f);
+    const plafond = plafondStation(s.intensite_max_mm_h ?? s.intensite_mm_h!, p.minutes_max, frequence, f);
     etat.plafonds.set(s.station, plafond);
     etat.frequences.set(s.station, joursStation({
       besoin_mm: s.besoin_mm!, dose_max_mm: (plafond.minutes * s.intensite_mm_h!) / 60, etm_mm: s.etm_mm, marge_sol_mm: s.marge_sol_mm, jours: longueur, systeme: f,

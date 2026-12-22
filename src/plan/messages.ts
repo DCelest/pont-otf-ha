@@ -57,7 +57,9 @@ function etatVannePlan(env: Environnement, plan: PlanSemaine, v: VannePlan): Mes
     station: v.station,
     systeme: v.systeme,
     ...(v.semis_direct ? { semis_direct: v.semis_direct } : {}),
-    intensite_mm_h: v.intensite_mm_h,
+    intensite_mm_h: arrondi(v.intensite_mm_h, 2),
+    // Suite du lot 29 : station en partie en levée (surfaces, débits, part du besoin reçue par chaque partie).
+    ...(v.melange ? { melange: Object.fromEntries(Object.entries(v.melange).map(([c, x]) => [c, typeof x === 'number' ? arrondi(x, 1) : x])) } : {}),
     departs: v.departs,
     non_couvert_mm: arrondi(v.non_couvert_mm, 1),
     besoin_dimanche_mm: arrondi(v.besoin_dimanche_mm, 1),

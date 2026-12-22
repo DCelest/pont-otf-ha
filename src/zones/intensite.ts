@@ -1,5 +1,5 @@
 // Intensité d'arrosage d'une vanne (mm/h). Fonctions pures. Une valeur inconnue reste `null`, jamais 0.
-import type { VanneZones } from '../kc/calcul.ts';
+import type { VanneJour, VanneZones } from '../kc/calcul.ts';
 
 /**
  * Intensité d'un système sur une vanne (mm/h) : celle mesurée sur cette vanne (`intensites` de la vanne), sinon celle de
@@ -19,4 +19,9 @@ export const lignesConnues = (v: VanneZones): boolean => v.type === 'verger' && 
 export function intensiteVanne(v: VanneZones, intensite_mm_h: number | null): number | null {
   if (intensite_mm_h === null || !lignesConnues(v)) return intensite_mm_h;
   return (intensite_mm_h * v.surface_m2!) / v.surface_lignes_m2!;
+}
+
+/** L'intensité d'une vanne un jour donné, la même pour le plan et le bilan du sol : celle du calcul du jour (station en partie en levée comprise), sinon celle de son système. */
+export function intensiteDeCeJour(v: VanneZones, vj: VanneJour | undefined, systemes: Record<string, number | null>): number | null {
+  return vj?.intensiteMmH !== undefined ? vj.intensiteMmH : intensiteVanne(v, intensiteSysteme(v, systemes, vj?.systeme ?? v.systeme));
 }

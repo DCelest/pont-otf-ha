@@ -6,10 +6,15 @@ import { stageKc } from '../repris/kc.ts';
 import { stageOfDay } from '../repris/stage.ts';
 import { placesDuPlan, seriesDatees, seriesSurfaceLibre, type CultureDatee, type Place } from './cultures.ts';
 import type { Especes } from './especes.ts';
-import { semisDeLaVanne, semisLisible, type ReglagesSemis, type SemisManuel, type SemisVanne } from './semis.ts';
+import { intensiteSysteme } from '../zones/intensite.ts';
+import { EXCES_MAX_PCT_DEFAUT, intensiteStation, type IntensiteStation, type MelangeLevee } from './melange.ts';
+import { finDeLevee, semisDeLaVanne, semisLisible, type ReglagesSemis, type SemisManuel, type SemisVanne } from './semis.ts';
 import { interventionsParSerie, paillageDuJour, systemeDuJour, type TableMethodes, type TypePaillage } from './methodes.ts';
 
-export type ExceptionZones = { jardin?: string; planche: string | number; systeme?: string; paillage?: boolean };
+export type ExceptionZones = { jardin?: string; planche: string | number; systeme?: string; paillage?: boolean;
+  /** Suite du lot 29 : débit mesuré sur cette planche (système → L/h). */
+  debits_l_h?: Record<string, number>;
+};
 export type VanneZones = {
   entite: string;
   type: 'serre' | 'plein_champ' | 'verger';
@@ -94,6 +99,11 @@ export type VanneJour = {
   systemes: Record<string, number>;
   /** Lot 28 : la vanne est comptée dans le système des semis directs, et pourquoi ; absent : non. */
   semisDirect?: SemisVanne;
+  /** Suite du lot 29 : intensité de calcul du jour (mm/h), `null` inconnue ; celle de la planche la plus arrosée. Absentes : verger. */
+  intensiteMmH?: number | null;
+  intensiteMaxMmH?: number | null;
+  /** Station en partie en levée : les deux parts et ce que chacune reçoit. */
+  melange?: MelangeLevee;
   /** Une planche cultivée de la vanne est en arrosage de reprise (aucun coefficient, voir SPEC § 5). */
   enReprise: boolean;
   planches: PlancheJour[];
@@ -151,9 +161,28 @@ export function cultureAuKcMax(cultivees: PlancheJour[]): CultureKcMax | null {
 }
 
 /** L'exception de zones.yaml qui vise cette planche (`jardin` facultatif si la vanne n'arrose qu'un jardin). */
-function exceptionDe(v: VanneZones, p: Place): ExceptionZones | undefined {
+function exceptionDe(v: VanneZones, p: Pick<Place, 'jardin' | 'planche'>): ExceptionZones | undefined {
   if (p.planche === null) return undefined;
   return (v.exceptions ?? []).find((e) => (e.jardin ?? (v.jardins_otf.length === 1 ? v.jardins_otf[0] : undefined)) === p.jardin && String(e.planche) === p.planche);
+}
+
+/** Intensité de la vanne ce jour : son système ; station en levée : ses planches, chacune avec le sien (melange.ts). */
+function intensiteDuJour(v: VanneZones, zones: Zones, cultivees: PlancheJour[], systeme: string, semis: SemisVanne | undefined, date: string): IntensiteStation {
+  const debitDe = (p: PlancheJour, s: string) => exceptionDe(v, p)?.debits_l_h?.[s];
+  const planche = (p: PlancheJour, s: string, levee: boolean) => {
+    const debit = debitDe(p, s);
+    const intensite_mm_h = debit === undefined ? intensiteSysteme(v, zones.systemes, s) : p.surfaceM2 ? debit / p.surfaceM2 : null;
+    return { surface_m2: p.surfaceM2, intensite_mm_h, levee, mesuree: debit !== undefined };
+  };
+  if (semis && cultivees.length) {
+    const enLevee = (p: PlancheJour) => semis.origine === 'manuel' || finDeLevee(p, zones.semis_direct!, date) !== null;
+    return intensiteStation(cultivees.map((p) => (enLevee(p) ? planche(p, systeme, true) : planche(p, p.systeme!, false))), zones.semis_direct!.exces_max_pct ?? EXCES_MAX_PCT_DEFAUT);
+  }
+  // Débits mesurés : leur moyenne sur les planches du système de la vanne.
+  const siennes = cultivees.filter((p) => p.systeme === systeme);
+  if (siennes.some((p) => debitDe(p, systeme) !== undefined)) return intensiteStation(siennes.map((p) => planche(p, systeme, false)), Infinity);
+  const intensite = intensiteSysteme(v, zones.systemes, systeme);
+  return { calcul: intensite, max: intensite };
 }
 
 export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, methodes: TableMethodes, date: string): ResultatKc {
@@ -347,12 +376,14 @@ export function calculerKc(plan: PlanOtf, zones: Zones, especes: Especes, method
     // Lot 28 : une planche en levée (ou un réglage à la main) met toute la station dans le système des semis.
     const semisDirect = semisDeLaVanne(v, planches, zones.semis_direct, date);
     const systeme = semisDirect ? zones.semis_direct!.systeme : Object.entries(systemes).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? v.systeme;
+    const station = v.type === 'verger' ? null : intensiteDuJour(v, zones, cultivees, systeme, semisDirect ?? undefined, date);
     const enReprise = cultivees.some((p) => p.origineSysteme === 'reprise');
 
     return {
       entite: v.entite, type: v.type, kc, kcSurfaceConnue: complet ? null : kcSurfaceConnue, partInconnue,
       partCultivee, surfaceCultiveeM2: surfaceCultivee, culturePrincipale, cultureKcMax: cultureAuKcMax(cultivees), aucuneCulture, engraisVertHorsCalcul, kAbri, systeme, systemes, enReprise, planches,
       ...(semisDirect ? { semisDirect } : {}),
+      ...(station ? { intensiteMmH: station.calcul, intensiteMaxMmH: station.max } : {}), ...(station?.melange ? { melange: station.melange } : {}),
     };
   });
   const informations: string[] = [];

@@ -122,6 +122,7 @@ export function etatVanne(env: Environnement, v: VanneJour, date: string): Messa
     en_reprise: v.enReprise,
     // Lot 28 : comptée dans le système des semis directs, et pourquoi.
     semis_direct: v.semisDirect ?? null,
+    ...(v.melange ? { station_mixte: true } : {}),
   };
   return { sujet: sujetVanne(env, nomVanne(v.entite)), charge: JSON.stringify(charge), retain: false };
 }

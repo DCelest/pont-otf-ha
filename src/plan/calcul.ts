@@ -18,8 +18,9 @@ import { cleProgramme, enchainer, heure as heureLisible, minutes, type Enchainem
 import { arrosagesDeNuit, chaineNuitPlan, choisirNuits, joursSolem, nuitDeChangementHeure, nuitsInterdites, nuitsLisibles, type ChaineNuitPlan, type ResultatNuits } from './nuit.ts';
 import type { ReglageEffectif } from '../reglages/memoire.ts';
 import { plageActive } from './plage.ts';
+import { melangeLisible, type MelangeLevee } from '../kc/melange.ts';
 import { semisLisible, type SemisVanne } from '../kc/semis.ts';
-import { intensiteSysteme, intensiteVanne, lignesConnues } from '../zones/intensite.ts';
+import { intensiteDeCeJour, lignesConnues } from '../zones/intensite.ts';
 import type { ArrosageDuJour } from '../repris/moteur/moteur-hydrique.mjs';
 
 /**
@@ -76,6 +77,10 @@ export type JourPlan = {
   systeme: string;
   /** Lot 28 : comptée dans le système des semis directs ce jour ; absent : non. */
   semis_direct?: SemisVanne;
+  /** Suite du lot 29 : intensité de calcul du jour, et celle de la planche la plus arrosée (absentes : plan d'avant). */
+  intensite_mm_h?: number | null;
+  intensite_max_mm_h?: number | null;
+  melange?: MelangeLevee;
 };
 
 export type VannePlan = {
@@ -128,6 +133,8 @@ export type VannePlan = {
   surface_lignes_m2?: number;
   /** Lot 28 : pourquoi la station est comptée dans le système des semis directs ; absent : non. */
   semis_direct?: SemisVanne;
+  /** Suite du lot 29 : station en partie en levée, comment sa durée est calculée ; absent : non. */
+  melange?: MelangeLevee;
 };
 
 export type Envoi = {
@@ -424,7 +431,8 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
       const pluieUtile = aucune ? 0 : pluieUtilePrevue(pluie, part, sousAbri);
       raisonJour ??= raison ?? (pluieUtile === null ? 'pluie_inconnue' : null);
       if (etm_mm !== null && etm_mm > ETM_ALERTE_MM) alertes.push(`${v.entite} : ETM de ${etm_mm.toFixed(1)} mm le ${d} (au-delà de ${ETM_ALERTE_MM} mm/j).`);
-      return { date: d, et0_mm: m?.et0_mm ?? null, kc, k_abri: kAbri, aucune_culture: aucune, etm_mm, pluie_mm: pluie, pluie_utile_mm: pluieUtile, systeme: vj?.systeme ?? v.systeme, ...(vj?.semisDirect ? { semis_direct: vj.semisDirect } : {}) };
+      return { date: d, et0_mm: m?.et0_mm ?? null, kc, k_abri: kAbri, aucune_culture: aucune, etm_mm, pluie_mm: pluie, pluie_utile_mm: pluieUtile, systeme: vj?.systeme ?? v.systeme, ...(vj?.semisDirect ? { semis_direct: vj.semisDirect } : {}),
+        intensite_mm_h: intensiteDeCeJour(v, vj, e.zones.systemes), intensite_max_mm_h: vj?.intensiteMaxMmH ?? null, ...(vj?.melange ? { melange: vj.melange } : {}) };
     });
     const besoinV1 = besoinBrut(js);
     const aucuneCulture = js.every((j) => j.aucune_culture);
@@ -464,13 +472,19 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
       else besoin = depart!.dr_mm === null || sol === null ? null : besoinBilan(depart!.dr_mm, sol.cible_mm, js);
     }
     const systemes = [...new Set(js.map((j) => j.systeme))];
-    if (systemes.length > 1) alertes.push(`${v.entite} : système d'arrosage qui change dans la semaine (${systemes.join(', ')}) ; le premier est retenu.`);
-    const systeme = systemes[0] ?? v.systeme;
+    // Le premier jour fait la semaine. Une levée dans la semaine : le jour le plus intense, pour que la durée ne noie jamais un semis.
+    const cultives = js.filter((j) => !j.aucune_culture);
+    const force = (j: JourPlan) => j.intensite_mm_h ?? Infinity;
+    const levee = cultives.some((j) => j.semis_direct);
+    const retenu = levee ? cultives.reduce((a, b) => (force(b) > force(a) ? b : a)) : js[0];
+    if (systemes.length > 1) alertes.push(`${v.entite} : système d'arrosage qui change dans la semaine (${systemes.join(', ')}) ; ${levee ? 'le plus intense est retenu, à cause des semis' : 'le premier est retenu'}.`);
+    const systeme = retenu?.systeme ?? v.systeme;
     // Lot 27c : verger ramené à ses lignes d'arbres (même eau, moins de surface).
-    const intensite = intensiteVanne(v, intensiteSysteme(v, e.zones.systemes, systeme));
+    const intensite = retenu ? retenu.intensite_mm_h ?? null : intensiteDeCeJour(v, undefined, e.zones.systemes);
     // Lot 28 : dit quand c'est le système retenu ; l'intensité et le plafond suivent `systeme`.
-    const semis = js.find((j) => j.systeme === systeme && j.semis_direct)?.semis_direct;
-    if (semis && !aucuneCulture) alertes.push(`Pour information : ${v.entite} calculée en ${systeme} (${semisLisible(semis)}) : ${intensite === null ? 'intensité inconnue' : `${mmLisible(intensite)} mm/h`}.`);
+    const semis = retenu?.semis_direct;
+    const melange = intensite === null ? undefined : retenu?.melange;
+    if (semis && !aucuneCulture) alertes.push(`Pour information : ${v.entite} calculée en ${systeme} (${semisLisible(semis)}) : ${melange ? melangeLisible(melange, intensite!) : intensite === null ? 'intensité inconnue' : `${mmLisible(intensite)} mm/h`}.`);
     const lien = parVanne.get(v.entite);
     const base: VannePlan = {
       vanne: v.entite, type: v.type, situation: 'sans_proposition', besoin_mm: besoin, duree_min: null, raison: null,
@@ -482,6 +496,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
       manque_prevu_mm: null, manque_max_prevu_mm: null, jours_au_dela_raw: null, drainage_prevu_mm: null, plan_juste: null,
       ...(eau ? { eau_du_jour_mm: eau.mm } : {}),
       ...(semis ? { semis_direct: semis } : {}),
+      ...(melange ? { melange } : {}),
       ...(lignesConnues(v) ? { surface_lignes_m2: v.surface_lignes_m2! } : {}),
     };
     // Raison d'un besoin inconnu : un jour de la période inconnu d'abord, sinon le manque de départ (version 2).
@@ -491,7 +506,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
       : !aucuneCulture && intensite === null ? 'intensite_inconnue'
       : v.type === 'verger' && deLaNuit(v.entite) && besoin > BESOIN_NUL_MM && !lignesConnues(v) ? 'surface_des_lignes_inconnue'
       : pontChoisit && besoin > BESOIN_NUL_MM && !e.solem.frequence!.systemes[systeme] ? 'frequence_inconnue' : null;
-    return { v, js, besoin, aucuneCulture, sol, ecart, coules, depart, bv, systeme, intensite, lien, base, blocage };
+    return { v, js, besoin, aucuneCulture, sol, ecart, coules, depart, bv, systeme, intensite, intensiteMax: retenu?.intensite_max_mm_h ?? intensite, lien, base, blocage };
   });
   type Preparation = (typeof preparations)[number];
 
@@ -537,7 +552,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
         cle: cleProgramme(p), nom: `${nomLisible(p.interrupteur)} « ${p.programme} »`, serre: preps.every(({ x }) => x.v.type === 'serre'),
         minutes_min: p.minutes_min!, minutes_max: p.minutes_max!, jours_gardes: gardes.get(cleProgramme(p))?.jours ?? null, jour_deja_ajoute: gardes.get(cleProgramme(p))?.ajoute ?? false,
         stations: preps.map(({ s, x }) => ({
-          station: s.station, besoin_mm: x.blocage ? null : x.besoin, intensite_mm_h: x.intensite, systeme: x.systeme,
+          station: s.station, besoin_mm: x.blocage ? null : x.besoin, intensite_mm_h: x.intensite, intensite_max_mm_h: x.intensiteMax, systeme: x.systeme,
           // Besoin connu : tous les jours sont connus. Un besoin inconnu bloque le programme avant de s'en servir.
           etm_mm: somme(x.js.map((j) => j.etm_mm)) ?? Infinity, marge_sol_mm: x.sol ? x.sol.raw_mm - x.sol.cible_mm : null,
         })),
