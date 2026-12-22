@@ -2,6 +2,10 @@
 
 Une section par version, la même que `version` dans `config.yaml` et que l'étiquette git `vX.Y.Z`.
 
+## 0.17.0
+- « Programmes et ordre » se modifie : programmes, stations, ordre du jour et de la nuit, durées, avec des explications.
+- Seule la copie des réglages dans `/data` change. Droits demandés : les mêmes qu'en 0.16.0.
+
 ## 0.16.0
 - Écran « Sol » : la réserve d'eau de chaque vanne se décrit au toucher, avec une analyse, ou en mm, avec des explications.
 - « Cette semaine » : seuil de l'alerte pour la culture la plus gourmande.

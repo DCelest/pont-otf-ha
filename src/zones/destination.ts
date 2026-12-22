@@ -15,9 +15,26 @@ export function destinations(solem: Pick<Solem, 'programmes'>, zones: Pick<Zones
   });
 }
 
-/** Ni l'ordre des vannes ni celui des jardins ne compte. La lettre devant : Home Assistant ne doit jamais le lire comme un nombre. */
-export function repereVannes(solem: Pick<Solem, 'programmes'>, zones: Pick<Zones, 'vannes'>): string {
+export type RoleProgramme = 'jour' | 'nuit' | 'exclu' | 'observation' | 'libre';
+type AvecRoles = Pick<Solem, 'programmes'> & Partial<Pick<Solem, 'enchainement' | 'choix_jours'>>;
+/** Session 9e : la place d'un programme : enchaîné le jour ou la nuit, jamais touché, en observation, ou à ses propres heures (`libre`). */
+export function roleProgramme(solem: AvecRoles, p: { interrupteur: string; programme: string; observation_seulement?: boolean }): RoleProgramme {
+  const dans = (l: Array<{ interrupteur: string; programme: string }> | undefined) => (l ?? []).some((r) => r.interrupteur === p.interrupteur && r.programme === p.programme);
+  const e = solem.enchainement;
+  if (p.observation_seulement) return 'observation';
+  return dans(e?.nuit?.ordre) ? 'nuit' : dans(e?.exclus) ? 'exclu' : dans(e?.ordre) ? 'jour' : 'libre';
+}
+
+/**
+ * Ni l'ordre des vannes, ni celui des jardins, ni celui des programmes ne compte. La lettre devant : Home Assistant ne doit jamais
+ * le lire comme un nombre. Session 9e : la place des programmes compte aussi, mais n'est écrite que si elle sort de l'ordinaire
+ * (le pont choisit les jours, jardins le jour, vergers la nuit) : une ferme déjà réglée ainsi garde son repère de la 0.15.0.
+ */
+export function repereVannes(solem: AvecRoles, zones: Pick<Zones, 'vannes'>): string {
   const l = destinations(solem, zones).map((d) => JSON.stringify([d.vanne, [...d.jardins].sort(), d.station && [d.station.interrupteur, d.station.programme, d.station.station]])).sort();
+  const deVerger = (p: Solem['programmes'][number]) => p.stations.length > 0 && p.stations.every((s) => zones.vannes.find((v) => v.entite === s.vanne)?.type === 'verger');
+  const places = solem.programmes.flatMap((p) => { const r = roleProgramme(solem, p); return r === (deVerger(p) ? 'nuit' : 'jour') ? [] : [JSON.stringify(['place', p.interrupteur, p.programme, r])]; });
+  l.push(...places.sort(), ...(solem.choix_jours === 'pont' ? [] : [JSON.stringify(['jours', 'declare'])]));
   return `v${createHash('sha256').update(l.join('\n')).digest('hex').slice(0, 12)}`;
 }
 

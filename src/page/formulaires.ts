@@ -4,13 +4,14 @@ import type { CultureDuJardin } from './apercu.ts';
 import type { Champ, PageModifiable } from './champs.ts';
 import { adresse, nomDEntite, sansVanne, type Ou } from './champs-vannes.ts';
 import { nomLisible } from '../plan/calcul.ts';
+import { AIDES_PROGRAMMES, nomDeProgramme } from './champs-programmes.ts';
 import { AIDES_SOL, nomDuSol, reserveLisible } from './champs-sol.ts';
 import { reserveDeVanne } from '../sol/reserve.ts';
 import { bloc, e } from './ecrans.ts';
 import type { Service, Verification } from './modifier.ts';
 
 export type Tete = { page: PageModifiable; jeton: string; version: string; /** Écran « vannes » : lequel. */ ou?: Ou };
-const lien = (t: Tete) => (t.page === 'vannes' || t.ou?.sorte === 'sol' ? adresse(t.ou ?? { sorte: 'liste' }) : `./${t.page}`);
+const lien = (t: Tete) => (t.page === 'vannes' || (t.ou && t.ou.sorte !== 'liste') ? adresse(t.ou ?? { sorte: 'liste' }) : `./${t.page}`);
 /** Une case du formulaire : `f.` devant l'identifiant. */
 export const PREFIXE = 'f.';
 
@@ -24,7 +25,7 @@ function saisir(c: Champ, valeur: string): string {
   // Case à cocher vide : le navigateur n'envoie rien. Le « non » caché devant distingue « pas cochée » de « absente ».
   if (c.genre === 'switch') return `<input type="hidden" name="${e(PREFIXE + c.id)}" value="non"><input type="checkbox" ${nom} value="oui"${valeur === 'oui' ? ' checked' : ''}>`;
   if (c.genre === 'select') return `<select ${nom}>${c.options!.map((o) => `<option value="${e(o.valeur)}"${o.valeur === valeur ? ' selected' : ''}>${e(o.libelle)}</option>`).join('')}</select>`;
-  if (c.genre === 'time') return `<input type="time" ${nom} value="${e(valeur)}">`;
+  if (c.genre === 'time' || c.genre === 'date') return `<input type="${c.genre}" ${nom} value="${e(valeur)}">`;
   if (c.genre === 'text') return `<input class="long" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="100" ${nom} value="${e(valeur)}">`;
   return `<span><input type="text" inputmode="decimal" autocomplete="off" ${nom} value="${e(valeur)}">${c.unite ? ` ${e(c.unite)}` : ''}</span>`;
 }
@@ -67,7 +68,12 @@ function listeDesSols(s: Service): string {
   return bloc('Réserve d’eau de chaque jardin', `<p class="note">${e(AIDES_SOL_LISTE)}</p><nav>${zones.vannes.map((v, i) => { const r = reserveDeVanne(sol, v); return `<a href="${adresse({ sorte: 'sol', i })}"><span class="sol"><b>${e(nomDuSol(v))}</b><small>${e(r.source)}</small></span><span>${Math.round(r.ru_mm)} mm ›</span></a>`; }).join('')}</nav>`);
 }
 const AIDES_SOL_LISTE = 'La réserve, c’est l’eau que la terre garde pour les racines, comme un réservoir. Ouvre un jardin pour décrire son sol : au toucher, avec une analyse, ou en mm. Une vanne qui arrose plusieurs jardins a une seule réserve : prends le sol le plus léger.';
-/** Au-dessus du formulaire d'une vanne. */
+/** 9e, l'écran « Programmes et ordre » : chaque programme s'ouvre. */
+function listeDesProgrammes(s: Service): string {
+  const nom = (entite: string) => { const v = s.reglages.zones.vannes.find((x) => x.entite === entite); return v?.jardins_otf.join(', ') || nomDEntite(entite); };
+  return bloc('Les programmes', `<p class="note">Un programme Solem ouvre plusieurs vannes, l’une après l’autre. Ouvre-le pour changer son nom, ses stations ou ses durées.</p><nav>${s.reglages.solem.programmes.map((p, i) => `<a href="${adresse({ sorte: 'programme', i })}"><span class="sol"><b>${e(nomDeProgramme(p))}</b><small>${e(p.stations.map((x) => `${x.station} : ${nom(x.vanne)}`).join(' · '))}</small></span><span>${p.minutes_max === null ? '' : `max ${p.minutes_max} min `}›</span></a>`).join('')}<a href="${adresse({ sorte: 'programme_neuf' })}"><b>+ Ajouter un programme</b><span>›</span></a></nav>`);
+}
+/** Au-dessus du formulaire d'une vanne ou d'un programme. */
 function titreDeVanne(t: Tete, s: Service): string {
   const { ou } = t;
   if (!ou || ou.sorte === 'liste') return '';
@@ -75,16 +81,24 @@ function titreDeVanne(t: Tete, s: Service): string {
     const v = s.reglages.zones.vannes[ou.i]!;
     return `<p><a href="./sol">‹ Tous les sols</a></p><p><b>${e(nomDuSol(v))}</b></p><p>Aujourd’hui : ${e(reserveLisible(reserveDeVanne(s.reglages.sol, v)))}.</p>`;
   }
+  if (ou.sorte === 'programme' || ou.sorte === 'programme_neuf') {
+    return `<p><a href="./programmes">‹ Tous les programmes</a></p>${ou.sorte === 'programme' ? `<p><b>${e(nomDeProgramme(s.reglages.solem.programmes[ou.i]!))}</b></p>` : '<p class="note">Crée d’abord le programme dans l’application Solem, puis décris-le ici. Le pont ne crée rien dans Solem.</p>'}`;
+  }
   const retour = '<p><a href="./vannes">‹ Toutes les vannes</a></p>';
-  if (!('i' in ou)) return `${retour}<p class="note">${ou.sorte === 'verger' ? 'Un verger absent d’OTF.' : 'Une vanne de plus.'} La station et le programme se règlent encore dans solem.yaml.</p>`;
+  if (!('i' in ou)) return `${retour}<p class="note">${ou.sorte === 'verger' ? 'Un verger absent d’OTF.' : 'Une vanne de plus.'} Après l’enregistrement, donne-lui une station dans « Programmes et ordre » : sans cela, pas de durée proposée.</p>`;
   const v = s.reglages.zones.vannes[ou.i]!;
   const autre = ou.sorte === 'vanne' ? (v.jardins_otf.length ? `<a href="${adresse({ sorte: 'planches', i: ou.i })}">Planches à part (${(v.exceptions ?? []).length}) ›</a>` : '') : `<a href="${adresse({ sorte: 'vanne', i: ou.i })}">‹ La vanne</a>`;
-  return `${retour}<p><b>${e(nomDEntite(v.entite))}</b> : ${e(v.jardins_otf.join(', ') || 'verger')}</p>${autre ? `<p>${autre}</p>` : ''}${s.plan ? '' : '<p class="note">Aucun plan OTF gardé ici : seuls les jardins et planches déjà déclarés sont proposés.</p>'}`;
+  const k = s.reglages.solem.programmes.findIndex((p) => p.stations.some((x) => x.vanne === v.entite));
+  const programme = k < 0 ? '<p>Dans aucun programme : <a href="./programmes">lui donner une station ›</a></p>' : `<p>Station ${s.reglages.solem.programmes[k]!.stations.find((x) => x.vanne === v.entite)!.station} de <a href="${adresse({ sorte: 'programme', i: k })}">${e(nomDeProgramme(s.reglages.solem.programmes[k]!))} ›</a></p>`;
+  return `${retour}<p><b>${e(nomDEntite(v.entite))}</b> : ${e(v.jardins_otf.join(', ') || 'verger')}</p>${programme}${autre ? `<p>${autre}</p>` : ''}${s.plan ? '' : '<p class="note">Aucun plan OTF gardé ici : seuls les jardins et planches déjà déclarés sont proposés.</p>'}`;
 }
 
 export function formulaire(t: Tete, s: Service, liste: Champ[], valeurs: Record<string, string>, refus: Record<string, string>, erreur: string | null, cultures: Map<string, CultureDuJardin> | null): string {
   const notes = notesDesJardins(s, cultures);
-  const sections = [...new Set(liste.map((c) => c.section))].map((titre) => bloc(titre, `${t.ou?.sorte === 'sol' ? (AIDES_SOL[titre] ?? []).map((x) => `<p class="note">${e(x)}</p>`).join('') : ''}${titre === "Type d'arrosage par jardin" ? '<p class="note">Une vanne arrose tous ses jardins avec le même type. Le calcul se fait toujours planche par planche ; ce qui est noté dans OTF et les planches à part passent devant.</p>' : ''}<ul>${liste.filter((c) => c.section === titre).map((c) => {
+  const aides = t.ou?.sorte === 'sol' ? AIDES_SOL : t.page === 'programmes' ? AIDES_PROGRAMMES : {};
+  /** « Plus : … » : replié, sauf si une case y est refusée ou déjà changée. */
+  const partie = (titre: string, contenu: string) => (titre.startsWith('Plus : ') ? `<section><details${liste.some((c) => c.section === titre && (refus[c.id] || (valeurs[c.id] ?? c.texte) !== c.texte)) ? ' open' : ''}><summary>${e(titre)}</summary>${contenu}</details></section>` : bloc(titre, contenu));
+  const sections = [...new Set(liste.map((c) => c.section))].map((titre) => partie(titre, `${aides[titre] ? aides[titre].map((x) => `<p class="note">${e(x)}</p>`).join('') : ''}${titre === "Type d'arrosage par jardin" ? '<p class="note">Une vanne arrose tous ses jardins avec le même type. Le calcul se fait toujours planche par planche ; ce qui est noté dans OTF et les planches à part passent devant.</p>' : ''}<ul>${liste.filter((c) => c.section === titre).map((c) => {
     const note = [c.note, c.vide ? `vide : ${c.vide}` : ''].filter(Boolean).join(' ; ');
     return `<li class="case"><label for="${e(c.id)}"><b>${e(c.nom)}</b>${note ? `<small>${e(note)}</small>` : ''}</label>${saisir(c, valeurs[c.id] ?? c.texte)}${notes.get(c.id) ?? ''}${refus[c.id] ? `<div class="refus">Refusé : ${e(refus[c.id])}</div>` : ''}</li>`;
   }).join('')}</ul>`));
@@ -92,7 +106,7 @@ export function formulaire(t: Tete, s: Service, liste: Champ[], valeurs: Record<
     : t.page === 'saison' ? `<p class="note">${s.reglages.zones.semis_direct ? `Station en partie en levée : aucune planche ne reçoit plus de ${100 + (s.reglages.zones.semis_direct.exces_max_pct ?? 20)} % de son besoin.` : 'Levée des semis directs : pas activée, rien n’est déduit d’OTF.'} L’année de la saison OTF se change dans la configuration du pont, pas ici.</p>` : '';
   const liste9d = t.page === 'vannes' && (!t.ou || t.ou.sorte === 'liste');
   return titreDeVanne(t, s) + (erreur ? alerte('Pas enregistré', `<p>${e(erreur)}</p>`) : Object.keys(refus).length ? alerte('Pas enregistré', '<p>Une case est refusée, voir plus bas.</p>') : '')
-    + (liste9d ? listeDesVannes(s) : '') + (t.page === 'sol' && t.ou?.sorte !== 'sol' ? listeDesSols(s) : '')
+    + (liste9d ? listeDesVannes(s) : '') + (t.page === 'programmes' && (!t.ou || t.ou.sorte === 'liste') ? listeDesProgrammes(s) : '') + (t.page === 'sol' && t.ou?.sorte !== 'sol' ? listeDesSols(s) : '')
     + (liste.length ? `<form method="post" action="${lien(t)}">${cachees(t)}${sections.join('')}${plus}<p>${bouton('verifier', 'Vérifier')}</p></form>` : liste9d ? '' : '<p class="vide">Rien à régler ici.</p>');
 }
 
@@ -108,8 +122,8 @@ export function ecranVerifier(t: Tete, s: Service, v: Verification, valeurs: Rec
     + (a.finies.length ? bloc('Alertes qui disparaissent', puces(a.finies)) : '')
     + bloc('Après l’enregistrement', puces([
       ...(copie ? ['Cette copie change, pas le pont qui arrose.'] : []), 'Rien n’est envoyé à Solem. Les nouvelles valeurs comptent au prochain calcul du pont.',
-      ...(v.eau.length ? ['Le plan déjà proposé ne vaut plus : Home Assistant refuse de l’envoyer. Le recalculer.', 'Retour au mode À BLANC, jusqu’au premier plan validé avec ces vannes (package Home Assistant de la 0.15.0 ou plus).', 'Conseil : ouvrir chaque station changée à la main dans l’application Solem, et voir quel jardin est mouillé.']
-        : ['Un plan déjà proposé garde les anciennes valeurs : le recalculer avant de le valider.']), ...consequences.map((x) => x.charAt(0).toUpperCase() + x.slice(1) + '.'),
+      ...(v.eau.length || v.repereChange ? ['Le plan déjà proposé ne vaut plus : Home Assistant refuse de l’envoyer. Le recalculer.', 'Retour au mode À BLANC, jusqu’au premier plan validé avec ces réglages (package Home Assistant de la 0.15.0 ou plus).', ...(v.eau.length ? ['Conseil : ouvrir chaque station changée à la main dans l’application Solem, et voir quel jardin est mouillé.'] : [])]
+        : v.interdictions ? ['Le plan déjà proposé ne vaut plus : Home Assistant refuse de l’envoyer. Le recalculer.'] : ['Un plan déjà proposé garde les anciennes valeurs : le recalculer avant de le valider.']), ...consequences.map((x) => x.charAt(0).toUpperCase() + x.slice(1) + '.'),
     ]))
     + (s.blocage ? alerte('Enregistrer n’est pas possible', `<p>${e(s.blocage.charAt(0).toUpperCase() + s.blocage.slice(1))}.</p>`) : '')
     + `<form method="post" action="${lien(t)}">${cachees(t)}${v.champs.map((c) => `<input type="hidden" name="${e(PREFIXE + c.id)}" value="${e(valeurs[c.id])}">`).join('')}<p>${s.blocage ? '' : bouton('enregistrer', 'Enregistrer')}${bouton('corriger', 'Corriger', true)}</p></form><p><a href="${lien(t)}">Annuler</a></p>`;

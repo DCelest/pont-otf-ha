@@ -1,5 +1,5 @@
 // Le serveur de la page « Réglages » (sessions 9b et 9c) : module HTTP de Node, aucun script, rien d'Internet. Lire : toute personne
-// que la porte laisse entrer. Modifier (POST, cinq écrans) : les personnes de la liste seulement. Deux portes :
+// que la porte laisse entrer. Modifier (POST, six écrans) : les personnes de la liste seulement. Deux portes :
 // - `ha` : dans l'application Home Assistant ; seul le Supervisor est accepté, et seulement avec un utilisateur connecté ;
 // - `essai` : sur ce PC seulement (127.0.0.1), jamais en prod.
 // Le pont du NAS (compose.yaml) ne lance pas ce serveur : il n'ouvre toujours aucun port.
@@ -7,7 +7,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { contientSecret, masquer } from '../publication/suivi.ts';
 import { ErreurDepot } from '../reglages/depot.ts';
-import { lireOu, lireOuSol, type Ou } from './champs-vannes.ts';
+import { lireOu, lireOuProgramme, lireOuSol, type Ou } from './champs-vannes.ts';
 import { estModifiable, type PageModifiable } from './champs.ts';
 import { e, estPage, rendre, STYLE, type Modification, type NomPage } from './ecrans.ts';
 import { ecranVerifier, formulaire, PREFIXE, type Tete } from './formulaires.ts';
@@ -100,7 +100,7 @@ export function creerPage(porte: Porte, c: Contexte): Server {
     const dit = `Connecté : ${p.nom}. Rien n’est envoyé à Solem depuis cette page.`;
     if (!p.autorisee) return { bas: `${dit} Lecture seule : pour modifier, ce nom d’utilisateur doit être dans « personnes_autorisees » (configuration de l’application).`, avant: '', contenu: null };
     const avant = fait && /^\d{1,9}$/.test(fait) ? `<section><h2>Enregistré</h2><p>C’est la version ${fait} des réglages.</p></section>` : '';
-    if (nom === 'accueil' || !estModifiable(nom)) return { bas: `${dit} Se modifient ici : semaine, vannes et zones, types d’arrosage, sol, saison.`, avant, contenu: null };
+    if (nom === 'accueil' || !estModifiable(nom)) return { bas: `${dit} Se modifient ici : semaine, vannes et zones, programmes et ordre, types d’arrosage, sol, saison.`, avant, contenu: null };
     try {
       const s = lireService(contexte());
       return { bas: dit, avant: avant + (s.blocage ? `<p class="note">Essai seulement, sans enregistrer : ${e(s.blocage)}.</p>` : ''), contenu: ecran(nom, ou, p, s, {}, {}, null) };
@@ -152,7 +152,7 @@ export function creerPage(porte: Porte, c: Contexte): Server {
       const nom = chemin!.replace(/^\/+/, '');
       if (nom !== '' && !estPage(nom)) return simple(404, 'Page inconnue.');
       const demande = new URLSearchParams(question ?? '');
-      const ou = nom === 'vannes' ? lireOu(demande.get('v')) : nom === 'sol' ? lireOuSol(demande.get('v')) : ({ sorte: 'liste' } as const);
+      const ou = nom === 'vannes' ? lireOu(demande.get('v')) : nom === 'sol' ? lireOuSol(demande.get('v')) : nom === 'programmes' ? lireOuProgramme(demande.get('v')) : ({ sorte: 'liste' } as const);
       if (!ou) return simple(404, 'Page inconnue.');
       const p = personne(porte, req.headers, c.env);
       const lire = req.method === 'GET' || req.method === 'HEAD';

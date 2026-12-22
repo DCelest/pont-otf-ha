@@ -106,7 +106,7 @@ describe('qui peut modifier', () => {
     expect((await demander('/sol', corps, 'text/plain')).code).toBe(415);
     expect((await demander('/sol', corps.replace('action=enregistrer', 'action=autre'))).code).toBe(400);
     expect((await demander('/sol', `${corps}&f.cible=1`)).code).toBe(400);
-    for (const p of ['/', '/programmes', '/cultures', '/versions']) expect([p, (await demander(p, corps)).code]).toEqual([p, 405]);
+    for (const p of ['/', '/cultures', '/versions']) expect([p, (await demander(p, corps)).code]).toEqual([p, 405]);
     await demander('/sol', `${corps}&x=${'a'.repeat(CORPS_MAX)}`).then((r) => expect(r.code).toBe(413), () => undefined);
     expect(versions(d)).toHaveLength(1);
   });

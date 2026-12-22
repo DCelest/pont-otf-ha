@@ -1,6 +1,7 @@
 // Les cases que la page peut modifier (session 9c, docs/PROPOSITION-9.md § 4) : semaine, types d'arrosage, sol, saison.
 // Fonctions pures. Ce que Home Assistant règle déjà garde sa définition, ses bornes et ses contrôles (reglages/definitions.ts).
-// Vannes, zones et planches : `champs-vannes.ts` (9d). Stations, programmes : pas ici (9e). Une case vide ne devient jamais 0.
+// Vannes, zones et planches : `champs-vannes.ts` (9d). Programmes, stations, ordre et nuit : `champs-programmes.ts` (9e).
+// Une case vide ne devient jamais 0.
 import type { Zones } from '../kc/calcul.ts';
 import type { Solem } from '../plan/solem.ts';
 import { definitions, lireValeur, type Definition } from '../reglages/definitions.ts';
@@ -9,10 +10,10 @@ import { reservePrudente } from '../sol/reserve.ts';
 import { estObjet } from '../zones/commun.ts';
 import { intensiteSysteme } from '../zones/intensite.ts';
 
-export const MODIFIABLES = ['semaine', 'types', 'sol', 'saison', 'vannes'] as const;
+export const MODIFIABLES = ['semaine', 'types', 'sol', 'saison', 'vannes', 'programmes'] as const;
 export type PageModifiable = (typeof MODIFIABLES)[number];
-/** Les écrans d'un seul formulaire ; « vannes » en a plusieurs (`Ou`). */
-export type PageSimple = Exclude<PageModifiable, 'vannes'>;
+/** Les écrans d'un seul formulaire ; « vannes » et « programmes » en ont plusieurs (`Ou`). */
+export type PageSimple = Exclude<PageModifiable, 'vannes' | 'programmes'>;
 export const estModifiable = (p: string): p is PageModifiable => (MODIFIABLES as readonly string[]).includes(p);
 
 /** Les trois fichiers touchés, tels que lus. */
@@ -21,7 +22,7 @@ export type Valeur = string | number | boolean | null;
 export type Champ = {
   id: string;
   section: string;
-  genre: 'time' | 'number' | 'switch' | 'select' | 'text';
+  genre: 'time' | 'number' | 'switch' | 'select' | 'text' | 'date';
   nom: string;
   /** Ce que la case montre au départ ; vide : pas réglé. */
   texte: string;
@@ -61,7 +62,7 @@ export function nombre(o: { min: number; max: number; pas?: number; vide?: boole
   };
 }
 export const choix = (options: Array<{ valeur: string; libelle: string }>) => (texte: string) => (options.some((o) => o.valeur === texte) ? { valeur: texte } : { raison: 'choix inconnu' });
-const ouiNon = (texte: string) => (texte === 'oui' || texte === 'non' ? { valeur: texte === 'oui' } : { raison: 'oui ou non est attendu' });
+export const ouiNon = (texte: string) => (texte === 'oui' || texte === 'non' ? { valeur: texte === 'oui' } : { raison: 'oui ou non est attendu' });
 
 /** Un réglage que Home Assistant connaît déjà : même identifiant, mêmes bornes, même endroit. */
 function depuisDefinition(d: Definition, section: string, nom = d.nom): Champ {

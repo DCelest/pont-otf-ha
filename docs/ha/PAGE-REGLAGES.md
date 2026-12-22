@@ -1,4 +1,4 @@
-# Essayer la page « Réglages » dans Home Assistant (sessions 9b à 9d, sol)
+# Essayer la page « Réglages » dans Home Assistant (sessions 9b à 9e, sol)
 
 L'application d'essai ne fait que servir la page : ni MQTT, ni OTF, ni Solem, aucun mot de passe. Ce qu'on y change change **sa copie** des réglages, pas l'arrosage. **Le pont reste dans son conteneur** ; ne pas l'arrêter.
 But de l'essai : savoir si la page s'ouvre bien dans HA, sur le téléphone et à distance, et si les écrans qui modifient sont clairs.
@@ -25,10 +25,15 @@ C'est une **copie du jour** : un réglage changé ensuite dans HA n'y est pas. L
 
 ## Modifier
 1. Configuration de l'application, `personnes_autorisees` : ajouter ton **nom d'utilisateur** HA (celui de la connexion, pas le nom affiché ; il est écrit en bas de chaque écran de la page). Redémarrer l'application. Liste vide : personne ne modifie.
-2. Ouvrir **Cette semaine**, **Vannes et zones**, **Types d'arrosage**, **Sol** ou **Saison**, changer une case, **Vérifier**. L'écran dit avant et après, les nouvelles alertes, et les vannes où l'effet n'est pas calculé.
+2. Ouvrir **Cette semaine**, **Vannes et zones**, **Programmes et ordre**, **Types d'arrosage**, **Sol** ou **Saison**, changer une case, **Vérifier**. L'écran dit avant et après, les nouvelles alertes, et les vannes où l'effet n'est pas calculé.
 3. **Enregistrer** crée une version (écran Versions). **Corriger** ou **Annuler** ne changent rien.
 
-- **Vannes et zones** : ouvrir une vanne, puis au besoin « Planches à part ». « Où va l'eau : à relire » dit en toutes lettres ce qui change de place. Sans plan OTF (application d'essai), seuls les jardins et planches déjà déclarés sont proposés. Les stations se règlent encore dans `solem.yaml`.
+- **Vannes et zones** : ouvrir une vanne, puis au besoin « Planches à part ». « Où va l'eau : à relire » dit en toutes lettres ce qui change de place. Sans plan OTF (application d'essai), seuls les jardins et planches déjà déclarés sont proposés. Une nouvelle vanne n'a pas de durée tant qu'elle n'a pas de station (**Programmes et ordre**).
+- **Programmes et ordre** : en haut, chaque programme s'ouvre (nom, programmateur, stations, durées). Dessous, sa place : « le jour, n° 1 », « la nuit, n° 2 », ou « jamais touché ». Pour échanger deux programmes, changer les deux, puis « Vérifier ».
+  - **Station** : le numéro de la sortie du boîtier où la vanne est branchée. L'écrire dans un programme l'enlève de l'ancien.
+  - **Le pont ne change pas Solem** : créer, renommer ou arrêter un programme se fait dans l'application Solem. Une station déplacée y garde son ancienne durée : la mettre à 0 là-bas, sinon elle arrose deux fois.
+  - Un programme, une station ou une place qui change : l'ancien plan est refusé, et Home Assistant revient au mode à blanc jusqu'au prochain « Valider ».
+  - Le filtre des stations de Home Assistant, s'il est rempli, et les lignes du tableau de bord ne suivent pas tout seuls.
 - **Sol** : la liste montre la réserve d'eau de chaque vanne et d'où vient le nombre. Ouvrir une vanne, choisir une façon, remplir seulement sa partie :
   1. **au toucher** : presser une poignée de terre humide, choisir la texture, donner la profondeur des racines ;
   2. **analyse de sol** : recopier argile, limon, sable et matière organique en % (en g/kg, diviser par 10) ;

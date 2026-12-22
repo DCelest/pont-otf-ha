@@ -55,6 +55,17 @@ function lireProgramme(p: PlanSemaine, interrupteur: string, programme: string):
   return e?.departs.length ? e.departs.map((d, i) => `${d} → ${e.fins[i]}`).join(', ') : 'pas d’heure proposée';
 }
 
+/** 9e : du premier départ à la dernière fin, et si cela tient. */
+function lireChaine(p: PlanSemaine, quand: 'jour' | 'nuit'): string {
+  const c = quand === 'jour' ? p.enchainement : p.chaine_nuit;
+  if (!c) return quand === 'jour' ? 'chaque programme garde ses heures' : 'aucun programme la nuit';
+  if (c.refus) return `pas d’heures proposées : ${c.refus}`;
+  const heures = quand === 'jour' ? (p.enchainement?.programmes ?? []).map((x) => [x.departs[0], x.fins.at(-1)]) : (p.chaine_nuit?.programmes ?? []).map((x) => [x.depart, x.fin]);
+  const faits = heures.filter((x): x is [string, string] => typeof x[0] === 'string' && typeof x[1] === 'string');
+  const limite = quand === 'jour' ? p.enchainement!.heure_limite : p.chaine_nuit!.fin_max;
+  return faits.length ? `${faits[0]![0]} → ${faits.at(-1)![1]}${limite ? `, tient avant ${limite}` : ''}` : 'aucun arrosage';
+}
+
 /** Le lundi de la semaine d'essai : cette semaine si quelque chose pousse dans la saison lue, sinon celle du 15 juin. */
 export function semaineDEssai(plan: PlanOtf, r: Reglages, aujourdhui: string): string {
   const lundi = lundiDe(aujourdhui);
@@ -136,6 +147,7 @@ export function comparer(plan: PlanOtf | null, avant: Reglages, apres: Reglages,
     lignes: differentes([
       ...vannes.map((v) => ({ nom: nomDeVanne(v), avant: present(avant, v, (x) => lireVanne(a, x.entite)), apres: present(apres, v, (x) => lireVanne(b, x.entite)) })),
       ...programmes.map((p) => ({ nom: `Heures de ${nomLisible(p.interrupteur)} « ${p.programme} »`, avant: lireProgramme(a, p.interrupteur, p.programme), apres: lireProgramme(b, p.interrupteur, p.programme) })),
+      ...(['jour', 'nuit'] as const).map((q) => ({ nom: q === 'jour' ? 'Tout le jour, du premier départ à la fin' : 'Toute la nuit, du premier départ à la fin', avant: lireChaine(a, q), apres: lireChaine(b, q) })),
     ]).concat(fixes),
     pasCalculees: apres.zones.vannes.flatMap((v) => {
       const [x, y] = [a, b].map((p) => p.vannes.find((z) => z.vanne === v.entite));

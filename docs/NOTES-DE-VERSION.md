@@ -1,5 +1,15 @@
 # Notes de version
 
+## 0.17.0 (décembre 2026) : programmes, stations, ordre et nuit dans la page
+- **« Programmes et ordre » se modifie** : qui choisit les jours (le pont ou toi), la place de chaque programme (le jour, la nuit, jamais touché), les heures et les pauses. L'ordre s'enregistre d'un coup.
+- **Chaque programme s'ouvre** : nom, programmateur, station de chaque vanne, durées permises ; heures et jours notés et réglages techniques repliés. Ajouter ou retirer un programme.
+- **Changer de boîtier** : le capteur qui montre ses programmes change avec lui, pour que Home Assistant vérifie le bon. Deux noms qui ne diffèrent que par les majuscules sont refusés : Solem les confondrait.
+- **Une explication simple sous chaque partie et chaque case.**
+- **Protections** : une même sortie de boîtier ne peut pas ouvrir deux vannes ; un programme, une station ou une place qui change fait refuser le plan d'avant et revenir au mode à blanc, jusqu'au prochain « Valider ».
+- **Le pont ne change rien dans Solem** : un programme retiré, une station déplacée y continuent d'arroser. La page le dit à chaque fois.
+- **À la mise à jour** : rien ne change pour une ferme où le pont choisit les jours, les jardins sont le jour et les vergers la nuit. Sinon, le plan déjà proposé est refusé une fois et le mode à blanc revient jusqu'au prochain « Valider ».
+- Le package Home Assistant ne change pas. Sans la migration, la page montre l'effet mais n'enregistre rien. Relu : 1 bloquant corrigé (correction non relue). **Jamais essayé dans un vrai Home Assistant.**
+
 ## 0.16.0 (décembre 2026) : la réserve d'eau du sol, jardin par jardin ; Kc retenu et Kc le plus haut
 - **Écran « Sol » de la page** : pour chaque vanne, la réserve se décrit de trois façons, chacune expliquée avec un exemple : **au toucher** (texture et profondeur des racines), **avec une analyse de sol** (argile, limon, sable, matière organique), ou **en mm** si on la connaît. Une vanne qui arrose plusieurs jardins a une seule réserve.
 - **Rien de décrit** : le réglage commun de `config/sol.yaml` sert, comme avant. S'il est vide aussi : une valeur prudente, 44 mm pour les jardins et 88 mm pour les vergers. D'où vient le nombre est toujours écrit à côté. **Une ferme déjà réglée garde ses valeurs et ses durées.**

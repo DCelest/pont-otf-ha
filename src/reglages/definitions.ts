@@ -51,7 +51,7 @@ const nomProgramme = (r: RefProgramme) => `${programmateur(r.interrupteur).split
 const morceau = (texte: string) => texte.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 
 /** Marge avant `ouverture_max_min` : au-delà, le bilan du sol croirait la vanne bloquée ouverte et le jour serait inconnu. */
-const MARGE_OUVERTURE_MIN = 5;
+export const MARGE_OUVERTURE_MIN = 5;
 /** Sans `ouverture_max_min` dans le programme, celle de sol.yaml sert : 240 dans son modèle. */
 const OUVERTURE_DEFAUT_MIN = 240;
 

@@ -1,5 +1,5 @@
 // L'écran « Vannes et zones » (session 9d, docs/PROPOSITION-9.md § 4.2) : une vanne, ses jardins, ses planches à part ; ajouter ou
-// retirer une vanne ; jardins sans vanne. Fonctions pures. Les stations et les programmes ne se changent pas ici (9e).
+// retirer une vanne ; jardins sans vanne. Fonctions pures. Stations et programmes : `champs-programmes.ts` (9e).
 // Un jardin a toujours une seule place : le donner à une vanne l'enlève de l'autre ; l'enlever le met dans « jardins sans vanne ».
 import { createHash } from 'node:crypto';
 import type { ExceptionZones, VanneZones, Zones } from '../kc/calcul.ts';
@@ -9,7 +9,8 @@ import { intensiteSysteme } from '../zones/intensite.ts';
 import { choix, nombre, nomSysteme, typesPossibles, virgule, type Champ, type Cible, type EnService, type Liste } from './champs.ts';
 
 /** Quel écran : la liste, une vanne, ses planches, ou une vanne de plus. */
-export type Ou = { sorte: 'liste' } | { sorte: 'vanne' | 'planches'; i: number } | { sorte: 'nouvelle' | 'verger' } | /** 0.16.0, écran « Sol » : la réserve d'une vanne. */ { sorte: 'sol'; i: number };
+export type Ou = { sorte: 'liste' } | { sorte: 'vanne' | 'planches'; i: number } | { sorte: 'nouvelle' | 'verger' } | /** 0.16.0, écran « Sol » : la réserve d'une vanne. */ { sorte: 'sol'; i: number }
+  | /** 9e, écran « Programmes et ordre » : un programme, ou un de plus. */ { sorte: 'programme'; i: number } | { sorte: 'programme_neuf' };
 /** `?v=3`, `?v=3p`, `?v=nouvelle`, `?v=verger`, ou rien ; `null` : adresse inconnue. */
 export function lireOu(v: string | null): Ou | null {
   if (v === null) return { sorte: 'liste' };
@@ -19,11 +20,13 @@ export function lireOu(v: string | null): Ou | null {
 }
 /** L'écran « Sol » : `?v=3`, ou rien. */
 export const lireOuSol = (v: string | null): Ou | null => (v === null ? { sorte: 'liste' } : /^\d{1,3}$/.test(v) ? { sorte: 'sol', i: Number(v) } : null);
-export const adresse = (o: Ou): string => (o.sorte === 'sol' ? `./sol?v=${o.i}` : o.sorte === 'liste' ? './vannes' : `./vannes?v=${'i' in o ? `${o.i}${o.sorte === 'planches' ? 'p' : ''}` : o.sorte}`);
+/** L'écran « Programmes et ordre » : `?v=3`, `?v=nouveau`, ou rien. */
+export const lireOuProgramme = (v: string | null): Ou | null => (v === null ? { sorte: 'liste' } : v === 'nouveau' ? { sorte: 'programme_neuf' } : /^\d{1,3}$/.test(v) ? { sorte: 'programme', i: Number(v) } : null);
+export const adresse = (o: Ou): string => (o.sorte === 'sol' ? `./sol?v=${o.i}` : o.sorte === 'programme' ? `./programmes?v=${o.i}` : o.sorte === 'programme_neuf' ? './programmes?v=nouveau' : o.sorte === 'liste' ? './vannes' : `./vannes?v=${'i' in o ? `${o.i}${o.sorte === 'planches' ? 'p' : ''}` : o.sorte}`);
 
 type ZonesLues = Zones & { jardins_sans_vanne?: unknown };
 /** L'identifiant vient du nom, pas du rang : un plan OTF relu entre-temps ne peut pas faire cocher un autre jardin. */
-const cle = (...noms: string[]) => createHash('sha256').update(JSON.stringify(noms)).digest('hex').slice(0, 12);
+export const cle = (...noms: string[]) => createHash('sha256').update(JSON.stringify(noms)).digest('hex').slice(0, 12);
 export const idJardin = (nom: string) => `jardin_${cle(nom)}`;
 export const idPlanche = (jardin: string, planche: string) => `planche_${cle(jardin, planche)}`;
 export const nomDEntite = (entite: string) => entite.replace(/^valve\./, '').replaceAll('_', ' ');
@@ -192,7 +195,7 @@ function nouvelle(s: EnService, z: ZonesLues, jardins: JardinPlan[] | null, enVe
       c.zones.vannes.push(v);
       for (const x of pris) placer(c, x.nom, v);
       return {
-        changes: [{ id: 'entite', texte: `Nouvelle vanne ${nomDEntite(v.entite)} : ${pris.map((x) => x.nom).join(', ') || 'verger'}, ${nomSysteme(v.systeme)}`, consequence: 'cette vanne n’est encore dans aucun programme : pas de durée proposée pour elle' }, ...pris.map((x) => ({ id: x.id, texte: x.dire!(), consequence: PLACE }))],
+        changes: [{ id: 'entite', texte: `Nouvelle vanne ${nomDEntite(v.entite)} : ${pris.map((x) => x.nom).join(', ') || 'verger'}, ${nomSysteme(v.systeme)}`, consequence: 'cette vanne n’est encore dans aucun programme, donc pas de durée proposée : la mettre ensuite dans un programme, écran « Programmes et ordre »' }, ...pris.map((x) => ({ id: x.id, texte: x.dire!(), consequence: PLACE }))],
         refus,
       };
     },

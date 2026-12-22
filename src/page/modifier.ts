@@ -11,10 +11,12 @@ import { lireEnvironnement } from '../publication/sujets.ts';
 import { empreinte, enregistrer, ErreurDepot, lireActuelle, modifierYaml, NOMS_CONFIG, type InfoVersion, type Textes } from '../reglages/depot.ts';
 import { memoireVide } from '../reglages/memoire.ts';
 import { pourModifier, preparer, type Calculee, type Lieu } from '../reglages/migration.ts';
-import { jardinsDuPlan } from '../zones/commun.ts';
+import { estObjet, jardinsDuPlan } from '../zones/commun.ts';
 import { validerZones } from '../zones/valider.ts';
 import { comparer, culturesDesJardins, type Apercu, type CultureDuJardin, type Reglages } from './apercu.ts';
-import { destinations, deplacements } from '../zones/destination.ts';
+import { destinations, deplacements, repereVannes } from '../zones/destination.ts';
+import { validerSolem } from '../plan/solem.ts';
+import { champsProgrammes } from './champs-programmes.ts';
 import { champsSolDeVanne } from './champs-sol.ts';
 import { champsVannes, type Ou } from './champs-vannes.ts';
 import { champs, estCible, lireSaisie, type Champ, type Cible, type Liste, type PageModifiable, type Saisie } from './champs.ts';
@@ -65,8 +67,13 @@ export function preparerTextes(s: Service, cible: Cible): { textes: Textes; regl
   const textes: Textes = { ...s.textes, solem: modifierYaml(s.textes.solem, cible.solem), zones: modifierYaml(s.textes.zones, cible.zones), sol: modifierYaml(s.textes.sol, cible.sol) };
   const p = preparer(textes, memoireVide(), s.plan, true);
   const reglages = enReglages(cible, p.avant);
-  // Dans un fichier, un enchaînement mal réglé n'est qu'un avertissement : depuis la page, c'est un refus.
-  if (s.reglages.solem.enchainement && !reglages.solem.enchainement) throw new ErreurDepot("l'enchaînement des programmes ne marcherait plus avec ces valeurs");
+  // Dans un fichier, un enchaînement mal réglé n'est qu'un avertissement : depuis la page, c'est un refus. Coupé exprès (9e) : permis.
+  const bloc = cible.solem.enchainement;
+  const coupe = !estObjet(bloc) || bloc.actif === false;
+  if (!coupe && !reglages.solem.enchainement && (s.reglages.solem.enchainement || !isDeepStrictEqual(bloc, s.reglages.cible.solem.enchainement))) {
+    const pourquoi = validerSolem(cible.solem, z.vannes.map((v) => v.entite)).avertissements.filter((x) => x.startsWith('Enchaînement')).join(' ');
+    throw new ErreurDepot(`l'enchaînement des programmes ne marcherait plus avec ces valeurs. ${pourquoi}`.trim());
+  }
   return { textes, reglages };
 }
 
@@ -74,9 +81,10 @@ export function preparerTextes(s: Service, cible: Cible): { textes: Textes; regl
 export function casesDe(s: Service, page: PageModifiable, ou: Ou = { sorte: 'liste' }): Liste {
   const la = ouConnu(s, ou);
   if (page === 'sol' && la.sorte === 'sol') return champsSolDeVanne(s.reglages, la.i);
+  if (page === 'programmes') return champsProgrammes(s.reglages, la);
   return page === 'vannes' ? champsVannes(s.reglages, la, s.plan ? jardinsDuPlan(s.plan).jardins : null) : { champs: champs(page, s.reglages) };
 }
-export const ouConnu = (s: Service, ou: Ou): Ou => ('i' in ou && !s.reglages.zones.vannes[ou.i] ? { sorte: 'liste' } : ou);
+export const ouConnu = (s: Service, ou: Ou): Ou => ('i' in ou && !(ou.sorte === 'programme' ? s.reglages.solem.programmes : s.reglages.zones.vannes)[ou.i] ? { sorte: 'liste' } : ou);
 
 export type Verification = {
   champs: Champ[];
@@ -88,13 +96,15 @@ export type Verification = {
   interdictions: { avant: string; apres: string } | null;
   /** Session 9d : ce qui change de place, en toutes lettres ; vide : l'eau va aux mêmes endroits. */
   eau: Array<{ nom: string; avant: string; apres: string }>;
+  /** Session 9e : le repère change (vanne, station, programme ou sa place) : Home Assistant refuse l'ancien plan et revient à blanc. */
+  repereChange: boolean;
   textes: Textes | null;
 };
 
 export function verifier(c: Contexte, s: Service, page: PageModifiable, valeurs: Record<string, string>, ou?: Ou): Verification {
   const { champs: liste, finir } = casesDe(s, page, ou);
   const saisie = lireSaisie(liste, valeurs, s.reglages.cible, finir);
-  const vide = { champs: liste, saisie, erreur: null, apercu: null, interdictions: null, eau: [], textes: null };
+  const vide = { champs: liste, saisie, erreur: null, apercu: null, interdictions: null, eau: [], repereChange: false, textes: null };
   if (Object.keys(saisie.refus).length || !saisie.changes.length) return vide;
   let fait: ReturnType<typeof preparerTextes>;
   try {
@@ -104,7 +114,7 @@ export function verifier(c: Contexte, s: Service, page: PageModifiable, valeurs:
     return { ...vide, erreur: x.message };
   }
   const [avant, apres] = [s.textes, fait.textes].map((t) => preparer(t, memoireVide(), s.plan, true).avant.interdictions ?? 'inconnu');
-  return { ...vide, apercu: comparer(s.plan, s.reglages, fait.reglages, aujourdhui(c.maintenant)), interdictions: avant === apres ? null : { avant: avant!, apres: apres! }, eau: deplacements(destinations(s.reglages.solem, s.reglages.zones), destinations(fait.reglages.solem, fait.reglages.zones)), textes: fait.textes };
+  return { ...vide, apercu: comparer(s.plan, s.reglages, fait.reglages, aujourdhui(c.maintenant)), interdictions: avant === apres ? null : { avant: avant!, apres: apres! }, eau: deplacements(destinations(s.reglages.solem, s.reglages.zones), destinations(fait.reglages.solem, fait.reglages.zones)), repereChange: repereVannes(s.reglages.solem, s.reglages.zones) !== repereVannes(fait.reglages.solem, fait.reglages.zones), textes: fait.textes };
 }
 
 /** Enregistre exactement ce qui vient d'être vérifié, dans une nouvelle version, et le relit. */
