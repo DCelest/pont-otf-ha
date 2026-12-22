@@ -118,7 +118,9 @@ export function choisirNuits(e: EntreeNuits): ResultatNuits {
   const calculer = (n: JourSemaine[]) => new Map(actifs.map((p) => [p.cle, dureesDuProgramme(p, etatDe(p), nbNuits(n))]));
   const sansDepart = (): ResultatNuits => {
     for (const p of actifs) Object.assign(etatDe(p), { statut: 'sans_depart', jours: gardees });
-    return rien(null);
+    const refus = "plus de nuit disponible d'ici dimanche, besoin non couvert";
+    alertes.push(`Chaîne de nuit : ${refus}.`);
+    return rien(refus);
   };
   if (gardees.length) {
     nuits = gardees;

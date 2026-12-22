@@ -154,7 +154,10 @@ describe('choix des nuits', () => {
   it('nuits toutes passées et encore un besoin : une nuit ajoutée ; déjà ajoutée une fois : aucun départ', () => {
     const p = prog('A', 10, { jours_gardes: ['lundi'] });
     expect(nuitsDe(choisir([p], RESTE), 'A')).toEqual(['lundi', 'jeudi']);
-    expect(choisir([{ ...p, jour_deja_ajoute: true }], RESTE).etats.get('A')!.statut).toBe('sans_depart');
+    const r = choisir([{ ...p, jour_deja_ajoute: true }], RESTE);
+    expect(r.etats.get('A')!.statut).toBe('sans_depart');
+    expect(r.refus).toBe("plus de nuit disponible d'ici dimanche, besoin non couvert");
+    expect(r.alertes).toEqual([expect.stringContaining('besoin non couvert')]);
   });
 });
 
@@ -238,6 +241,15 @@ describe('plan entier avec la chaîne de nuit', () => {
     expect(vanne(p, 'valve.poiriers')).toMatchObject({ raison: 'surface_des_lignes_inconnue', duree_min: null });
     expect(p.envois.map((x) => [x.programme, x.start_times])).toEqual([['Jour', ['09:00']]]);
   });
+  it('verger arrosé le jour, surface des lignes absente : proposé comme avant (3 mm/h), la chaîne de jour garde ses heures', () => {
+    const p = plan({ zones: zones({ surface_lignes_m2: null }), solem: solem((b) => {
+      b.enchainement.ordre = [JOUR_P, nuitP('poiriers')];
+      b.enchainement.nuit.ordre = [nuitP('cerisiers'), nuitP('pruniers')];
+    }) });
+    expect(vanne(p, 'valve.poiriers')).toMatchObject({ situation: 'proposee', intensite_mm_h: 3 });
+    expect(p.envois.map((x) => [x.programme, x.start_times.length])).toEqual([['Jour', 1], ['Nuit', 1]]);
+    expect(vanne(p, 'valve.cerisiers').raison).toBe('surface_des_lignes_inconnue');
+  });
   it('un verger au Kc inconnu : les deux autres sont retenus avec lui', () => {
     const p = plan({ kcDuJour: (d) => kc(d, null) });
     expect(vergers.map((v) => vanne(p, `valve.${v}`).raison)).toEqual(['chaine_de_nuit_incomplete', 'chaine_de_nuit_incomplete', 'kc_inconnu']);
@@ -289,6 +301,10 @@ describe('mercredi et recalcul', () => {
     // Trop tard pour ce soir : une nuit est ajoutée.
     expect(nuits(recalcul('22:00'))[0]![0]).toEqual(['lundi', 'jeudi', 'samedi']);
   });
+  it('recalcul à 00:30 dans la nuit de jeudi à vendredi : la nuit de jeudi est commencée, elle ne compte plus', () => {
+    const p = suite({ type: 'recalcul', date: '2027-06-18', heure: '00:30' });
+    expect([nuits(p)[0]![0], vanne(p, 'valve.poiriers').departs]).toEqual([['lundi', 'jeudi', 'samedi'], 1]);
+  });
 });
 
 /** Bilan inventé : RU 160, RAW 80, cible 40. */
@@ -307,6 +323,15 @@ describe('avec le bilan du sol', () => {
     expect(vanne(p, 'valve.pruniers').manque_prevu_mm!.slice(0, 2)).toEqual([expect.closeTo(44, 6), expect.closeTo(48 - 11.55, 6)]);
     // 23:17 : 43 min lundi, le reste mardi.
     expect(vanne(p, 'valve.cerisiers').manque_prevu_mm![0]).toBeCloseTo(44 - (11.55 * 43) / 77, 6);
+  });
+  it('un seul programme, trois stations : la 3ᵉ passe minuit (00:34), mais Solem garde le jour du départ du programme', () => {
+    const p = plan({ bilan: bilan('2027-06-13', '2027-06-12', 36), solem: solem((b) => {
+      b.programmes = b.programmes.slice(0, 2);
+      b.programmes[1]!.stations = vergers.map((v, i) => ({ vanne: `valve.${v}`, station: 5 + i }));
+      b.enchainement.nuit.ordre = [nuitP('poiriers')];
+    }) });
+    expect(nuits(p)).toEqual([[['lundi', 'jeudi'], ['mon', 'thu'], ['22:00'], { 5: 77, 6: 77, 7: 77 }]]);
+    expect(vanne(p, 'valve.pruniers').manque_prevu_mm!.slice(0, 2)).toEqual([expect.closeTo(44, 6), expect.closeTo(48 - 11.55, 6)]);
   });
   it('mercredi : comparé à ce que la nuit qui reste (jeudi) apporterait avec les durées du dimanche : 77 min × 9 mm/h', () => {
     const dimanche = plan({ bilan: bilan('2027-06-13', '2027-06-12', 36) });

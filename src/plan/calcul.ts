@@ -365,6 +365,11 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
   };
 
   const pontChoisit = e.solem.choix_jours === 'pont';
+  /** Vanne d'un programme de la chaîne de nuit : la surface des lignes d'arbres y est exigée (pas dans la chaîne de jour). */
+  const deLaNuit = (entite: string) => {
+    const p = parVanne.get(entite)?.p;
+    return pontChoisit && p !== undefined && (e.solem.enchainement!.nuit?.ordre ?? []).some((r) => cleProgramme(r) === cleProgramme(p));
+  };
   // Mercredi : vannes proposées maintenant mais pas dans le plan du dimanche (lot 25, ND).
   const nouvelles: string[] = [];
   const preparations = e.zones.vannes.map((v) => {
@@ -432,7 +437,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
     /** Ce qui empêche de proposer cette station (`null` : rien). Lot 27b : bloque alors tout le programme. */
     const blocage: RaisonSansProposition | null = besoin === null ? raisonBesoin()
       : !aucuneCulture && intensite === null ? 'intensite_inconnue'
-      : pontChoisit && v.type === 'verger' && besoin > BESOIN_NUL_MM && !lignesConnues(v) ? 'surface_des_lignes_inconnue'
+      : v.type === 'verger' && deLaNuit(v.entite) && besoin > BESOIN_NUL_MM && !lignesConnues(v) ? 'surface_des_lignes_inconnue'
       : pontChoisit && besoin > BESOIN_NUL_MM && !e.solem.frequence!.systemes[systeme] ? 'frequence_inconnue' : null;
     return { v, js, besoin, aucuneCulture, sol, ecart, depart, bv, systeme, intensite, lien, base, blocage };
   });
