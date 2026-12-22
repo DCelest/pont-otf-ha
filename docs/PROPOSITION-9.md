@@ -384,7 +384,7 @@ Deux ponts allumés ensemble publieraient l'un par-dessus l'autre : le second do
 | **9a** | Socle : `donnees/config/`, migration comparée, versions, export et import en ligne de commande. Une seule valeur par réglage | non | **oui** |
 | **9b** | Page en **lecture seule** (accueil et tous les écrans), application HA, essai réel sur téléphone et à distance | non | **oui** (sécurité) |
 | **9c** | Écrans simples : semaine, types et débits, sol, saison. « Vérifier », effet avant et après | non | non |
-| **9d** | Vannes, zones, planches, jardins sans vanne. Lecture des vannes dans HA | non | non |
+| **9d** | Vannes, zones, planches, jardins sans vanne. Plan périmé et retour à blanc (repris de 9e). Reporté : lecture des vannes dans HA | **oui** (des refus de plus) | **oui** |
 | **9e** | Programmes, stations, ordre, nuit. Plan périmé et retour à blanc après un changement de vannes | **oui** (des refus de plus) | **oui** |
 | **9f** | Cultures et méthodes OTF : recherche, analogies à valider | non | non |
 | **9g** | Assistant, avec le faux plan puis avec une ferme vide | non | non |

@@ -455,7 +455,8 @@ describe('plan en attente et réglages changés (8d)', () => {
     const g = creerGestion({ racine: d, env: ENV, environnement: dev, maintenant: () => JEUDI, ecrire: () => {} });
     const capteur = () => (JSON.parse(g.messages().find((m) => m.sujet === 'pont-otf-dev/reglages')!.charge) as EtatReglages).interdictions;
     const publie = JSON.parse(messagesPlan(dev, plan).etats.at(-1)!.charge) as Record<string, unknown>;
-    expect([publie.interdictions, capteur()]).toEqual(['heure limite 19:00', 'heure limite 19:00']);
+    expect(publie.interdictions).toMatch(/^heure limite 19:00 ; vannes : repère v[0-9a-f]{12}$/);
+    expect(capteur()).toBe(publie.interdictions);
     expect(publie).not.toHaveProperty('reglages');
     regler8(d, { heure_limite: '18:00' });
     expect(capteur()).not.toBe(publie.interdictions);

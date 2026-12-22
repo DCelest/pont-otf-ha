@@ -10,12 +10,15 @@ import { lireSource, type Source } from '../otf/source.ts';
 import type { Message } from '../publication/messages.ts';
 import { sujetDiscoveryReglage, sujetReglage, sujetReglageSet, type Environnement } from '../publication/sujets.ts';
 import { estObjet, lireYaml } from '../zones/commun.ts';
-import { alerteOrigine, annuler, dossierActif, dossierDepot, enregistrer, lireActuelle, lireVersion, modifierYaml, versions } from './depot.ts';
+import { texteCompare } from '../zones/destination.ts';
+import { alerteOrigine, annuler, dossierActif, dossierDepot, enregistrer, lireActuelle, lirePointeur, lireVersion, modifierYaml, versions } from './depot.ts';
 import { appliquerReglages, ecrireMemoire, fichierReglages, lireMemoire, memoireVide, mettreDeCote, nomRevenir, recevoir, ReglagesAbimes, verser, type Application, type Memoire } from './memoire.ts';
 import { lisible, type Definition, type Genre } from './definitions.ts';
 import { discoveryReglage, discoveryReglages, discoveryRevenir, etatReglage, ID_REVENIR, listeReglages, messageReglages, type EtatReglages } from './messages.ts';
 
 export const ECART_ECRITURE_MS = 1000;
+/** Session 9d : la page écrit dans donnees/config/ sans prévenir le pont ; il regarde à cet intervalle si la version a changé. */
+export const VEILLE_MS = 5000;
 
 export type Gestion = {
   /** Tout republier : discovery, valeurs, capteur. */
@@ -29,7 +32,7 @@ export type Gestion = {
   fermer(): void;
 };
 
-type Contexte = { racine: string; env: Record<string, string | undefined>; environnement: Environnement; maintenant: () => Date; ecrire: (l: string) => void; ecartMs?: number };
+type Contexte = { racine: string; env: Record<string, string | undefined>; environnement: Environnement; maintenant: () => Date; ecrire: (l: string) => void; ecartMs?: number; veilleMs?: number };
 type Lu = { memoire: Memoire | null; application: Application | null; base: { solem: Record<string, unknown>; zones: Zones } | null; erreur: string | null; /** Réglages rangés dans donnees/config/ (session 9a). */ depot: boolean };
 
 const fichierPublies = (c: Pick<Contexte, 'racine' | 'environnement'>) => path.join(c.racine, 'donnees', `reglages-publies-${c.environnement.nom}.json`);
@@ -109,7 +112,7 @@ function capteur(c: Pick<Contexte, 'racine' | 'env' | 'environnement'>, lu: Lu, 
     // Rangement abîmé : `lu.erreur` le dit déjà.
   }
   return messageReglages(c.environnement, {
-    nombre: liste?.length ?? null, interdictions: lu.memoire ? (lu.application?.interdictions ?? null) : null, reglages: liste ?? [],
+    nombre: liste?.length ?? null, interdictions: lu.memoire && lu.application ? texteCompare(lu.application) : null, repere_vannes: lu.memoire ? (lu.application?.repere ?? null) : null, reglages: liste ?? [],
     alertes: [...(lu.erreur ? [lu.erreur] : []), ...(origine ? [origine] : []), ...(lu.application?.alertes ?? []), ...(lu.erreur ? [] : (lu.application?.erreurs ?? []))], dernier_refus: refus,
   });
 }
@@ -140,6 +143,23 @@ export function creerGestion(c: Contexte): Gestion {
   let attente: Array<{ id: string; charge: string }> = [];
   let minuteur: NodeJS.Timeout | null = null;
   let derniere = -Infinity;
+
+  const versionActive = (): string | null => {
+    try {
+      return lirePointeur(dossierDepot(c.racine))?.version ?? null;
+    } catch {
+      return 'abîmé';
+    }
+  };
+  let vue = versionActive();
+  // Un plan d'avant le changement doit être refusé tout de suite, pas au prochain calcul.
+  const veille = setInterval(() => {
+    const v = versionActive();
+    if (v === vue || !publier) return;
+    vue = v;
+    publier(tout(lire(c)));
+  }, c.veilleMs ?? VEILLE_MS);
+  veille.unref();
 
   const defsDe = (lu: Lu): Definition[] => lu.application?.definitions ?? [];
   const etats = (lu: Lu): Message[] => {
@@ -238,6 +258,7 @@ export function creerGestion(c: Contexte): Gestion {
       lu = lire(c);
       c.ecrire(`Réglage reçu de Home Assistant : ${d.nom} = ${m.charge.trim()}${r.incomplet ? ' (incomplet : les derniers réglages complets servent)' : ''}. Il compte au prochain calcul.`);
     }
+    vue = versionActive();
     // Rangé dans donnees/config/, un réglage peut changer les choix d'un autre : HA doit les connaître avant les valeurs.
     publier?.(retour || (lu.depot && JSON.stringify(decouvertes(lu)) !== avant) ? tout(lu) : etats(lu));
   }
@@ -255,6 +276,7 @@ export function creerGestion(c: Contexte): Gestion {
     brancher(p) { publier = p; },
     actualiser() { publier?.(tout(lire(c))); },
     fermer() {
+      clearInterval(veille);
       if (minuteur) {
         clearTimeout(minuteur);
         traiter();

@@ -14,7 +14,9 @@ import { pourModifier, preparer, type Calculee, type Lieu } from '../reglages/mi
 import { jardinsDuPlan } from '../zones/commun.ts';
 import { validerZones } from '../zones/valider.ts';
 import { comparer, culturesDesJardins, type Apercu, type CultureDuJardin, type Reglages } from './apercu.ts';
-import { champs, estCible, lireSaisie, type Champ, type Cible, type PageModifiable, type Saisie } from './champs.ts';
+import { destinations, deplacements } from '../zones/destination.ts';
+import { champsVannes, type Ou } from './champs-vannes.ts';
+import { champs, estCible, lireSaisie, type Champ, type Cible, type Liste, type PageModifiable, type Saisie } from './champs.ts';
 
 export type Contexte = { racine: string; env: Record<string, string | undefined>; maintenant: Date };
 export type Service = {
@@ -39,7 +41,7 @@ const cibleDe = (t: Textes): Cible => {
 export function lireService(c: Contexte): Service {
   const p = pourModifier(lieu(c));
   return {
-    textes: p.textes, reglages: enReglages(cibleDe(p.textes), p.calculee), plan: p.plan, version: empreinte(JSON.stringify(p.textes)),
+    textes: p.textes, reglages: enReglages(cibleDe(p.textes), p.calculee), plan: p.plan, version: empreinte(JSON.stringify([p.textes, p.plan?.lueLe ?? null])),
     blocage: !p.depot ? "les réglages sont encore dans les fichiers de config/ : la migration (« npm run reglages -- migrer ») n'est pas faite"
       : p.enAttente ? "un changement commencé dans Home Assistant n'est pas fini : le finir ou l'annuler là-bas d'abord" : null,
   };
@@ -67,6 +69,12 @@ export function preparerTextes(s: Service, cible: Cible): { textes: Textes; regl
   return { textes, reglages };
 }
 
+/** Les cases d'un écran. « vannes » : une vanne, ses planches, ou une de plus (`ou`) ; vanne disparue : la liste. */
+export function casesDe(s: Service, page: PageModifiable, ou: Ou = { sorte: 'liste' }): Liste {
+  return page === 'vannes' ? champsVannes(s.reglages, ouConnu(s, ou), s.plan ? jardinsDuPlan(s.plan).jardins : null) : { champs: champs(page, s.reglages) };
+}
+export const ouConnu = (s: Service, ou: Ou): Ou => ('i' in ou && !s.reglages.zones.vannes[ou.i] ? { sorte: 'liste' } : ou);
+
 export type Verification = {
   champs: Champ[];
   saisie: Saisie;
@@ -75,13 +83,15 @@ export type Verification = {
   apercu: Apercu | null;
   /** Ce que le pont interdit, si cela change. */
   interdictions: { avant: string; apres: string } | null;
+  /** Session 9d : ce qui change de place, en toutes lettres ; vide : l'eau va aux mêmes endroits. */
+  eau: Array<{ nom: string; avant: string; apres: string }>;
   textes: Textes | null;
 };
 
-export function verifier(c: Contexte, s: Service, page: PageModifiable, valeurs: Record<string, string>): Verification {
-  const liste = champs(page, s.reglages);
-  const saisie = lireSaisie(liste, valeurs, s.reglages.cible);
-  const vide = { champs: liste, saisie, erreur: null, apercu: null, interdictions: null, textes: null };
+export function verifier(c: Contexte, s: Service, page: PageModifiable, valeurs: Record<string, string>, ou?: Ou): Verification {
+  const { champs: liste, finir } = casesDe(s, page, ou);
+  const saisie = lireSaisie(liste, valeurs, s.reglages.cible, finir);
+  const vide = { champs: liste, saisie, erreur: null, apercu: null, interdictions: null, eau: [], textes: null };
   if (Object.keys(saisie.refus).length || !saisie.changes.length) return vide;
   let fait: ReturnType<typeof preparerTextes>;
   try {
@@ -91,7 +101,7 @@ export function verifier(c: Contexte, s: Service, page: PageModifiable, valeurs:
     return { ...vide, erreur: x.message };
   }
   const [avant, apres] = [s.textes, fait.textes].map((t) => preparer(t, memoireVide(), s.plan, true).avant.interdictions ?? 'inconnu');
-  return { ...vide, apercu: comparer(s.plan, s.reglages, fait.reglages, aujourdhui(c.maintenant)), interdictions: avant === apres ? null : { avant: avant!, apres: apres! }, textes: fait.textes };
+  return { ...vide, apercu: comparer(s.plan, s.reglages, fait.reglages, aujourdhui(c.maintenant)), interdictions: avant === apres ? null : { avant: avant!, apres: apres! }, eau: deplacements(destinations(s.reglages.solem, s.reglages.zones), destinations(fait.reglages.solem, fait.reglages.zones)), textes: fait.textes };
 }
 
 /** Enregistre exactement ce qui vient d'être vérifié, dans une nouvelle version, et le relit. */

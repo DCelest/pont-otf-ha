@@ -95,7 +95,7 @@ Appareil « Pont OTF », rubrique **Configuration**. Demande **Home Assistant 20
 
 ## Avant la pose
 - Home Assistant 2025.6 ou plus récent, fuseau horaire Europe/Paris. Indispensable : depuis 2025.4, un bloc `variables` modifie une variable déjà définie plus haut dans le script ; le bilan de fin d'envoi en dépend.
-- Pont en 0.10.0 pour les réglages depuis Home Assistant (HA 2026.5 ou plus récent). En 0.11.0 pour le type d'arrosage, la levée et les engrais verts (package inchangé). Avec un pont plus ancien, le package marche comme avant, sans ce contrôle. **L'image du pont d'abord, le package ensuite.**
+- Pont en 0.10.0 pour les réglages depuis Home Assistant (HA 2026.5 ou plus récent). En 0.11.0 pour le type d'arrosage, la levée et les engrais verts (package inchangé). **Pont en 0.15.0 pour ce package** : avec un pont plus ancien, il reste toujours à blanc (le pont ne dit pas encore quelles vannes il connaît). **L'image du pont d'abord, le package ensuite.**
 - Pont en 0.4.1 pour ce package (recalcul en semaine, période dans la notification). Avec un pont plus ancien, le bouton un autre jour calcule encore la semaine suivante.
 - Pont en 0.2.3 au moins (en 0.2.2, le bouton « Recalculer » de la notification marche aussi, mais le pont ne retente pas un calcul quand Open-Meteo est en panne ; en 0.2.1, la notification n'a ni météo ni mm ; `MISE-EN-SERVICE.md`, § M) : `sensor.pont_otf_plan_semaine` et `button.pont_otf_recalculer_plan` existent.
 - L'application Home Assistant du téléphone, et l'intégration Solem (`solem_irrigation`), 0.12.0 ou plus pour envoyer les jours : `sensor.<programmateur>_programmation` existe, avec l'attribut `programs`. Autre nom : `capteur_programmation` dans `config/solem.yaml`.
@@ -120,6 +120,13 @@ Appareil « Pont OTF », rubrique **Configuration**. Demande **Home Assistant 20
 2. Remplacer `config/packages/ferme_plan_semaine.yaml` par le nouveau, **Vérifier la configuration**, redémarrer Home Assistant.
 3. Vérifier que `input_boolean.ferme_plan_a_blanc` est `on` (la version 27d le rallume une fois au redémarrage), que `input_boolean.ferme_plan_initialise_jours` est `on` (l'ancien `ferme_plan_initialise` ne sert plus : à supprimer s'il reste) et que `input_text.ferme_plan_stations_autorisees` existe (état « inconnu » : jamais réglé, donc aucun envoi réel possible ; **vide : toutes les stations**).
 4. Refaire l'essai à blanc ci-dessous.
+
+### Quand une vanne, une station ou un jardin change de place (0.15.0)
+Home Assistant compare le repère des vannes du pont (`repere_vannes` de `sensor.pont_otf_reglages`) à celui du dernier plan validé (`input_text.ferme_plan_vannes_confirmees`). Différents, ou premier démarrage :
+- l'ancien plan est refusé : « une interdiction ou une vanne a changé » ;
+- `input_boolean.ferme_plan_a_blanc` est rallumé, et se rallume si on l'éteint.
+
+Pour en sortir : **Recalculer le plan**, relire, **Valider** (rien ne part). Le mode à blanc peut alors être éteint. Avant, ouvrir chaque station changée à la main dans l'application Solem et voir quel jardin est mouillé. Ne pas remplir `ferme_plan_vannes_confirmees` à la main.
 
 ## Essai à blanc, à la main
 1. Vérifier encore que `input_boolean.ferme_plan_a_blanc` est `on`.

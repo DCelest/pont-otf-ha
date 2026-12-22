@@ -9,6 +9,7 @@ import { plageActive, plageLisible } from '../plan/plage.ts';
 import { validerSolem, type Solem } from '../plan/solem.ts';
 import type { NomEnv } from '../publication/sujets.ts';
 import { estObjet } from '../zones/commun.ts';
+import { repereVannes } from '../zones/destination.ts';
 import { definitions, lireValeur, nonMontres, lisible, type Cible, type Definition, type Groupe, type Valeur } from './definitions.ts';
 
 export type Entree = {
@@ -175,6 +176,8 @@ export type Application = {
   definitions: Definition[];
   /** Ce que le pont interdit, en clair (`texteInterdictions`) ; `null` : pas connu (config en erreur). */
   interdictions: string | null;
+  /** Session 9d : empreinte de « quelle station arrose quels jardins » (zones/destination.ts) ; `null` : pas connue. */
+  repere: string | null;
   /** Chaque réglage tel qu'il compte vraiment (HA ou fichier) : comparé d'un plan au suivant. */
   effectifs: ReglageEffectif[];
 };
@@ -210,7 +213,7 @@ function texteInterdictions(solem: Solem, attente: string[]): string {
 /** Fichier, puis réglages de HA par-dessus, puis contrôle complet. Une erreur : pas de plan, jamais une valeur devinée. */
 export function appliquerReglages(m: Memoire, solemBrut: unknown, zones: Zones, depot = false): Application {
   const seul = validerSolem(solemBrut, zones.vannes.map((v) => v.entite));
-  if (!seul.solem) return { ...seul, zones, alertes: [], definitions: [], interdictions: null, effectifs: [] };
+  if (!seul.solem) return { ...seul, zones, alertes: [], definitions: [], interdictions: null, repere: null, effectifs: [] };
   const defs = definitions(seul.solem, zones, depot);
   const enVigueur = retenus(m, defs);
   const cible = poser({ solem: solemBrut as Record<string, unknown>, zones }, defs, enVigueur);
@@ -236,5 +239,5 @@ export function appliquerReglages(m: Memoire, solemBrut: unknown, zones: Zones, 
   const erreurs = v.erreurs.map((x) => `avec les réglages de Home Assistant (« ${nomRevenir(depot)} » les efface), ${x}`);
   const effectifs = defs.map((d) => ({ id: d.id, nom: d.nom, valeur: lisible(d, enVigueur.get(d.id) ?? d.fichier) }));
   const attente = m.complets.heures ? deGroupe(defs, 'heures').filter((d) => valeurMontree(m, defs, d) !== (enVigueur.get(d.id) ?? d.fichier)).map((d) => `${d.nom} ${lisible(d, valeurMontree(m, defs, d))}`) : [];
-  return { solem: v.solem, zones: cible.zones, erreurs, avertissements: v.avertissements, alertes, definitions: defs, interdictions: v.solem ? texteInterdictions(v.solem, attente) : null, effectifs };
+  return { solem: v.solem, zones: cible.zones, erreurs, avertissements: v.avertissements, alertes, definitions: defs, interdictions: v.solem ? texteInterdictions(v.solem, attente) : null, repere: v.solem ? repereVannes(v.solem, cible.zones) : null, effectifs };
 }

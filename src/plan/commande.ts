@@ -26,6 +26,7 @@ import { alertesPlage } from './plage.ts';
 import { configPresente, dossierActif } from '../reglages/depot.ts';
 import { appliquerReglages, lireMemoire, reglagesChanges, type ReglageEffectif } from '../reglages/memoire.ts';
 import { capteurReglages } from '../reglages/gestion.ts';
+import { texteCompare } from '../zones/destination.ts';
 import { lignesBilan, preparerBilanSol, retenirBilanPublie, type DemandeBilan, type EntreesBilan } from '../sol/commande.ts';
 import type { BilanSol } from '../sol/calcul.ts';
 import { messagesBilan } from '../sol/messages.ts';
@@ -296,7 +297,7 @@ export async function preparerPlanDetail(d: DemandePlan): Promise<{ plan: PlanSe
     if (age > AGE_PLAN_OTF_ALERTE_H) resultat.alertes.unshift(`Plan OTF lu le ${plan.lueLe} (plus de ${AGE_PLAN_OTF_ALERTE_H} h) : les Kc peuvent être dépassés.`);
     // Lot 29 : la restriction d'eau d'abord (la fin d'une longue notification peut être coupée).
     resultat.alertes.unshift(...alertesPlage(v.solem, lu.programmesLus ?? null), ...v.alertes);
-    Object.assign(resultat, { interdictions: v.interdictions, reglages: v.effectifs, reglages_changes: reglagesChanges(reglagesDAvant, v.effectifs, v.definitions) });
+    Object.assign(resultat, { interdictions: texteCompare(v), reglages: v.effectifs, reglages_changes: reglagesChanges(reglagesDAvant, v.effectifs, v.definitions) });
     resultat.alertes.push(...v.avertissements.map((a) => `${nomSolem} : ${a}`));
     resultat.origine = d.origine ?? null;
     return { plan: resultat, cause: null, lu, bilan };

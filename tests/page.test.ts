@@ -81,7 +81,7 @@ describe('les écrans', () => {
       const r = await demander(d, p === 'accueil' ? '/' : `/${p}`);
       expect([p, r.code]).toEqual([p, 200]);
       expect(r.texte).not.toMatch(/<script|https?:|undefined|NaN|\[object|\son\w+=/i);
-      for (const [, lien] of r.texte.matchAll(/href="([^"]*)"/g)) expect(lien).toMatch(/^\.\/[a-z]*$/);
+      for (const [, lien] of r.texte.matchAll(/href="([^"]*)"/g)) expect(lien).toMatch(/^\.\/[a-z]*(\?v=[0-9a-z]+)?$/);
       expect(r.entetes['content-security-policy']).toMatch(/default-src 'none'.*form-action 'self'/);
     }
     expect(readdirSync(path.join(d, 'donnees'))).toEqual(['plan-otf-faux.json']);

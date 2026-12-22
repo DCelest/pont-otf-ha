@@ -2,10 +2,13 @@
 // Fonctions pures. Tout texte passe par `e()`.
 import type { CultureDuJardin } from './apercu.ts';
 import type { Champ, PageModifiable } from './champs.ts';
+import { adresse, nomDEntite, sansVanne, type Ou } from './champs-vannes.ts';
+import { nomLisible } from '../plan/calcul.ts';
 import { bloc, e } from './ecrans.ts';
 import type { Service, Verification } from './modifier.ts';
 
-export type Tete = { page: PageModifiable; jeton: string; version: string };
+export type Tete = { page: PageModifiable; jeton: string; version: string; /** Écran « vannes » : lequel. */ ou?: Ou };
+const lien = (t: Tete) => (t.page === 'vannes' ? adresse(t.ou ?? { sorte: 'liste' }) : `./${t.page}`);
 /** Une case du formulaire : `f.` devant l'identifiant. */
 export const PREFIXE = 'f.';
 
@@ -20,6 +23,7 @@ function saisir(c: Champ, valeur: string): string {
   if (c.genre === 'switch') return `<input type="hidden" name="${e(PREFIXE + c.id)}" value="non"><input type="checkbox" ${nom} value="oui"${valeur === 'oui' ? ' checked' : ''}>`;
   if (c.genre === 'select') return `<select ${nom}>${c.options!.map((o) => `<option value="${e(o.valeur)}"${o.valeur === valeur ? ' selected' : ''}>${e(o.libelle)}</option>`).join('')}</select>`;
   if (c.genre === 'time') return `<input type="time" ${nom} value="${e(valeur)}">`;
+  if (c.genre === 'text') return `<input class="long" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="100" ${nom} value="${e(valeur)}">`;
   return `<span><input type="text" inputmode="decimal" autocomplete="off" ${nom} value="${e(valeur)}">${c.unite ? ` ${e(c.unite)}` : ''}</span>`;
 }
 
@@ -43,6 +47,29 @@ function notesDesJardins(s: Service, cultures: Map<string, CultureDuJardin> | nu
   }));
 }
 
+/** L'écran « Vannes et zones » : chaque vanne s'ouvre. */
+function listeDesVannes(s: Service): string {
+  const { vannes } = s.reglages.zones;
+  const une = (i: number, station: number | null) => { const v = vannes[i]!; return `<a href="${adresse({ sorte: 'vanne', i })}"><b>${station === null ? '' : `${station} · `}${e(nomDEntite(v.entite))}</b><span>${e(v.jardins_otf.join(', ') || 'verger')} ›</span></a>`; };
+  const faites = new Set<number>();
+  const programmes = s.reglages.solem.programmes.map((p) => bloc(`${nomLisible(p.interrupteur)}, « ${p.programme} »`, `<nav>${p.stations.map((x) => { const i = vannes.findIndex((v) => v.entite === x.vanne); faites.add(i); return i < 0 ? '' : une(i, x.station); }).join('')}</nav>`));
+  const reste = vannes.flatMap((_, i) => (faites.has(i) ? [] : [une(i, null)]));
+  const sans = sansVanne(s.reglages.cible.zones);
+  return programmes.join('') + (reste.length ? bloc('Dans aucun programme', `<nav>${reste.join('')}</nav>`) : '')
+    + bloc('Ajouter', `<nav><a href="${adresse({ sorte: 'nouvelle' })}"><b>Une vanne de jardin</b><span>›</span></a><a href="${adresse({ sorte: 'verger' })}"><b>Un verger hors d’OTF</b><span>›</span></a></nav>`)
+    + bloc('Jardins sans vanne', sans.length ? `${puces(sans)}<p class="note">Pour en arroser un : ouvrir sa vanne et le cocher.</p>` : '<p class="vide">Aucun.</p>');
+}
+/** Au-dessus du formulaire d'une vanne. */
+function titreDeVanne(t: Tete, s: Service): string {
+  const { ou } = t;
+  if (!ou || ou.sorte === 'liste') return '';
+  const retour = '<p><a href="./vannes">‹ Toutes les vannes</a></p>';
+  if (!('i' in ou)) return `${retour}<p class="note">${ou.sorte === 'verger' ? 'Un verger absent d’OTF.' : 'Une vanne de plus.'} La station et le programme se règlent encore dans solem.yaml.</p>`;
+  const v = s.reglages.zones.vannes[ou.i]!;
+  const autre = ou.sorte === 'vanne' ? (v.jardins_otf.length ? `<a href="${adresse({ sorte: 'planches', i: ou.i })}">Planches à part (${(v.exceptions ?? []).length}) ›</a>` : '') : `<a href="${adresse({ sorte: 'vanne', i: ou.i })}">‹ La vanne</a>`;
+  return `${retour}<p><b>${e(nomDEntite(v.entite))}</b> : ${e(v.jardins_otf.join(', ') || 'verger')}</p>${autre ? `<p>${autre}</p>` : ''}${s.plan ? '' : '<p class="note">Aucun plan OTF gardé ici : seuls les jardins et planches déjà déclarés sont proposés.</p>'}`;
+}
+
 export function formulaire(t: Tete, s: Service, liste: Champ[], valeurs: Record<string, string>, refus: Record<string, string>, erreur: string | null, cultures: Map<string, CultureDuJardin> | null): string {
   const notes = notesDesJardins(s, cultures);
   const sections = [...new Set(liste.map((c) => c.section))].map((titre) => bloc(titre, `${titre === "Type d'arrosage par jardin" ? '<p class="note">Une vanne arrose tous ses jardins avec le même type. Le calcul se fait toujours planche par planche ; ce qui est noté dans OTF et les planches à part passent devant.</p>' : ''}<ul>${liste.filter((c) => c.section === titre).map((c) => {
@@ -51,8 +78,10 @@ export function formulaire(t: Tete, s: Service, liste: Champ[], valeurs: Record<
   }).join('')}</ul>`));
   const plus = t.page === 'types' ? '<p class="note">Mesurer un débit : des pots droits, 15 minutes d’arrosage ; la hauteur d’eau en mm × 4 donne les mm/h.</p>'
     : t.page === 'saison' ? `<p class="note">${s.reglages.zones.semis_direct ? `Station en partie en levée : aucune planche ne reçoit plus de ${100 + (s.reglages.zones.semis_direct.exces_max_pct ?? 20)} % de son besoin.` : 'Levée des semis directs : pas activée, rien n’est déduit d’OTF.'} L’année de la saison OTF se change dans la configuration du pont, pas ici.</p>` : '';
-  return (erreur ? alerte('Pas enregistré', `<p>${e(erreur)}</p>`) : Object.keys(refus).length ? alerte('Pas enregistré', '<p>Une case est refusée, voir plus bas.</p>') : '')
-    + (liste.length ? `<form method="post" action="./${t.page}">${cachees(t)}${sections.join('')}${plus}<p>${bouton('verifier', 'Vérifier')}</p></form>` : '<p class="vide">Rien à régler ici.</p>');
+  const liste9d = t.page === 'vannes' && (!t.ou || t.ou.sorte === 'liste');
+  return titreDeVanne(t, s) + (erreur ? alerte('Pas enregistré', `<p>${e(erreur)}</p>`) : Object.keys(refus).length ? alerte('Pas enregistré', '<p>Une case est refusée, voir plus bas.</p>') : '')
+    + (liste9d ? listeDesVannes(s) : '')
+    + (liste.length ? `<form method="post" action="${lien(t)}">${cachees(t)}${sections.join('')}${plus}<p>${bouton('verifier', 'Vérifier')}</p></form>` : liste9d ? '' : '<p class="vide">Rien à régler ici.</p>');
 }
 
 /** « Vérifier » : ce qui change, l'effet, puis « Enregistrer ». Les valeurs repartent telles quelles, et tout est contrôlé de nouveau. */
@@ -61,13 +90,15 @@ export function ecranVerifier(t: Tete, s: Service, v: Verification, valeurs: Rec
   const consequences = [...new Set(v.saisie.changes.flatMap((c) => (c.consequence ? [c.consequence] : [])))];
   return bloc(`Vérifier : ${v.saisie.changes.length} changement(s)`, puces(v.saisie.changes.map((c) => c.texte)))
     + (v.interdictions ? bloc('Ce que le pont interdit', `<p>Avant : ${e(v.interdictions.avant)}</p><p><b>Après : ${e(v.interdictions.apres)}</b></p>`) : '')
+    + (v.eau.length ? alerte('Où va l’eau : à relire', `<ul>${v.eau.map((x) => `<li><div><b>${e(x.nom)}</b><small>avant : ${e(x.avant)}</small>après : ${e(x.apres)}</div></li>`).join('')}</ul>`) : '')
     + bloc('Effet sur l’arrosage', `<p class="note">${e(a.contexte)}</p>${a.lignes.length ? `<ul>${a.lignes.map((l) => `<li><div><b>${e(l.nom)}</b><small>avant : ${e(l.avant)}</small>après : ${e(l.apres)}</div></li>`).join('')}</ul>` : '<p>Aucune durée calculée ne change dans cet essai. Une autre semaine peut donner un autre effet (levée, engrais verts, planche vide ici).</p>'}${a.pasCalculees.length ? `<p><b>Pas calculé, l’effet y est inconnu :</b></p>${puces(a.pasCalculees)}` : ''}`)
     + (a.nouvelles.length ? alerte('Nouvelles alertes de cet essai', puces(a.nouvelles)) : '')
     + (a.finies.length ? bloc('Alertes qui disparaissent', puces(a.finies)) : '')
     + bloc('Après l’enregistrement', puces([
       ...(copie ? ['Cette copie change, pas le pont qui arrose.'] : []), 'Rien n’est envoyé à Solem. Les nouvelles valeurs comptent au prochain calcul du pont.',
-      'Un plan déjà proposé garde les anciennes valeurs : le recalculer avant de le valider.', ...consequences.map((x) => x.charAt(0).toUpperCase() + x.slice(1) + '.'),
+      ...(v.eau.length ? ['Le plan déjà proposé ne vaut plus : Home Assistant refuse de l’envoyer. Le recalculer.', 'Retour au mode À BLANC, jusqu’au premier plan validé avec ces vannes (package Home Assistant de la 0.15.0 ou plus).', 'Conseil : ouvrir chaque station changée à la main dans l’application Solem, et voir quel jardin est mouillé.']
+        : ['Un plan déjà proposé garde les anciennes valeurs : le recalculer avant de le valider.']), ...consequences.map((x) => x.charAt(0).toUpperCase() + x.slice(1) + '.'),
     ]))
     + (s.blocage ? alerte('Enregistrer n’est pas possible', `<p>${e(s.blocage.charAt(0).toUpperCase() + s.blocage.slice(1))}.</p>`) : '')
-    + `<form method="post" action="./${t.page}">${cachees(t)}${v.champs.map((c) => `<input type="hidden" name="${e(PREFIXE + c.id)}" value="${e(valeurs[c.id])}">`).join('')}<p>${s.blocage ? '' : bouton('enregistrer', 'Enregistrer')}${bouton('corriger', 'Corriger', true)}</p></form><p><a href="./${t.page}">Annuler</a></p>`;
+    + `<form method="post" action="${lien(t)}">${cachees(t)}${v.champs.map((c) => `<input type="hidden" name="${e(PREFIXE + c.id)}" value="${e(valeurs[c.id])}">`).join('')}<p>${s.blocage ? '' : bouton('enregistrer', 'Enregistrer')}${bouton('corriger', 'Corriger', true)}</p></form><p><a href="${lien(t)}">Annuler</a></p>`;
 }

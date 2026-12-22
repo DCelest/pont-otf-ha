@@ -2,6 +2,10 @@
 
 Une section par version, la même que `version` dans `config.yaml` et que l'étiquette git `vX.Y.Z`.
 
+## 0.15.0
+- La page peut modifier les vannes, leurs jardins, les planches à part et les vergers ; ajouter une vanne, ou en retirer une qui n'est dans aucun programme.
+- Seule la copie des réglages dans `/data` change. Droits demandés : les mêmes qu'en 0.14.0.
+
 ## 0.14.0
 - La page peut modifier la semaine, les types d'arrosage et débits, le sol et la saison, après un écran qui montre l'effet.
 - Nouvelle option `personnes_autorisees` : noms d'utilisateur Home Assistant qui peuvent modifier. Vide : personne.

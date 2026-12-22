@@ -1,6 +1,6 @@
 // Les cases que la page peut modifier (session 9c, docs/PROPOSITION-9.md § 4) : semaine, types d'arrosage, sol, saison.
 // Fonctions pures. Ce que Home Assistant règle déjà garde sa définition, ses bornes et ses contrôles (reglages/definitions.ts).
-// Vannes, stations, programmes : pas ici (9d, 9e). Une case vide ne devient jamais 0.
+// Vannes, zones et planches : `champs-vannes.ts` (9d). Stations, programmes : pas ici (9e). Une case vide ne devient jamais 0.
 import type { Zones } from '../kc/calcul.ts';
 import type { Solem } from '../plan/solem.ts';
 import { definitions, lireValeur, type Definition } from '../reglages/definitions.ts';
@@ -8,8 +8,10 @@ import type { ConfigSol } from '../sol/config.ts';
 import { estObjet } from '../zones/commun.ts';
 import { intensiteSysteme } from '../zones/intensite.ts';
 
-export const MODIFIABLES = ['semaine', 'types', 'sol', 'saison'] as const;
+export const MODIFIABLES = ['semaine', 'types', 'sol', 'saison', 'vannes'] as const;
 export type PageModifiable = (typeof MODIFIABLES)[number];
+/** Les écrans d'un seul formulaire ; « vannes » en a plusieurs (`Ou`). */
+export type PageSimple = Exclude<PageModifiable, 'vannes'>;
 export const estModifiable = (p: string): p is PageModifiable => (MODIFIABLES as readonly string[]).includes(p);
 
 /** Les trois fichiers touchés, tels que lus. */
@@ -18,7 +20,7 @@ export type Valeur = string | number | boolean | null;
 export type Champ = {
   id: string;
   section: string;
-  genre: 'time' | 'number' | 'switch' | 'select';
+  genre: 'time' | 'number' | 'switch' | 'select' | 'text';
   nom: string;
   /** Ce que la case montre au départ ; vide : pas réglé. */
   texte: string;
@@ -30,17 +32,23 @@ export type Champ = {
   /** Une conséquence à dire quand la case change. */
   consequence?: string;
   options?: Array<{ valeur: string; libelle: string }>;
+  /** Session 9d : le changement en clair, à la place de « avant → après ». */
+  dire?: () => string;
+  /** Session 9d : le changement est dit par `finir`, avec toutes les cases ensemble. */
+  muet?: boolean;
   lire(texte: string): { valeur: Valeur } | { raison: string };
   poser(c: Cible, v: Valeur): void;
 };
+/** Un formulaire. `finir` : ce qui se décide avec toutes les cases (planches cochées, vanne de plus), si aucune n'est refusée. */
+export type Liste = { champs: Champ[]; finir?: (c: Cible, valeurs: Record<string, string>) => Pick<Saisie, 'changes' | 'refus'> };
 
 export type EnService = { cible: Cible; solem: Solem; zones: Zones; sol: ConfigSol };
 
-const virgule = (n: number) => String(n).replace('.', ',');
+export const virgule = (n: number) => String(n).replace('.', ',');
 export const nomSysteme = (s: string) => s.replaceAll('_', ' ');
 const RELIT = 'le bilan du sol relit aussi ses derniers jours avec cette valeur';
 
-function nombre(o: { min: number; max: number; pas?: number; vide?: boolean }) {
+export function nombre(o: { min: number; max: number; pas?: number; vide?: boolean }) {
   return (texte: string): { valeur: Valeur } | { raison: string } => {
     const t = texte.trim().replace(',', '.');
     if (t === '') return o.vide ? { valeur: null } : { raison: 'un nombre est attendu' };
@@ -51,7 +59,7 @@ function nombre(o: { min: number; max: number; pas?: number; vide?: boolean }) {
     return { valeur: n };
   };
 }
-const choix = (options: Array<{ valeur: string; libelle: string }>) => (texte: string) => (options.some((o) => o.valeur === texte) ? { valeur: texte } : { raison: 'choix inconnu' });
+export const choix = (options: Array<{ valeur: string; libelle: string }>) => (texte: string) => (options.some((o) => o.valeur === texte) ? { valeur: texte } : { raison: 'choix inconnu' });
 const ouiNon = (texte: string) => (texte === 'oui' || texte === 'non' ? { valeur: texte === 'oui' } : { raison: 'oui ou non est attendu' });
 
 /** Un réglage que Home Assistant connaît déjà : même identifiant, mêmes bornes, même endroit. */
@@ -70,16 +78,16 @@ function depuisDefinition(d: Definition, section: string, nom = d.nom): Champ {
   };
 }
 
-/** Types qu'une vanne de jardin peut prendre : débit connu, et fréquence réglée si le pont choisit les jours. Le sien reste toujours. */
-function typesPossibles(s: EnService, i: number): string[] {
-  const v = s.zones.vannes[i]!;
+/** Types qu'une vanne peut prendre : débit connu, et fréquence réglée si le pont choisit les jours. Le sien reste toujours. `null` : une vanne de plus. */
+export function typesPossibles(s: EnService, i: number | null): string[] {
+  const v = i === null ? null : s.zones.vannes[i]!;
   const jardins = s.zones.vannes.filter((x) => x.type !== 'verger');
-  return Object.keys(s.zones.systemes).filter((t) => t === v.systeme || (intensiteSysteme(v, s.zones.systemes, t) !== null
+  return Object.keys(s.zones.systemes).filter((t) => t === v?.systeme || (intensiteSysteme(v ?? {}, s.zones.systemes, t) !== null
     && (s.solem.choix_jours !== 'pont' || s.solem.frequence!.systemes[t] !== undefined)
-    && (jardins.some((x) => x.systeme === t) || !s.zones.vannes.some((x) => x.type === 'verger' && x.systeme === t))));
+    && (!v || v.type === 'verger' || jardins.some((x) => x.systeme === t) || !s.zones.vannes.some((x) => x.type === 'verger' && x.systeme === t))));
 }
 
-const PAGES: Record<PageModifiable, (s: EnService, defs: Definition[]) => Champ[]> = {
+const PAGES: Record<PageSimple, (s: EnService, defs: Definition[]) => Champ[]> = {
   semaine: (_s, defs) => defs.flatMap((d) => {
     if (/^(debut|fin)_|^heure_limite$/.test(d.id)) return [depuisDefinition(d, 'Heures')];
     if (d.id.startsWith('plage_')) return [depuisDefinition(d, 'Plage interdite', d.nom.replace(/^Plage interdite : /, ''))];
@@ -156,7 +164,7 @@ const PAGES: Record<PageModifiable, (s: EnService, defs: Definition[]) => Champ[
   },
 };
 
-export function champs(page: PageModifiable, s: EnService): Champ[] {
+export function champs(page: PageSimple, s: EnService): Champ[] {
   return PAGES[page](s, definitions(s.solem, s.zones, true));
 }
 
@@ -175,7 +183,7 @@ export type Saisie = {
 };
 
 /** Lit le formulaire : chaque case doit être là, une case inchangée ne touche à rien. Aucune valeur n'est corrigée ni devinée. */
-export function lireSaisie(liste: Champ[], valeurs: Record<string, string>, base: Cible): Saisie {
+export function lireSaisie(liste: Champ[], valeurs: Record<string, string>, base: Cible, finir?: Liste['finir']): Saisie {
   const cible = structuredClone(base);
   const changes: Saisie['changes'] = [];
   const refus: Saisie['refus'] = {};
@@ -195,7 +203,12 @@ export function lireSaisie(liste: Champ[], valeurs: Record<string, string>, base
     if (avant && 'valeur' in avant && avant.valeur === lu.valeur) continue;
     if (c.texte === '' && lu.valeur === null) continue;
     c.poser(cible, lu.valeur);
-    changes.push({ id: c.id, texte: `${c.section}, ${c.nom} : ${lisible(c, c.texte)} → ${lisible(c, texte)}`, ...(c.consequence ? { consequence: c.consequence } : {}) });
+    if (!c.muet) changes.push({ id: c.id, texte: c.dire?.() ?? `${c.section}, ${c.nom} : ${lisible(c, c.texte)} → ${lisible(c, texte)}`, ...(c.consequence ? { consequence: c.consequence } : {}) });
+  }
+  if (finir && !Object.keys(refus).length) {
+    const f = finir(cible, valeurs);
+    changes.push(...f.changes);
+    Object.assign(refus, f.refus);
   }
   return { cible, changes, refus };
 }

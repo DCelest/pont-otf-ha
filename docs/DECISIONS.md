@@ -102,3 +102,7 @@
 | 2026-12-22 | 9c : l'effet est montré sur une semaine d'essai sans pluie, ET0 de 5 mm par jour. **Hypothèse, à confirmer.** | En hiver, la vraie semaine donnerait 0 minute avant et après : on ne verrait rien. |
 | 2026-12-22 | 9c : « culture au Kc le plus haut » = sur toute la saison, par jardin, à titre d'aide. Le type se choisit par vanne, donc pour tous ses jardins. **À confirmer.** | Idée du maraîcher. Une vanne n'a qu'un type ; le calcul par planche et le plafond de 120 % restent. |
 | 2026-12-22 | 9c : le plafond de 120 % et l'année de la saison OTF ne se changent pas dans la page. | Le premier est une protection confirmée ; le second vit dans la configuration du pont, pas dans les réglages. |
+| 2026-12-22 | 9d : le « repère des vannes » (quelle station arrose quels jardins) est ajouté au texte des interdictions que HA compare déjà. | L'ancien plan est refusé par les contrôles existants, à la proposition, à l'envoi et avant chaque appel. |
+| 2026-12-22 | 9d : le retour à blanc est fait par HA, et dure jusqu'au premier « Valider » d'un plan avec les nouvelles vannes. Il vaut aussi à la première pose. | Validé le 22/12 avec PROPOSITION-9, § 3. Le pont ne touche à aucun interrupteur. |
+| 2026-12-22 | 9d : le nom d'une vanne se tape ; la liste lue dans HA est reportée. **À confirmer.** | L'application d'essai n'a aucun jeton ; la lecture ira avec le déménagement du pont. |
+| 2026-12-22 | 9d : une vanne qui est dans un programme ne se retire pas dans la page. | Il faut d'abord l'enlever du programme, donc 9e. |

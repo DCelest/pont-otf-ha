@@ -28,7 +28,7 @@ describe('package HA du plan de la semaine', () => {
     const cles = [modele.input_boolean, modele.input_datetime, modele.input_text, modele.script].flatMap((o) => Object.keys(o));
     const automatisations = modele.automation.map((a) => a.id as string);
     expect([...cles, ...automatisations].filter((c) => !c.startsWith('ferme_'))).toEqual([]);
-    expect(automatisations).toEqual(['ferme_plan_initialiser', 'ferme_plan_dimanche', 'ferme_plan_mercredi', 'ferme_plan_recalcul', 'ferme_plan_trop_tard', 'ferme_plan_rappel']);
+    expect(automatisations).toEqual(['ferme_plan_initialiser', 'ferme_plan_vannes', 'ferme_plan_dimanche', 'ferme_plan_mercredi', 'ferme_plan_recalcul', 'ferme_plan_trop_tard', 'ferme_plan_rappel']);
     for (const a of modele.automation) expect((a.alias as string).toLowerCase().replaceAll(' ', '_')).toBe(a.id);
   });
 
@@ -298,6 +298,31 @@ describe('package HA du plan de la semaine', () => {
     }
   });
 
+  describe('session 9d : une vanne qui change de place impose le mode à blanc', () => {
+    const OK = "states('input_text.ferme_plan_vannes_confirmees') == state_attr('sensor.pont_otf_reglages', 'repere_vannes') | string";
+    const a = modele.automation.find((x) => x.id === 'ferme_plan_vannes')!;
+    it('trois verrous, dont le dernier juste avant Solem : vannes pas confirmées, ou pont muet (« None »), rien ne part', () => {
+      const v = (x: Objet) => Object.assign({}, ...(x.sequence as Objet[]).map((o) => o.variables ?? {})) as Record<string, string>;
+      expect(v(modele.script.ferme_plan_proposer!).a_blanc).toContain(OK);
+      expect(v(modele.script.ferme_plan_envoyer!).reel).toContain(`and ${OK}`);
+      expect(JSON.stringify((modele.script.ferme_plan_appeler_solem!.sequence as Objet[])[0])).toContain(`and ${OK}`);
+    });
+    it('rallume le mode à blanc au changement, au démarrage, et si on l\'éteint ; pont absent : ne touche à rien', () => {
+      expect(a.triggers).toEqual([
+        { trigger: 'state', entity_id: 'sensor.pont_otf_reglages', attribute: 'repere_vannes' }, { trigger: 'state', entity_id: 'input_boolean.ferme_plan_a_blanc', to: 'off' }, { trigger: 'homeassistant', event: 'start' },
+      ]);
+      expect(JSON.stringify(a.conditions)).toContain("'repere_vannes') is not none and states('input_text.ferme_plan_vannes_confirmees') != ");
+      expect((a.actions as Objet[]).map((x) => x.action)).toEqual(['input_boolean.turn_on', 'persistent_notification.create']);
+    });
+    it('confirmées à « Valider » seulement, si le plan porte le texte du pont d\'aujourd\'hui', () => {
+      const ecrit = objets(modele).filter((o) => o.action === 'input_text.set_value' && JSON.stringify(o).includes('ferme_plan_vannes_confirmees'));
+      expect(ecrit).toHaveLength(1);
+      const si = objets(modele.script.ferme_plan_proposer).filter((o) => JSON.stringify(o.then ?? '').includes('ferme_plan_vannes_confirmees'));
+      expect(JSON.stringify(si[0]!.if)).toContain("reponse == 'validé'");
+      expect(JSON.stringify(si.at(-1)!.if)).toContain("state_attr('sensor.pont_otf_reglages', 'interdictions') == plan.interdictions");
+    });
+  });
+
   describe('lot 27d : envoi complet des jours choisis par le pont', () => {
     const variables = (x: Objet) => Object.assign({}, ...(x.sequence as Objet[]).map((o) => o.variables ?? {})) as Record<string, string>;
     const p = variables(modele.script.ferme_plan_proposer!);
@@ -305,7 +330,7 @@ describe('package HA du plan de la semaine', () => {
     const appel = modele.script.ferme_plan_appeler_solem!;
     it('mêmes verrous que le reste : à blanc, filtre, Valider ; un pont d\'avant la 0.8.0 est refusé', () => {
       expect(p.plan).toContain("state_attr('sensor.pont_otf_plan_semaine', 'envois') or state_attr('sensor.pont_otf_plan_semaine', 'envois_pont') or []");
-      expect(p.a_blanc).toBe("{{ not (is_state('input_boolean.ferme_plan_a_blanc', 'off') and is_state('input_boolean.ferme_plan_initialise_jours', 'on')) }}");
+      expect(p.a_blanc).toBe("{{ not (is_state('input_boolean.ferme_plan_a_blanc', 'off') and is_state('input_boolean.ferme_plan_initialise_jours', 'on')\n   and states('input_text.ferme_plan_vannes_confirmees') == state_attr('sensor.pont_otf_reglages', 'repere_vannes') | string) }}");
       expect(e.reel).toContain('a_blanc | default(true) is false');
       expect(e.refus).toContain("{% if pont and plan.envois | selectattr('premier_jour', 'undefined') | list %}le pont est trop ancien");
       expect(e.prevus).toContain('p.jours_texte');

@@ -38,8 +38,10 @@ export const etatReglage = (env: Environnement, m: Memoire, defs: Definition[], 
 
 export type EtatReglages = {
   nombre: number | null;
-  /** Ce que le pont interdit maintenant, en clair : comparé par HA à celui du plan avant tout envoi. */
+  /** Ce que le pont interdit maintenant, en clair, et le repère des vannes : comparé par HA à celui du plan avant tout envoi. */
   interdictions: string | null;
+  /** Session 9d : quand il change, Home Assistant revient au mode à blanc jusqu'au premier plan validé. */
+  repere_vannes: string | null;
   reglages: Array<{ nom: string; valeur: string; fichier: string; le: string }>;
   alertes: string[];
   dernier_refus: { le: string; reglage: string; raison: string } | null;

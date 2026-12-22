@@ -1,5 +1,5 @@
 // Le serveur de la page « Réglages » (sessions 9b et 9c) : module HTTP de Node, aucun script, rien d'Internet. Lire : toute personne
-// que la porte laisse entrer. Modifier (POST, quatre écrans) : les personnes de la liste seulement. Deux portes :
+// que la porte laisse entrer. Modifier (POST, cinq écrans) : les personnes de la liste seulement. Deux portes :
 // - `ha` : dans l'application Home Assistant ; seul le Supervisor est accepté, et seulement avec un utilisateur connecté ;
 // - `essai` : sur ce PC seulement (127.0.0.1), jamais en prod.
 // Le pont du NAS (compose.yaml) ne lance pas ce serveur : il n'ouvre toujours aucun port.
@@ -7,11 +7,12 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { contientSecret, masquer } from '../publication/suivi.ts';
 import { ErreurDepot } from '../reglages/depot.ts';
-import { champs, estModifiable, type PageModifiable } from './champs.ts';
+import { lireOu, type Ou } from './champs-vannes.ts';
+import { estModifiable, type PageModifiable } from './champs.ts';
 import { e, estPage, rendre, STYLE, type Modification, type NomPage } from './ecrans.ts';
 import { ecranVerifier, formulaire, PREFIXE, type Tete } from './formulaires.ts';
 import { lireReglages } from './lire.ts';
-import { culturesGardees, garder, lireService, verifier, type Service } from './modifier.ts';
+import { casesDe, culturesGardees, garder, lireService, ouConnu, verifier, type Service } from './modifier.ts';
 
 export type Porte = 'ha' | 'essai';
 /** L'adresse du Supervisor, fixée par Home Assistant (contributors.home-assistant.io, « ingress », lu le 22/12/2026). */
@@ -95,24 +96,24 @@ export function creerPage(porte: Porte, c: Contexte): Server {
   const court = (x: unknown) => (x instanceof Error ? x.message : 'erreur inconnue').split(c.racine).join('');
 
   /** Ce que la personne peut faire sur cet écran, en lecture (GET). */
-  function pourLire(nom: NomPage | 'accueil', p: Personne, fait: string | null): Modification {
+  function pourLire(nom: NomPage | 'accueil', p: Personne, fait: string | null, ou: Ou): Modification {
     const dit = `Connecté : ${p.nom}. Rien n’est envoyé à Solem depuis cette page.`;
     if (!p.autorisee) return { bas: `${dit} Lecture seule : pour modifier, ce nom d’utilisateur doit être dans « personnes_autorisees » (configuration de l’application).`, avant: '', contenu: null };
     const avant = fait && /^\d{1,9}$/.test(fait) ? `<section><h2>Enregistré</h2><p>C’est la version ${fait} des réglages.</p></section>` : '';
-    if (nom === 'accueil' || !estModifiable(nom)) return { bas: `${dit} Se modifient ici : semaine, types d’arrosage, sol, saison.`, avant, contenu: null };
+    if (nom === 'accueil' || !estModifiable(nom)) return { bas: `${dit} Se modifient ici : semaine, vannes et zones, types d’arrosage, sol, saison.`, avant, contenu: null };
     try {
       const s = lireService(contexte());
-      return { bas: dit, avant: avant + (s.blocage ? `<p class="note">Essai seulement, sans enregistrer : ${e(s.blocage)}.</p>` : ''), contenu: ecran(nom, p, s, {}, {}, null) };
+      return { bas: dit, avant: avant + (s.blocage ? `<p class="note">Essai seulement, sans enregistrer : ${e(s.blocage)}.</p>` : ''), contenu: ecran(nom, ou, p, s, {}, {}, null) };
     } catch (x) {
       return { bas: dit, avant: `${avant}<section class="alerte"><h2>Modifier n’est pas possible</h2><p>${e(court(x))}</p></section>`, contenu: null };
     }
   }
-  const teteDe = (page: PageModifiable, p: Personne, s: Service): Tete => ({ page, jeton: jetonDe(p), version: s.version });
-  const ecran = (page: PageModifiable, p: Personne, s: Service, valeurs: Record<string, string>, refuses: Record<string, string>, erreur: string | null) =>
-    formulaire(teteDe(page, p, s), s, champs(page, s.reglages), valeurs, refuses, erreur, page === 'saison' ? culturesGardees(s) : null);
+  const teteDe = (page: PageModifiable, ou: Ou, p: Personne, s: Service): Tete => ({ page, jeton: jetonDe(p), version: s.version, ou: ouConnu(s, ou) });
+  const ecran = (page: PageModifiable, ou: Ou, p: Personne, s: Service, valeurs: Record<string, string>, refuses: Record<string, string>, erreur: string | null) =>
+    formulaire(teteDe(page, ou, p, s), s, casesDe(s, page, ou).champs, valeurs, refuses, erreur, page === 'saison' ? culturesGardees(s) : null);
 
   /** Un formulaire reçu. Rend la page à montrer, ou l'adresse où aller après l'enregistrement. */
-  async function modifier(page: PageModifiable, p: Personne, req: IncomingMessage): Promise<{ code: number; contenu: string } | { aller: string }> {
+  async function modifier(page: PageModifiable, ou: Ou, p: Personne, req: IncomingMessage): Promise<{ code: number; contenu: string } | { aller: string }> {
     const corps = await lireCorps(req);
     const jeton = Buffer.from(corps.get('jeton') ?? '');
     const attendu = Buffer.from(jetonDe(p));
@@ -123,19 +124,19 @@ export function creerPage(porte: Porte, c: Contexte): Server {
     // Tout ce qui suit est d'un trait : aucun autre changement ne peut se glisser entre le contrôle et l'écriture.
     const ctx = contexte();
     const s = lireService(ctx);
-    if (corps.get('version') !== s.version) return { code: 409, contenu: ecran(page, p, s, {}, {}, 'Un réglage a changé depuis l’ouverture de cette page. Voici les valeurs d’aujourd’hui : refaire le changement.') };
-    if (action === 'corriger') return { code: 200, contenu: ecran(page, p, s, valeurs, {}, null) };
-    const v = verifier(ctx, s, page, valeurs);
-    if (Object.keys(v.saisie.refus).length || v.erreur) return { code: 422, contenu: ecran(page, p, s, valeurs, v.saisie.refus, v.erreur) };
-    if (!v.saisie.changes.length) return { code: 200, contenu: ecran(page, p, s, valeurs, {}, 'Rien n’a changé.') };
-    if (action === 'verifier') return { code: 200, contenu: ecranVerifier(teteDe(page, p, s), s, v, valeurs, c.env.PAGE_COPIE === 'oui') };
+    if (corps.get('version') !== s.version) return { code: 409, contenu: ecran(page, ou, p, s, {}, {}, 'Un réglage ou le plan OTF a changé depuis l’ouverture de cette page. Voici les valeurs d’aujourd’hui : refaire le changement.') };
+    if (action === 'corriger') return { code: 200, contenu: ecran(page, ou, p, s, valeurs, {}, null) };
+    const v = verifier(ctx, s, page, valeurs, ou);
+    if (Object.keys(v.saisie.refus).length || v.erreur) return { code: 422, contenu: ecran(page, ou, p, s, valeurs, v.saisie.refus, v.erreur) };
+    if (!v.saisie.changes.length) return { code: 200, contenu: ecran(page, ou, p, s, valeurs, {}, 'Rien n’a changé.') };
+    if (action === 'verifier') return { code: 200, contenu: ecranVerifier(teteDe(page, ou, p, s), s, v, valeurs, c.env.PAGE_COPIE === 'oui') };
     try {
       const info = garder(ctx, s, v, p.nom);
       c.ecrire(masquer(`Page Réglages : version ${info.numero} enregistrée par ${p.nom} (${info.quoi.join(' ; ')}).`, c.env));
       return { aller: `./${page}?fait=${info.numero}` };
     } catch (x) {
       if (!(x instanceof ErreurDepot)) throw x;
-      return { code: 409, contenu: ecran(page, p, s, valeurs, {}, x.message) };
+      return { code: 409, contenu: ecran(page, ou, p, s, valeurs, {}, x.message) };
     }
   }
 
@@ -150,15 +151,18 @@ export function creerPage(porte: Porte, c: Contexte): Server {
       const [chemin, question] = (req.url ?? '/').split('?');
       const nom = chemin!.replace(/^\/+/, '');
       if (nom !== '' && !estPage(nom)) return simple(404, 'Page inconnue.');
+      const demande = new URLSearchParams(question ?? '');
+      const ou = nom === 'vannes' ? lireOu(demande.get('v')) : ({ sorte: 'liste' } as const);
+      if (!ou) return simple(404, 'Page inconnue.');
       const p = personne(porte, req.headers, c.env);
       const lire = req.method === 'GET' || req.method === 'HEAD';
       if (!lire && (req.method !== 'POST' || !estModifiable(nom))) return simple(405, 'Lecture seule.');
       if (!lire && !p.autorisee) return simple(403, 'Tu peux lire cette page, pas la modifier.');
       let code = 200;
       let m: Modification;
-      if (lire) m = pourLire(nom === '' ? 'accueil' : nom, p, new URLSearchParams(question ?? '').get('fait'));
+      if (lire) m = pourLire(nom === '' ? 'accueil' : nom, p, demande.get('fait'), ou);
       else {
-        const fait = await modifier(nom as PageModifiable, p, req);
+        const fait = await modifier(nom as PageModifiable, ou, p, req);
         if ('aller' in fait) return repondre(303, '', { Location: fait.aller });
         code = fait.code;
         m = { bas: `Connecté : ${p.nom}. Rien n’est envoyé à Solem depuis cette page.`, avant: '', contenu: fait.contenu };

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { parse, parseDocument } from 'yaml';
 import { chargerPlan } from '../src/otf/charger.ts';
-import { champs, lireSaisie, type PageModifiable } from '../src/page/champs.ts';
+import { champs, lireSaisie, type PageSimple } from '../src/page/champs.ts';
 import { culturesGardees, garder, lireService, verifier } from '../src/page/modifier.ts';
 import { CORPS_MAX, SUPERVISEUR, creerPage, personne } from '../src/page/serveur.ts';
 import { lireActuelle, versions } from '../src/reglages/depot.ts';
@@ -43,7 +43,7 @@ async function ferme(o: { pont?: boolean; migre?: boolean; plan?: boolean; zones
   return d;
 }
 const ctx = (racine: string) => ({ racine, env: ENV, maintenant: JEUDI });
-const essayer = (d: string, page: PageModifiable, changes: Record<string, string>) => {
+const essayer = (d: string, page: PageSimple, changes: Record<string, string>) => {
   const s = lireService(ctx(d));
   const valeurs = { ...Object.fromEntries(champs(page, s.reglages).map((c) => [c.id, c.texte])), ...changes };
   return { s, v: verifier(ctx(d), s, page, valeurs) };
@@ -106,7 +106,7 @@ describe('qui peut modifier', () => {
     expect((await demander('/sol', corps, 'text/plain')).code).toBe(415);
     expect((await demander('/sol', corps.replace('action=enregistrer', 'action=autre'))).code).toBe(400);
     expect((await demander('/sol', `${corps}&f.cible=1`)).code).toBe(400);
-    for (const p of ['/', '/vannes', '/programmes', '/cultures', '/versions']) expect([p, (await demander(p, corps)).code]).toEqual([p, 405]);
+    for (const p of ['/', '/programmes', '/cultures', '/versions']) expect([p, (await demander(p, corps)).code]).toEqual([p, 405]);
     await demander('/sol', `${corps}&x=${'a'.repeat(CORPS_MAX)}`).then((r) => expect(r.code).toBe(413), () => undefined);
     expect(versions(d)).toHaveLength(1);
   });

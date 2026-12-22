@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { isCollection, parse, parseDocument, stringify, type Document, type Node } from 'yaml';
+import { isCollection, isSeq, parse, parseDocument, stringify, type Document, type Node, type YAMLSeq } from 'yaml';
 import type { Source } from '../otf/source.ts';
 import { ErreurZones, estObjet } from '../zones/commun.ts';
 
@@ -206,6 +206,13 @@ function poserEcarts(doc: Document, chemin: Array<string | number>, avant: unkno
     for (const k of Object.keys(apres)) poserEcarts(doc, [...chemin, k], avant[k], apres[k]);
   } else if (Array.isArray(avant) && Array.isArray(apres) && avant.length === apres.length) {
     for (const i of apres.keys()) poserEcarts(doc, [...chemin, i], avant[i], apres[i]);
+  } else if (Array.isArray(avant) && Array.isArray(apres) && isSeq(doc.getIn(chemin, true)) && avant.length && apres.length) {
+    // Un élément de plus ou de moins : les autres gardent leurs commentaires.
+    let debut = 0;
+    while (debut < Math.min(avant.length, apres.length) && isDeepStrictEqual(avant[debut], apres[debut])) debut += 1;
+    let fin = 0;
+    while (fin < Math.min(avant.length, apres.length) - debut && isDeepStrictEqual(avant.at(-1 - fin), apres.at(-1 - fin))) fin += 1;
+    (doc.getIn(chemin, true) as YAMLSeq).items.splice(debut, avant.length - fin - debut, ...apres.slice(debut, apres.length - fin).map((x) => doc.createNode(x)));
   } else if (apres === null || typeof apres !== 'object') doc.setIn(chemin, apres);
   else {
     const ancien = doc.getIn(chemin, true) as Partial<Node> | undefined;

@@ -1,4 +1,4 @@
-# Essayer la page « Réglages » dans Home Assistant (sessions 9b et 9c)
+# Essayer la page « Réglages » dans Home Assistant (sessions 9b à 9d)
 
 L'application d'essai ne fait que servir la page : ni MQTT, ni OTF, ni Solem, aucun mot de passe. Ce qu'on y change change **sa copie** des réglages, pas l'arrosage. **Le pont reste dans son conteneur** ; ne pas l'arrêter.
 But de l'essai : savoir si la page s'ouvre bien dans HA, sur le téléphone et à distance, et si les écrans qui modifient sont clairs.
@@ -25,9 +25,10 @@ C'est une **copie du jour** : un réglage changé ensuite dans HA n'y est pas. L
 
 ## Modifier
 1. Configuration de l'application, `personnes_autorisees` : ajouter ton **nom d'utilisateur** HA (celui de la connexion, pas le nom affiché ; il est écrit en bas de chaque écran de la page). Redémarrer l'application. Liste vide : personne ne modifie.
-2. Ouvrir **Cette semaine**, **Types d'arrosage**, **Sol** ou **Saison**, changer une case, **Vérifier**. L'écran dit avant et après, les nouvelles alertes, et les vannes où l'effet n'est pas calculé.
+2. Ouvrir **Cette semaine**, **Vannes et zones**, **Types d'arrosage**, **Sol** ou **Saison**, changer une case, **Vérifier**. L'écran dit avant et après, les nouvelles alertes, et les vannes où l'effet n'est pas calculé.
 3. **Enregistrer** crée une version (écran Versions). **Corriger** ou **Annuler** ne changent rien.
 
+- **Vannes et zones** : ouvrir une vanne, puis au besoin « Planches à part ». « Où va l'eau : à relire » dit en toutes lettres ce qui change de place. Sans plan OTF (application d'essai), seuls les jardins et planches déjà déclarés sont proposés. Les stations se règlent encore dans `solem.yaml`.
 - L'effet est un calcul d'essai : sans pluie, ET0 de 5 mm par jour, une hypothèse. Dans l'application d'essai il n'y a pas de plan OTF : ni cultures, ni jours, seulement les minutes pour apporter 10 mm.
 - Avec `reglages: exemple`, la page montre l'effet mais n'enregistre rien. Avec `ferme` (copie importée), elle enregistre dans la copie.
 - Sur le PC, enregistrer demande la migration (`docs/MISE-EN-SERVICE.md`, § P). Ne pas modifier depuis le PC et dans HA en même temps.
