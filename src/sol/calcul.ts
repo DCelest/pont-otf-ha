@@ -51,6 +51,12 @@ export type JourBilan = {
   arrosage_mm: number;
 };
 
+/**
+ * Lot 27c-bis : l'eau déjà coulée le jour du calcul, de minuit à `jusqu_a` (le manque du bilan s'arrête au soir de la veille).
+ * `mm` `null` : pas connue, avec la raison.
+ */
+export type EauDuJour = { mm: number | null; raison: string | null; jusqu_a: string; ouvertures: Array<{ debut: string; fin: string; mm: number }> };
+
 export type BilanVanne = {
   vanne: string;
   type: 'serre' | 'plein_champ' | 'verger';
@@ -76,6 +82,8 @@ export type BilanVanne = {
   pluie_7j_mm: number | null;
   etm_7j_mm: number | null;
   jours: JourBilan[];
+  /** Lot 27c-bis ; absent : pas lue (jour du calcul à venir, bilan d'avant la 0.7.1). */
+  eau_du_jour?: EauDuJour;
   /** Erreur de calcul de cette vanne (entrée refusée par le moteur) ; les autres vannes continuent. */
   erreur: string | null;
 };

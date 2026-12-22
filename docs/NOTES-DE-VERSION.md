@@ -1,5 +1,12 @@
 # Notes de version
 
+## 0.7.1 (décembre 2026) : eau du jour, vrais départs, nuit de plus
+- **L'eau coulée après minuit compte.** Le bilan du sol s'arrête à la veille au soir. L'eau du jour du calcul, de minuit à maintenant (fin d'une nuit de vergers, arrosage à la main), est maintenant ôtée du manque de départ du plan. Attribut `arrosage_du_jour_mm` du capteur « manque ». Pas connue (vanne indisponible, historique non lu) : pas de proposition pour cette vanne, jamais 0.
+- **Vrais départs de Solem.** Le bilan regarde si une vanne était indisponible à l'heure d'un départ. Il prend maintenant les heures réelles, lues dans l'historique de `sensor.<programmateur>_programmation` (intégration Solem 0.12). HA ne les montre pas : heures de `config/solem.yaml`, et c'est dit dans les alertes. Autre nom de capteur : `capteur_programmation: sensor.…` dans le programme.
+- **Deux lectures de l'historique de HA** par calcul au lieu d'une (toujours `GET`, même jeton, même adresse).
+- **Chaîne de nuit trop longue en semaine** : une nuit de plus pour tous si elle suffit, une seule par semaine ; avant, rien n'était proposé.
+- Rien à changer dans la config.
+
 ## 0.7.0 (décembre 2026) : chaîne de nuit des vergers (montrée, pas envoyée)
 - **Chaîne de nuit**, seulement avec `choix_jours: pont` : nouveau bloc `enchainement: nuit` de `config/solem.yaml` (`debut`, `fin`, `marge_min`, `ordre`). Les vergers arrosent les mêmes nuits, l'un après l'autre ; le plus exigeant décide du nombre de nuits. Règles : `docs/PROPOSITION-7.md` § 3.2 et 3.3.
 - **Une nuit porte le nom de son soir.** Solem range un programme au jour de son heure de départ : un départ après minuit est donc écrit **le lendemain** (nuit du lundi, départ à 00:34 → mardi dans Solem). Jours et heures sont toujours calculés ensemble.

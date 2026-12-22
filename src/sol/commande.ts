@@ -2,7 +2,9 @@
 // journal donnees/bilan/, calcul par vanne avec le moteur commun, capteurs `manque` et `remplissage`.
 // Lancé le dimanche avec le plan de 18 h et à chaque appui sur « Recalculer le plan » (jamais chaque nuit), ou à la
 // main : `npm run bilan` (`--a-blanc`, en dev `--date=`). N'appelle aucun service de HA, ne commande aucune vanne :
-// le seul appel à HA est le GET de l'historique (liste blanche, src/sol/historique-ha.ts).
+// les seuls appels à HA sont les GET de l'historique (liste blanche, src/sol/historique-ha.ts).
+// Lot 27c-bis : le jour du calcul est lu aussi, de minuit à maintenant (jamais écrit dans le journal), et les départs
+// viennent des programmes réels de Solem quand HA les montre, sinon de config/solem.yaml.
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -10,7 +12,7 @@ import type { ResultatKc, Zones } from '../kc/calcul.ts';
 import { aujourdhui, cheminConfig } from '../kc/commande.ts';
 import { lireMeteo, lireSourceMeteo, type Meteo, type RequeteMeteo } from '../meteo/client.ts';
 import { lireSource } from '../otf/source.ts';
-import type { Solem } from '../plan/solem.ts';
+import { capteurProgrammation, type Solem } from '../plan/solem.ts';
 import { lireReglagesMqtt, publier } from '../publication/mqtt.ts';
 import { ecrireJournal, masquer } from '../publication/suivi.ts';
 import { lireEnvironnement, type Environnement } from '../publication/sujets.ts';
@@ -19,10 +21,10 @@ import { bornesDuJour } from '../repris/moteur/moteur-hydrique.mjs';
 import type { Appel } from '../zones/commandes.ts';
 import { lireYaml } from '../zones/commun.ts';
 import { intensiteVanne } from '../zones/intensite.ts';
-import { arrosagesDesJours, type ArrosagesJour } from './arrosages.ts';
+import { arrosagesDesJours, departsReels, type ArrosagesJour } from './arrosages.ts';
 import { bilanEnErreur, calculerBilanSol, jeuDuSol, type BilanSol } from './calcul.ts';
 import { validerSol } from './config.ts';
-import { lireHistorique, lireSourceHistorique, type RequeteHa } from './historique-ha.ts';
+import { lireHistorique, lireProgrammes, lireSourceHistorique, type RequeteHa } from './historique-ha.ts';
 import { ajouterAuJournal, fusionner, lireDebutSuivi, lireJour, retenirDebutSuivi, type JourJournal, type Sources, type VanneJournal } from './journal.ts';
 import { fichierBilanPublie, messagesBilan } from './messages.ts';
 
@@ -94,15 +96,32 @@ export async function preparerBilanSol(d: DemandeBilan): Promise<BilanSol> {
       meteo = await lireMeteo({ source: sourceMeteo, env: d.env, racine: d.racine, maintenant: d.maintenant, ...(d.fetchMeteo ? { fetchImpl: d.fetchMeteo } : {}) }).catch(() => null);
     }
     if (meteo === null) alertes.push('Météo non lue : ET0 et pluie des jours relus inconnues (ou gardées d’une relecture d’avant).');
-    const historique = await lireHistorique({
-      source: sourceHa, env: d.env, racine: d.racine, entites: zones.vannes.map((x) => x.entite),
-      debut: new Date(bornesDuJour(relus[0]!).debut), fin: new Date(bornesDuJour(relus.at(-1)!).fin), ...(d.fetchHa ? { fetchImpl: d.fetchHa } : {}),
-    });
+    // Lot 27c-bis : le jour du calcul aussi, jusqu'à maintenant (rien de plus si ce jour n'est pas commencé : date de dev).
+    const jourMeme = bornesDuJour(d.date);
+    const finLecture = Math.min(Math.max(d.maintenant.getTime(), jourMeme.debut), jourMeme.fin);
+    const luAujourdhui = finLecture > jourMeme.debut;
+    const demande = {
+      source: sourceHa, env: d.env, racine: d.racine, debut: new Date(bornesDuJour(relus[0]!).debut), fin: new Date(finLecture),
+      ...(d.fetchHa ? { fetchImpl: d.fetchHa } : {}),
+    };
+    const historique = await lireHistorique({ ...demande, entites: zones.vannes.map((x) => x.entite) });
     if (historique.message) alertes.push(historique.message);
+    // Les programmes réels de Solem. Vannes pas lues (jeton, réseau) : ne pas appeler une seconde fois.
+    const programmesSuivis = d.entrees.solem?.programmes ?? [];
+    const capteurs = [...new Set(programmesSuivis.flatMap((p) => capteurProgrammation(p) ?? []))];
+    const programmesLus = historique.statut === 'lu' && capteurs.length ? await lireProgrammes({ ...demande, entites: capteurs }) : null;
+    const reelsDe = (p: Solem['programmes'][number], jour: string) => departsReels(programmesLus?.[capteurProgrammation(p) ?? ''], p.programme, jour);
+    if (sourceHa === 'vrai' && historique.statut === 'lu') {
+      const jours = luAujourdhui ? [...relus, d.date] : relus;
+      const partiels = programmesSuivis.filter((p) => jours.some((j) => reelsDe(p, j) === null));
+      if (partiels.length) {
+        alertes.push(`Pour information : départs réels de Solem pas lus dans HA pour tous les jours (${partiels.map((p) => `${capteurProgrammation(p) ?? p.interrupteur} « ${p.programme} »`).join(', ')}) ; ces jours-là, les départs de config/solem.yaml servent.`);
+      }
+    }
 
     // Kc de chaque jour relu (plan OTF gardé) ; un jour qui échoue : Kc inconnus ce jour-là.
     const kc = new Map<string, ResultatKc | null>();
-    for (const jour of relus) {
+    for (const jour of luAujourdhui ? [...relus, d.date] : relus) {
       try {
         kc.set(jour, kcDuJour(jour));
       } catch {
@@ -116,8 +135,8 @@ export async function preparerBilanSol(d: DemandeBilan): Promise<BilanSol> {
     for (const vz of zones.vannes) {
       const p = programme(vz.entite);
       arrosages.set(vz.entite, arrosagesDesJours({
-        etats: historique.vannes[vz.entite], nonLu: historique.statut === 'lu' ? null : (historique.message ?? 'historique de HA non lu'), jours: relus,
-        ouvertureMaxMin: p?.ouverture_max_min ?? sol.ouverture_max_min, indisponibleMaxMin: sol.indisponible_max_min, departs: p && !p.departs_absents ? p.departs : null,
+        etats: historique.vannes[vz.entite], nonLu: historique.statut === 'lu' ? null : (historique.message ?? 'historique de HA non lu'), jours: luAujourdhui ? [...relus, d.date] : relus, finLecture,
+        ouvertureMaxMin: p?.ouverture_max_min ?? sol.ouverture_max_min, indisponibleMaxMin: sol.indisponible_max_min, departs: p && !p.departs_absents ? p.departs : null, reels: (jour) => (p ? reelsDe(p, jour) : null),
         intensite: (jour) => intensiteVanne(vz, zones.systemes[systemeDuJour(vz.entite, vz.systeme, jour)] ?? null),
       }));
     }
@@ -156,6 +175,14 @@ export async function preparerBilanSol(d: DemandeBilan): Promise<BilanSol> {
       historique: { source: historique.source, statut: historique.statut, message: historique.message },
       source_meteo: meteo ? sourcePluie(meteo) : null,
     });
+    if (luAujourdhui) {
+      for (const v of bilan.vannes) {
+        const a = arrosages.get(v.vanne)?.[d.date];
+        if (!a) continue;
+        const ouvertures = a.ouvertures.flatMap((o) => (o.mm === null ? [] : [{ debut: o.debut, fin: o.fin, mm: o.mm }]));
+        v.eau_du_jour = { mm: a.connus ? ouvertures.reduce((t, o) => t + o.mm, 0) : null, raison: a.raison, jusqu_a: new Date(finLecture).toISOString(), ouvertures };
+      }
+    }
     bilan.alertes.unshift(...alertes);
     return bilan;
   } catch (e) {
@@ -177,7 +204,7 @@ export function lignesBilan(b: BilanSol, detail: boolean): string[] {
     for (const v of b.vannes) {
       if (v.erreur) lignes.push(`  ${v.vanne} : erreur (${v.erreur})`);
       else if (v.manque_mm === null) lignes.push(`  ${v.vanne} : manque inconnu${v.raison_inconnu ? ` (${v.raison_inconnu.texte}${v.raison_inconnu.date ? ` le ${v.raison_inconnu.date}` : ''}${v.raison_inconnu.detail ? `, ${v.raison_inconnu.detail}` : ''})` : ''}`);
-      else lignes.push(`  ${v.vanne} : manque ${mm(v.manque_mm)} au soir du ${v.soir_du}, remplissage ${Math.round(v.remplissage_pct ?? 0)} % (RU ${v.ru_mm} mm, RAW ${v.raw_mm} mm) ; 7 j : ETM ${mm(v.etm_7j_mm)}, pluie ${mm(v.pluie_7j_mm)}, arrosage ${mm(v.arrosage_7j_mm)}`);
+      else lignes.push(`  ${v.vanne} : manque ${mm(v.manque_mm)} au soir du ${v.soir_du}, remplissage ${Math.round(v.remplissage_pct ?? 0)} % (RU ${v.ru_mm} mm, RAW ${v.raw_mm} mm) ; 7 j : ETM ${mm(v.etm_7j_mm)}, pluie ${mm(v.pluie_7j_mm)}, arrosage ${mm(v.arrosage_7j_mm)}${v.eau_du_jour ? ` ; aujourd'hui : arrosage ${mm(v.eau_du_jour.mm)}${v.eau_du_jour.raison ? ` (${v.eau_du_jour.raison})` : ''}` : ''}`);
     }
   }
   for (const a of b.alertes) lignes.push(`Alerte (bilan) : ${a}`);

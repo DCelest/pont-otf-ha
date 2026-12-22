@@ -6,12 +6,12 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { preparerPlanDetail } from '../src/plan/commande.ts';
 import { sujetPermis, lireEnvironnement } from '../src/publication/sujets.ts';
-import { arrosagesDesJours, instantParis } from '../src/sol/arrosages.ts';
+import { arrosagesDesJours, departsReels, instantParis } from '../src/sol/arrosages.ts';
 import { calculerBilanSol, jeuDuSol, type EntreeBilan } from '../src/sol/calcul.ts';
 import { commandeBilan, lignesBilan, preparerBilanSol, retenirBilanPublie } from '../src/sol/commande.ts';
 import { reserveUtile, validerSol, type ConfigSol } from '../src/sol/config.ts';
 import {
-  adresseHistorique, adresseHistoriquePermise, lireHistorique, lireReponseHistorique, lireSourceHistorique, restreindre, type RequeteHa,
+  adresseHistorique, adresseHistoriquePermise, lireHistorique, lireProgrammes, lireReponseHistorique, lireReponseProgrammes, lireSourceHistorique, restreindre, type RequeteHa,
 } from '../src/sol/historique-ha.ts';
 import { ajouterAuJournal, dossierBilan, fusionner, lireJour, type JourJournal, type VanneJournal } from '../src/sol/journal.ts';
 import { EXPIRE_BILAN_S, messagesBilan, messagesBilanPublie } from '../src/sol/messages.ts';
@@ -514,6 +514,125 @@ describe('bilan sur le faux plan (dev)', () => {
     expect(lignes.at(-1)).toBe("À blanc : rien n'a été envoyé ni écrit dans donnees/.");
     expect(existsSync(path.join(d, 'donnees', 'bilan'))).toBe(false);
     await expect(commandeBilan({ racine: d, env: { ...ENV_DEV, SOURCE_HA_HISTORIQUE: 'vrai' }, args: ['--a-blanc', '--date=2027-06-13'], ecrire: () => {} })).rejects.toThrow('--date');
+  });
+});
+
+// ---------- lot 27c-bis : programmes réels de Solem, eau du jour du calcul ----------
+
+const P = (plus: Record<string, unknown> = {}) => ({ id: 1, name: 'Nuit', index: 0, enabled: true, type: 'weekly', days: ['mon', 'thu'], start_times: ['22:00'], durations: { 5: 77 }, ...plus });
+const etatP = (instant: string, programs: unknown) => ({ entity_id: 'sensor.poiriers_programmation', state: 'x', last_changed: '2027-06-01T00:00:00+00:00', last_updated: instant, attributes: { programs } });
+const lus = (...etats: unknown[]) => lireReponseProgrammes([etats], ['sensor.poiriers_programmation'])['sensor.poiriers_programmation'];
+
+describe('programmes réels de Solem (lot 27c-bis)', () => {
+  const AVANT = '2027-06-06T22:00:00+00:00'; // lundi 07/06 à minuit
+  it('adresse : entités sensor.* seulement, attributs demandés, tous les changements ; les deux listes blanches ne se mélangent pas', () => {
+    const u = adresseHistorique(HA, DEBUT, FIN, ['sensor.poiriers_programmation'], 'programmes')!;
+    expect([...u.searchParams.keys()]).toEqual(['filter_entity_id', 'end_time', 'significant_changes_only']);
+    expect(u.searchParams.get('significant_changes_only')).toBe('0');
+    expect([adresseHistoriquePermise(u, HA, 'programmes'), adresseHistoriquePermise(u, HA)]).toEqual([true, false]);
+    const vannes = adresseHistorique(HA, DEBUT, FIN, ['valve.a'])!;
+    expect(adresseHistoriquePermise(vannes, HA, 'programmes')).toBe(false);
+    expect(adresseHistoriquePermise(adresseHistorique(HA, DEBUT, FIN, ['person.x'], 'programmes')!, HA, 'programmes')).toBe(false);
+  });
+  it('jours de la semaine : 22:00 lundi et jeudi, rien mardi ; désactivé (ou tout à 0 min) : aucun départ', () => {
+    expect(['2027-06-07', '2027-06-08', '2027-06-10'].map((d) => departsReels(lus(etatP(AVANT, [P()])), 'Nuit', d))).toEqual([['22:00'], [], ['22:00']]);
+    expect(departsReels(lus(etatP(AVANT, [P({ enabled: false })])), 'Nuit', '2027-06-07')).toEqual([]);
+    expect(departsReels(lus(etatP(AVANT, [P({ days: [] })])), 'Nuit', '2027-06-07')).toEqual([]);
+  });
+  it('jours pairs, impairs (31 compris ou non), tous les N jours (peut-être chaque jour)', () => {
+    const vieux = '2027-05-01T00:00:00+00:00';
+    const pour = (type: string, d: string) => departsReels(lus(etatP(vieux, [P({ type, days: undefined })])), 'Nuit', d);
+    expect([pour('even_days', '2027-06-08'), pour('even_days', '2027-06-07'), pour('odd_days', '2027-05-31'), pour('odd_days_not_31', '2027-05-31')]).toEqual([['22:00'], [], ['22:00'], []]);
+    expect(pour('interval', '2027-06-08')).toEqual(['22:00']);
+    expect(pour('nouveau_type', '2027-06-08')).toBeNull();
+  });
+  it('heures changées à midi : l\'ancienne le matin, la nouvelle le soir ; une heure ajoutée après coup ne compte pas', () => {
+    const l = lus(etatP(AVANT, [P({ start_times: ['06:00', '23:00'] })]), etatP('2027-06-07T10:00:00+00:00', [P({ start_times: ['07:00', '21:00'] })]));
+    expect(departsReels(l, 'Nuit', '2027-06-07')).toEqual(['06:00', '21:00']);
+  });
+  it('pas connu : jour d\'avant la première lecture, programme introuvable, en double ou renommé', () => {
+    const l = lus(etatP('2027-06-08T10:00:00+00:00', [P()]));
+    expect([departsReels(l, 'Nuit', '2027-06-08'), departsReels(l, 'Nuit', '2027-06-10')]).toEqual([null, ['22:00']]);
+    expect([departsReels(l, 'nuit', '2027-06-10'), departsReels(undefined, 'Nuit', '2027-06-10'), departsReels(lus(etatP(AVANT, [P(), P()])), 'Nuit', '2027-06-07')]).toEqual([null, null, null]);
+  });
+  it('capteur indisponible au milieu : les programmes lus avant valent toujours ; heure illisible : programme ignoré', () => {
+    const l = lus(etatP(AVANT, [P()]), { ...etatP('2027-06-09T10:00:00+00:00', undefined), state: 'unavailable', attributes: {} });
+    expect(departsReels(l, 'Nuit', '2027-06-10')).toEqual(['22:00']);
+    expect(departsReels(lus(etatP(AVANT, [P({ start_times: ['25:00'] })])), 'Nuit', '2027-06-07')).toBeNull();
+  });
+  it('lecture : 401, réseau ou réponse illisible → null (la config sert) ; faux fichier absent → null', async () => {
+    const d = { source: 'vrai' as const, env: { HA_URL: HA, HA_JETON: JETON }, racine: racine(), entites: ['sensor.poiriers_programmation'], debut: DEBUT, fin: FIN };
+    expect(await lireProgrammes({ ...d, fetchImpl: async () => ({ ok: false, status: 401, json: async () => [] }) })).toBeNull();
+    expect(await lireProgrammes({ ...d, fetchImpl: async () => { throw new Error('non'); } })).toBeNull();
+    expect(await lireProgrammes({ ...d, fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({}) }) })).toBeNull();
+    expect(await lireProgrammes({ ...d, source: 'faux' })).toBeNull();
+  });
+});
+
+describe('jour du calcul et départs réels dans les arrosages (lot 27c-bis)', () => {
+  const base = { nonLu: null, ouvertureMaxMin: 240, indisponibleMaxMin: 120, intensite: () => 9, departs: { heures: ['09:00'], jours: 'tous' as const } };
+  const ferme = { etat: 'closed', instant: '2027-06-11T22:00:00.000Z' };
+  it('nuit à cheval sur minuit, calcul à 07:00 : 26 min samedi (3,9 mm), 74 min dimanche (11,1 mm), ouverture mesurée en entier', () => {
+    const etats = [ferme, { etat: 'open', instant: '2027-06-12T21:34:00.000Z' }, { etat: 'closed', instant: '2027-06-12T23:14:00.000Z' }];
+    const r = arrosagesDesJours({ ...base, etats, jours: ['2027-06-12', '2027-06-13'], finLecture: Date.parse('2027-06-13T05:00:00Z') });
+    proche(r['2027-06-12']!.ouvertures[0]!.mm, 3.9);
+    proche(r['2027-06-13']!.ouvertures[0]!.mm, 11.1);
+  });
+  it('départ de 09:00 pas encore passé à 07:00 : une vanne indisponible à l\'instant ne rend pas ce jour inconnu ; à 10:00, si', () => {
+    const etats = [ferme, { etat: 'unavailable', instant: '2027-06-13T04:30:00.000Z' }];
+    const a = (fin: string) => arrosagesDesJours({ ...base, etats, jours: ['2027-06-12', '2027-06-13'], finLecture: Date.parse(fin) })['2027-06-13']!;
+    expect(a('2027-06-13T05:00:00Z')).toMatchObject({ connus: true, ouvertures: [] });
+    expect(a('2027-06-13T08:00:00Z')).toMatchObject({ connus: false, raison: 'indisponible au départ de 09:00' });
+  });
+  it('vanne ouverte au moment du calcul : l\'eau coulée jusque-là', () => {
+    const etats = [ferme, { etat: 'open', instant: '2027-06-13T04:40:00.000Z' }];
+    const r = arrosagesDesJours({ ...base, etats, jours: ['2027-06-12', '2027-06-13'], finLecture: Date.parse('2027-06-13T05:00:00Z') });
+    proche(r['2027-06-13']!.ouvertures[0]!.mm, 3);
+  });
+  it('indisponible 20 min à 09:00 (config) mais le vrai départ est à 11:00 : jour connu ; et l\'inverse : inconnu', () => {
+    const jour = '2027-06-12';
+    const coupure = (de: string, a: string) => [ferme, { etat: 'unavailable', instant: `${jour}T${de}:00.000Z` }, { etat: 'closed', instant: `${jour}T${a}:00.000Z` }];
+    const lire = (etats: Array<{ etat: string; instant: string }>, reels: string[] | null) => arrosagesDesJours({ ...base, etats, jours: [jour], reels: () => reels })[jour]!;
+    expect(lire(coupure('06:50', '07:10'), null).raison).toBe('indisponible au départ de 09:00');
+    expect(lire(coupure('06:50', '07:10'), ['11:00']).connus).toBe(true);
+    expect(lire(coupure('08:50', '09:10'), ['11:00']).raison).toBe('indisponible au départ de 11:00');
+    expect(lire(coupure('06:50', '07:10'), []).connus).toBe(true);
+  });
+  it('bilan complet : deux GET permis (vannes, programmes) jusqu\'à l\'heure du calcul ; eau du jour hors du journal ; heure réelle utilisée', async () => {
+    const d = racine();
+    const appels: URL[] = [];
+    const entrees = await entreesFaux(d);
+    const champ2 = entrees.solem!.programmes.find((p) => p.stations.some((s) => s.vanne === 'valve.exemple_champ_2'))!;
+    const capteur = champ2.interrupteur.replace('switch.', 'sensor.').replace('_arrosage_active', '_programmation');
+    const reponse = (JSON.parse(readFileSync(path.join(d, 'exemples', 'ha-historique-faux', 'history.json'), 'utf8')) as { reponse: Array<Array<Record<string, string>>> }).reponse;
+    reponse.find((l) => l[0]!.entity_id === 'valve.exemple_serre_1')!.push({ state: 'open', last_changed: '2027-06-13T01:00:00+00:00' }, { state: 'closed', last_changed: '2027-06-13T01:30:00+00:00' });
+    const b = await preparerBilanSol({
+      racine: d, env: { ...ENV_DEV, SOURCE_HA_HISTORIQUE: 'vrai', HA_URL: HA, HA_JETON: JETON }, date: '2027-06-13', maintenant: new Date('2027-06-13T05:00:00Z'), entrees, aBlanc: false,
+      fetchHa: async (u) => {
+        appels.push(u);
+        const programmes = [[{ entity_id: capteur, state: 'x', last_updated: '2027-06-01T00:00:00+00:00', attributes: { programs: [P({ name: champ2.programme, days: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], start_times: ['20:00'] })] } }]];
+        return { ok: true, status: 200, json: async () => (u.searchParams.get('filter_entity_id')!.startsWith('sensor.') ? programmes : reponse) };
+      },
+    });
+    expect(appels.map((u) => u.searchParams.get('end_time'))).toEqual(['2027-06-13T05:00:00.000Z', '2027-06-13T05:00:00.000Z']);
+    expect([adresseHistoriquePermise(appels[0]!, HA), adresseHistoriquePermise(appels[1]!, HA, 'programmes')]).toEqual([true, true]);
+    // 30 min à 14 mm/h, le jour du calcul : pas dans le manque de la veille, dit à part.
+    const serre = b.vannes.find((v) => v.vanne === 'valve.exemple_serre_1')!;
+    proche(serre.eau_du_jour!.mm, 7);
+    proche(serre.arrosage_7j_mm, 19.6);
+    const sources = { otf: 'faux', meteo: 'faux', historique: 'vrai' } as const;
+    expect(lireJour(d, sources, '2027-06-13')).toBeNull();
+    // Champ 2 : indisponible à 09:30 (heure de la config), mais Solem partait à 20:00 : le jour est connu.
+    expect(lireJour(d, sources, '2027-06-10')!.vannes['valve.exemple_champ_2']!.arrosages.connus).toBe(true);
+    // Les autres programmes ne sont pas lus : la config sert, et c'est dit.
+    expect(b.alertes.some((a) => a.startsWith('Pour information : départs réels de Solem pas lus') && !a.includes(`${capteur} « ${champ2.programme} »`))).toBe(true);
+    const etat = JSON.parse(messagesBilan(lireEnvironnement('dev'), b).etats.find((m) => m.sujet.includes('exemple_serre_1'))!.charge) as Record<string, unknown>;
+    expect(etat.arrosage_du_jour_mm).toBe(7);
+  });
+  it('jour du calcul pas commencé (date de dev à venir) : rien lu de plus, pas d\'eau du jour', async () => {
+    const d = racine();
+    const b = await preparerBilanSol({ racine: d, env: ENV_DEV, date: '2027-06-13', maintenant: new Date('2026-12-22T08:00:00Z'), entrees: await entreesFaux(d), aBlanc: true });
+    expect(b.vannes.every((v) => v.eau_du_jour === undefined)).toBe(true);
   });
 });
 

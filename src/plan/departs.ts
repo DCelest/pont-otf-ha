@@ -1,5 +1,5 @@
-// Départs d'un programme Solem dans une période (lot 19, GB). HA ne lit ni les jours ni les heures des
-// programmes : le maraîcher les déclare dans config/solem.yaml (docs/PROPOSITION-6.md § 3.3).
+// Départs d'un programme Solem dans une période (lot 19, GB). Le plan ne lit ni les jours ni les heures
+// des programmes : le maraîcher les déclare dans config/solem.yaml (docs/PROPOSITION-6.md § 3.3).
 import { daysFromTo } from '../repris/dates.ts';
 
 export const JOURS_SEMAINE = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'] as const;

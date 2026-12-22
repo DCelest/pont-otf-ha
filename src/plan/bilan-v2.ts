@@ -39,13 +39,13 @@ export type Depart = { dr_mm: number | null; remplissage_pct: number | null; rai
 
 /**
  * Manque de départ (Dr au soir de la veille du premier jour visé) : le manque du bilan, projeté sur les jours qui
- * séparent le bilan du plan (le dimanche du calcul de 18 h), **sans arrosage compté** (petite surestimation, côté
- * prudent, § 3.2). Manque du bilan inconnu ou jour de l'écart inconnu : `null` et la raison.
+ * séparent le bilan du plan (le dimanche du calcul de 18 h), avec les arrosages déjà coulés ce jour-là (lot 27c-bis ; pas
+ * lus : aucun, petite surestimation, côté prudent, § 3.2). Manque du bilan inconnu ou jour de l'écart inconnu : `null` et la raison.
  */
-export function manqueDeDepart(drBilan: number | null, sol: SolSuivi | null, ecart: JourProjete[], jeu: JeuDeReglages): Depart {
+export function manqueDeDepart(drBilan: number | null, sol: SolSuivi | null, ecart: JourProjete[], jeu: JeuDeReglages, arrosages: ArrosageDuJour[] = []): Depart {
   if (drBilan === null || sol === null) return { dr_mm: null, remplissage_pct: null, raison: 'manque du sol inconnu (bilan)' };
   if (!ecart.length) return { dr_mm: drBilan, remplissage_pct: 100 * (1 - drBilan / sol.ru_mm), raison: null };
-  const s = projeter(drBilan, sol, ecart, [], jeu).at(-1)!;
+  const s = projeter(drBilan, sol, ecart, arrosages, jeu).at(-1)!;
   if (!s.connu || s.dr_mm === null) return { dr_mm: null, remplissage_pct: null, raison: `manque inconnu le ${s.date} (${s.raison_inconnu?.detail ?? s.raison_inconnu?.code ?? 'jour inconnu'})` };
   return { dr_mm: s.dr_mm, remplissage_pct: s.pct_plein, raison: null };
 }
@@ -88,7 +88,8 @@ export type Verification = {
 };
 
 /**
- * Rejoue l'écart (sans arrosage) puis les jours visés avec les arrosages proposés, depuis le manque du bilan.
+ * Rejoue l'écart puis les jours visés avec les arrosages donnés (proposés, et déjà coulés le jour du calcul), depuis le
+ * manque du bilan.
  * Le plan ne change pas tout seul : la vérification dit seulement si le manque dépasserait la RAW (« plan juste »).
  */
 export function verifier(drBilan: number, sol: SolSuivi, ecart: JourProjete[], semaine: JourProjete[], arrosages: ArrosageDuJour[], jeu: JeuDeReglages): Verification {

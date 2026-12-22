@@ -159,6 +159,29 @@ describe('choix des nuits', () => {
     expect(r.refus).toBe("plus de nuit disponible d'ici dimanche, besoin non couvert");
     expect(r.alertes).toEqual([expect.stringContaining('besoin non couvert')]);
   });
+  // Lot 27c-bis : 4 programmes, une nuit à venir (jeudi) ; 13 mm à 6 mm/h = 130 min chacun, 520 min pour 450.
+  const quatre = (besoin: number, plus: Partial<ProgrammePont> = {}) => ['A', 'B', 'C', 'D'].map((c) => prog(c, besoin, { jours_gardes: ['lundi', 'jeudi'], ...plus }));
+  it('mercredi, chaîne trop longue pour la nuit : une nuit ajoutée pour tous (520 → 260 min), dite', () => {
+    const r = choisir(quatre(13), RESTE);
+    expect(['A', 'D'].map((c) => nuitsDe(r, c))).toEqual([['lundi', 'jeudi', 'samedi'], ['lundi', 'jeudi', 'samedi']]);
+    expect([r.refus, r.durees.get('A')!.get(5), r.departs.get('D')]).toEqual([null, 65, 1320 + 3 * 65]);
+    expect(r.etats.get('A')!.pourquoi).toBe('nuits du plan de la semaine, plus samedi (chaîne trop longue pour la nuit)');
+    expect(r.alertes).toEqual([expect.stringContaining('nuit de samedi ajoutée')]);
+  });
+  it('450 min pile en semaine : aucune nuit ajoutée', () => {
+    expect(nuitsDe(choisir(quatre(15).slice(0, 3), RESTE), 'A')).toEqual(['lundi', 'jeudi']);
+  });
+  it('nuit déjà ajoutée cette semaine, ou une nuit de plus qui ne suffit pas (2 × 600 min) : refus, rien d\'annoncé comme ajouté', () => {
+    const deja = choisir(quatre(13, { jour_deja_ajoute: true }), RESTE);
+    expect(deja.refus).toBe('la chaîne de nuit durerait 520 min, 450 au plus de 22:00 à 05:30, avec les nuits déjà choisies pour la semaine');
+    const trop = choisir(quatre(24, { minutes_max: 240 }), RESTE);
+    expect(trop.refus).toBe('la chaîne de nuit durerait 960 min, 450 au plus de 22:00 à 05:30, même avec une nuit de plus que celles de la semaine');
+    for (const r of [deja, trop]) expect([r.departs.size, r.alertes.filter((a) => a.includes('ajoutée')).length]).toEqual([0, 0]);
+  });
+  it('nuit déjà ajoutée pour un besoin au plafond, et toujours trop longue : pas une seconde', () => {
+    // 40 mm : 150 min au plafond × 4 = 600 min, même à 2 nuits.
+    expect(choisir(quatre(40), RESTE).refus).toContain('600 min');
+  });
 });
 
 // ---------- le plan entier ----------
@@ -316,6 +339,36 @@ const bilan = (date: string, soir: string, manque: number): BilanSol => ({
   })),
 });
 describe('avec le bilan du sol', () => {
+  const avecEau = (b: BilanSol, eau: Partial<NonNullable<BilanSol['vannes'][number]['eau_du_jour']>>): BilanSol => ({
+    ...b, vannes: b.vannes.map((v) => ({ ...v, eau_du_jour: { mm: 0, raison: null, jusqu_a: b.calcule_le, ouvertures: [], ...eau } })),
+  });
+  it('lot 27c-bis, dimanche 18 h : la fin de la nuit de samedi a coulé après minuit (6 mm), ôtée du départ et du besoin', () => {
+    const o = { debut: '2027-06-12T22:34:00.000Z', fin: '2027-06-12T23:14:00.000Z', mm: 6 }; // 00:34 → 01:14 le dimanche
+    const sans = plan({ bilan: bilan('2027-06-13', '2027-06-12', 36) });
+    const avec = plan({ bilan: avecEau(bilan('2027-06-13', '2027-06-12', 36), { mm: 6, ouvertures: [o] }) });
+    expect([vanne(sans, 'valve.pruniers').manque_depart_mm, vanne(avec, 'valve.pruniers').manque_depart_mm]).toEqual([expect.closeTo(40, 6), expect.closeTo(34, 6)]);
+    expect(vanne(sans, 'valve.pruniers').besoin_mm! - vanne(avec, 'valve.pruniers').besoin_mm!).toBeCloseTo(6, 6);
+    // La vérification part du même manque : lundi soir, 34 + 4, pruniers arrosés après minuit.
+    expect(vanne(avec, 'valve.pruniers').manque_prevu_mm![0]).toBeCloseTo(38, 6);
+    expect(vanne(avec, 'valve.pruniers').eau_du_jour_mm).toBe(6);
+  });
+  it('lot 27c-bis, recalcul du mercredi 7 h : la période commence ce jour, 6 mm coulés après minuit ôtés une seule fois', () => {
+    const o = { debut: '2027-06-15T22:34:00.000Z', fin: '2027-06-15T23:14:00.000Z', mm: 6 };
+    const faire = (b: BilanSol) => plan({ type: 'mercredi', date: '2027-06-16', heure: '07:00', plansDeLaSemaine: [plan()], bilan: b });
+    const sans = vanne(faire(bilan('2027-06-16', '2027-06-15', 60)), 'valve.pruniers');
+    const avec = vanne(faire(avecEau(bilan('2027-06-16', '2027-06-15', 60), { mm: 6, ouvertures: [o] })), 'valve.pruniers');
+    expect([sans.manque_depart_mm, avec.manque_depart_mm]).toEqual([60, 54]);
+    expect(sans.besoin_mm! - avec.besoin_mm!).toBeCloseTo(6, 6);
+    // Mercredi soir : 60 + 4 (ETM) − 5 (pluie prévue × 0,5) − 6.
+    expect(avec.manque_prevu_mm![0]).toBeCloseTo(53, 6);
+  });
+  it('lot 27c-bis : eau du jour inconnue, manque de départ inconnu (jamais 0) ; plus d\'eau que de manque : 0, pas négatif', () => {
+    const inconnue = vanne(plan({ bilan: avecEau(bilan('2027-06-13', '2027-06-12', 36), { mm: null, raison: 'indisponible au départ de 00:34' }) }), 'valve.pruniers');
+    expect([inconnue.raison, inconnue.manque_depart_mm, inconnue.raison_manque]).toEqual(['manque_inconnu', null, 'arrosage du jour inconnu (indisponible au départ de 00:34)']);
+    const o = { debut: '2027-06-15T22:34:00.000Z', fin: '2027-06-15T23:14:00.000Z', mm: 6 };
+    const p = plan({ type: 'mercredi', date: '2027-06-16', heure: '07:00', plansDeLaSemaine: [plan()], bilan: avecEau(bilan('2027-06-16', '2027-06-15', 2), { mm: 6, ouvertures: [o] }) });
+    expect(vanne(p, 'valve.pruniers').manque_depart_mm).toBe(0);
+  });
   it('l\'eau est comptée le jour où elle coule : pour le départ de 00:34, le manque baisse mardi soir, pas lundi', () => {
     // 36 + 4 (dimanche) = 40 = cible : besoin 23 mm ; 77 min à 9 mm/h = 11,55 mm par nuit.
     const p = plan({ bilan: bilan('2027-06-13', '2027-06-12', 36) });

@@ -39,6 +39,9 @@ function etatBilanVanne(env: Environnement, b: BilanSol, v: BilanVanne): Message
     arrosage_7j_mm: arrondi(v.arrosage_7j_mm),
     pluie_7j_mm: arrondi(v.pluie_7j_mm),
     etm_7j_mm: arrondi(v.etm_7j_mm),
+    // Lot 27c-bis : l'eau d'aujourd'hui, de minuit au calcul ; le manque ci-dessus est celui de la veille au soir.
+    arrosage_du_jour_mm: arrondi(v.eau_du_jour?.mm ?? null),
+    arrosage_du_jour_raison: v.eau_du_jour?.raison ?? null,
     historique_ha: b.historique ? (b.historique.statut === 'lu' ? `lu (${b.historique.source})` : b.historique.message) : null,
     calcule_le: b.calcule_le,
     date_du_calcul: b.date_du_calcul,

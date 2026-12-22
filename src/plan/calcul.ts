@@ -102,6 +102,8 @@ export type VannePlan = {
   remplissage_depart_pct: number | null;
   /** Pourquoi le manque de départ est inconnu. */
   raison_manque: string | null;
+  /** Lot 27c-bis : eau déjà coulée le jour du calcul (mm), ôtée du manque de départ ; absent : pas lue. */
+  eau_du_jour_mm?: number | null;
   ru_mm: number | null;
   raw_mm: number | null;
   cible_mm: number | null;
@@ -343,7 +345,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
   };
   /**
    * Les jours entre le soir du bilan et le premier jour visé (le dimanche du calcul de 18 h ; aucun le mercredi),
-   * projetés sans arrosage. Le suivi qui commence aujourd'hui part du matin du jour du calcul. `null` : impossible.
+   * projetés avec l'eau déjà coulée ce jour-là. Le suivi qui commence aujourd'hui part du matin du jour du calcul. `null` : impossible.
    */
   const ecartDe = (v: VanneZones, b: BilanVanne): JourProjete[] | null => {
     if (b.soir_du === null || !jours.length) return null;
@@ -396,15 +398,25 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
     const sol = bv ? solDuBilan(bv) : null;
     const ecart = bv ? ecartDe(v, bv) : null;
     let depart: Depart | null = null;
+    // Lot 27c-bis : l'eau coulée depuis minuit le jour du calcul (une nuit qui finit le matin, un arrosage à la main) n'est
+    // pas dans le bilan, arrêté à la veille au soir. Pas connue : le manque de départ non plus, jamais 0.
+    const eau = bv?.eau_du_jour ?? null;
+    const coules: ArrosageDuJour[] = (eau?.ouvertures ?? []).map((o) => ({ ...o, nature: 'realise' as const }));
     if (v2) {
       if (!bv || bv.manque_mm === null || !sol || !ecart) depart = { dr_mm: null, remplissage_pct: null, raison: raisonBilan(v.entite) };
       // Relecture du lot 24 : plus d'un jour projeté sans arrosage surestimerait beaucoup le manque : pas de
       // proposition, plutôt qu'un besoin deviné. Depuis le lot 25, un recalcul en semaine vise la semaine en cours
       // (au plus 1 jour d'écart) ; ce cas reste pour un bilan d'un autre jour ou une date de dev.
       else if (ecart.length > ECART_MAX_JOURS) depart = { dr_mm: null, remplissage_pct: null, raison: `${ecart.length} jours sans arrosage connu avant la période (bilan trop ancien pour cette période)` };
+      else if (eau && eau.mm === null) depart = { dr_mm: null, remplissage_pct: null, raison: `arrosage du jour inconnu (${eau.raison ?? 'pas lu'})` };
       else {
         try {
-          depart = manqueDeDepart(bv.manque_mm, sol, ecart, jeu!);
+          depart = manqueDeDepart(bv.manque_mm, sol, ecart, jeu!, coules);
+          // La période commence le jour du calcul : son eau est ôtée ici ; sinon elle vient d'être projetée avec l'écart.
+          if (!ecart.length && eau?.mm && depart.dr_mm !== null) {
+            const dr_mm = Math.max(0, depart.dr_mm - eau.mm);
+            depart = { dr_mm, remplissage_pct: 100 * (1 - dr_mm / sol.ru_mm), raison: null };
+          }
         } catch (err) {
           depart = { dr_mm: null, remplissage_pct: null, raison: `projection refusée par le moteur (${err instanceof Error ? err.message : 'erreur inconnue'})` };
         }
@@ -430,6 +442,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
       manque_depart_mm: depart?.dr_mm ?? null, remplissage_depart_pct: depart?.remplissage_pct ?? null, raison_manque: depart?.raison ?? null,
       ru_mm: sol?.ru_mm ?? null, raw_mm: sol?.raw_mm ?? null, cible_mm: sol?.cible_mm ?? null,
       manque_prevu_mm: null, manque_max_prevu_mm: null, jours_au_dela_raw: null, drainage_prevu_mm: null, plan_juste: null,
+      ...(eau ? { eau_du_jour_mm: eau.mm } : {}),
       ...(lignesConnues(v) ? { surface_lignes_m2: v.surface_lignes_m2! } : {}),
     };
     // Raison d'un besoin inconnu : un jour de la période inconnu d'abord, sinon le manque de départ (version 2).
@@ -439,7 +452,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
       : !aucuneCulture && intensite === null ? 'intensite_inconnue'
       : v.type === 'verger' && deLaNuit(v.entite) && besoin > BESOIN_NUL_MM && !lignesConnues(v) ? 'surface_des_lignes_inconnue'
       : pontChoisit && besoin > BESOIN_NUL_MM && !e.solem.frequence!.systemes[systeme] ? 'frequence_inconnue' : null;
-    return { v, js, besoin, aucuneCulture, sol, ecart, depart, bv, systeme, intensite, lien, base, blocage };
+    return { v, js, besoin, aucuneCulture, sol, ecart, coules, depart, bv, systeme, intensite, lien, base, blocage };
   });
   type Preparation = (typeof preparations)[number];
 
@@ -448,7 +461,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
     const drBilan = x.bv?.manque_mm ?? null;
     if (!v2 || !x.sol || !x.ecart || drBilan === null || x.depart?.dr_mm == null) return null;
     const semaineP: JourProjete[] = x.js.map((j) => ({ date: j.date, etm_mm: j.etm_mm, pluie_mm: j.pluie_mm, abri: x.v.type === 'serre' }));
-    return verifier(drBilan, x.sol, x.ecart, semaineP, arrosages, jeu!);
+    return verifier(drBilan, x.sol, x.ecart, semaineP, [...x.coules, ...arrosages], jeu!);
   };
   const arrosagesDeJour = (x: Preparation, departs: ProgrammeSolem['departs'], duree: number) => arrosagesProposes(departs, jours, duree, x.intensite ?? 0, depuis);
 

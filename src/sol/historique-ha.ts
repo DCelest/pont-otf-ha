@@ -3,9 +3,12 @@
 // - une seule route permise (liste blanche) : GET /api/history/period/<début> sur l'adresse HA_URL de .env, avec les
 //   seuls paramètres filter_entity_id, end_time, minimal_response et no_attributes ; méthode GET codée en dur, aucune
 //   redirection suivie ; aucun autre appel à HA (aucun service, aucune écriture) ;
+// - lot 27c-bis : la même route pour les capteurs de programmation de Solem (attribut « programs » : vrais jours et heures),
+//   entités sensor.* seulement, paramètres filter_entity_id, end_time et significant_changes_only ;
 // - le jeton HA_JETON est lu dans .env (rempli par le maraîcher : utilisateur HA NON administrateur), jamais affiché,
 //   jamais écrit ; absent ou refusé : les arrosages sont INCONNUS (jamais « aucun arrosage »), et c'est dit ;
-// - lu le dimanche seulement (calcul de 18 h et bouton « Recalculer »), sur les 7 jours d'avant : un appel par calcul ;
+// - lu le dimanche seulement (calcul de 18 h et bouton « Recalculer »), sur les 7 jours d'avant et le
+//   jour du calcul jusqu'à maintenant : deux appels au plus par calcul (vannes, programmes) ;
 // - SOURCE_HA_HISTORIQUE=faux (défaut) lit exemples/ha-historique-faux/history.json, sans réseau ;
 // - lot 25 : un échec dit sa cause technique (codes seulement) ; un jeton illisible est signalé sans appel. Le seul
 //   autre GET permis est celui de `npm run ha:tester` (src/sol/ha-tester.ts, /api/).
@@ -15,6 +18,8 @@ import path from 'node:path';
 /** La seule route appelée (suivie de l'instant de début, en UTC). */
 export const ROUTE_HISTORIQUE = '/api/history/period/';
 export const PARAMETRES_PERMIS = ['filter_entity_id', 'end_time', 'minimal_response', 'no_attributes'] as const;
+/** Lecture des programmes : les attributs sont demandés, et même un changement d'attribut seul (heures changées, état inchangé). */
+export const PARAMETRES_PROGRAMMES = ['filter_entity_id', 'end_time', 'significant_changes_only'] as const;
 export const DELAI_HA_MS = 20_000;
 
 export type SourceHistorique = 'faux' | 'vrai';
@@ -95,10 +100,12 @@ export function lireSourceHistorique(valeur: string | undefined): SourceHistoriq
   throw new Error('SOURCE_HA_HISTORIQUE doit valoir « faux » ou « vrai ».');
 }
 
-const ENTITE = /^valve\.[a-z0-9_]+$/;
+/** Ce qu'on lit : l'état des vannes, ou les programmes de Solem (attributs des capteurs de programmation). */
+export type GenreHistorique = 'vannes' | 'programmes';
+const ENTITES: Record<GenreHistorique, RegExp> = { vannes: /^valve\.[a-z0-9_]+$/, programmes: /^sensor\.[a-z0-9_]+$/ };
 
 /** L'adresse de la requête (jamais affichée). `null` si HA_URL n'est pas une adresse http(s). */
-export function adresseHistorique(haUrl: string, debut: Date, fin: Date, entites: string[]): URL | null {
+export function adresseHistorique(haUrl: string, debut: Date, fin: Date, entites: string[], genre: GenreHistorique = 'vannes'): URL | null {
   let base: URL;
   try {
     base = new URL(haUrl.trim());
@@ -109,16 +116,19 @@ export function adresseHistorique(haUrl: string, debut: Date, fin: Date, entites
   const url = new URL(`${ROUTE_HISTORIQUE}${debut.toISOString()}`, base.origin);
   url.searchParams.set('filter_entity_id', entites.join(','));
   url.searchParams.set('end_time', fin.toISOString());
-  url.searchParams.set('minimal_response', '');
-  url.searchParams.set('no_attributes', '');
+  if (genre === 'programmes') url.searchParams.set('significant_changes_only', '0');
+  else {
+    url.searchParams.set('minimal_response', '');
+    url.searchParams.set('no_attributes', '');
+  }
   return url;
 }
 
 /**
  * Vrai seulement pour la route de la liste blanche, sur l'adresse de HA_URL : http(s), sans nom ni mot de passe,
- * chemin /api/history/period/<instant UTC>, paramètres permis seulement, entités `valve.*` seulement.
+ * chemin /api/history/period/<instant UTC>, paramètres permis seulement, entités `valve.*` seulement (programmes : `sensor.*`).
  */
-export function adresseHistoriquePermise(url: URL, haUrl: string): boolean {
+export function adresseHistoriquePermise(url: URL, haUrl: string, genre: GenreHistorique = 'vannes'): boolean {
   let base: URL;
   try {
     base = new URL(haUrl.trim());
@@ -128,9 +138,10 @@ export function adresseHistoriquePermise(url: URL, haUrl: string): boolean {
   if (url.origin !== base.origin || (url.protocol !== 'http:' && url.protocol !== 'https:')) return false;
   if (url.username || url.password || url.hash) return false;
   if (!/^\/api\/history\/period\/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(url.pathname)) return false;
-  for (const cle of url.searchParams.keys()) if (!(PARAMETRES_PERMIS as readonly string[]).includes(cle)) return false;
+  const permis: readonly string[] = genre === 'programmes' ? PARAMETRES_PROGRAMMES : PARAMETRES_PERMIS;
+  for (const cle of url.searchParams.keys()) if (!permis.includes(cle)) return false;
   const entites = (url.searchParams.get('filter_entity_id') ?? '').split(',');
-  return entites.length > 0 && entites.every((e) => ENTITE.test(e));
+  return entites.length > 0 && entites.every((e) => ENTITES[genre].test(e));
 }
 
 /**
@@ -157,6 +168,43 @@ export function lireReponseHistorique(json: unknown, entites: string[]): Record<
   return vannes;
 }
 
+/** Un programme de Solem tel que HA le montre (attribut `programs` du capteur de programmation). */
+export type ProgrammeLu = { nom: string; actif: boolean; type: string; jours: string[]; heures: string[] };
+/** Les programmes d'un programmateur à partir de cet instant. */
+export type ProgrammesLus = { instant: string; programmes: ProgrammeLu[] };
+
+const textes = (v: unknown): string[] | null => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? v : null);
+
+/**
+ * Lot 27c-bis : l'historique des capteurs de programmation. Un état sans `programs` (capteur indisponible) est ignoré : les
+ * programmes lus avant valent toujours. Un programme illisible est ignoré (il sera « pas trouvé »). `last_updated` d'abord :
+ * quand seules les heures changent, `last_changed` garde l'instant d'avant.
+ */
+export function lireReponseProgrammes(json: unknown, entites: string[]): Record<string, ProgrammesLus[]> {
+  if (!Array.isArray(json)) throw new Error('Réponse de HA illisible (pas une liste).');
+  const sortie: Record<string, ProgrammesLus[]> = {};
+  for (const liste of json as unknown[]) {
+    if (!Array.isArray(liste)) continue;
+    const entite = (liste[0] as { entity_id?: unknown } | undefined)?.entity_id;
+    if (typeof entite !== 'string' || !entites.includes(entite)) continue;
+    const lus: ProgrammesLus[] = [];
+    for (const e of liste as Array<{ attributes?: { programs?: unknown }; last_changed?: unknown; last_updated?: unknown }>) {
+      const instant = typeof e?.last_updated === 'string' ? e.last_updated : e?.last_changed;
+      const programs = e?.attributes?.programs;
+      if (typeof instant !== 'string' || !Number.isFinite(Date.parse(instant)) || !Array.isArray(programs)) continue;
+      const programmes = (programs as Array<Record<string, unknown> | null>).flatMap((p): ProgrammeLu[] => {
+        const heures = textes(p?.start_times);
+        const jours = p?.days === undefined ? [] : textes(p.days);
+        if (!p || typeof p.name !== 'string' || typeof p.type !== 'string' || !heures?.every((h) => /^([01]\d|2[0-3]):[0-5]\d$/.test(h)) || !jours) return [];
+        return [{ nom: p.name, actif: p.enabled !== false, type: p.type, jours, heures }];
+      });
+      lus.push({ instant: new Date(Date.parse(instant)).toISOString(), programmes });
+    }
+    sortie[entite] = lus.sort((a, b) => Date.parse(a.instant) - Date.parse(b.instant));
+  }
+  return sortie;
+}
+
 /**
  * Garde les états de la période [debut ; fin[ ; l'état en cours au début (le dernier d'avant) est ramené au début,
  * comme HA le fait (`include_start_time_state`).
@@ -171,6 +219,9 @@ export function restreindre(etats: EtatHa[], debut: Date, fin: Date): EtatHa[] {
 
 export const fichierHistoriqueFaux = (racine: string) => path.join(racine, 'exemples', 'ha-historique-faux', 'history.json');
 
+/** Facultatif (dev) : absent, les départs déclarés dans solem.yaml servent. */
+export const fichierProgrammesFaux = (racine: string) => path.join(racine, 'exemples', 'ha-historique-faux', 'programmes.json');
+
 export type DemandeHistorique = {
   source: SourceHistorique;
   env: Record<string, string | undefined>;
@@ -182,32 +233,18 @@ export type DemandeHistorique = {
   fetchImpl?: RequeteHa;
 };
 
-const sansLecture = (source: SourceHistorique, statut: Exclude<StatutHistorique, 'lu'>, message: string): Historique => ({ source, statut, message, vannes: {} });
+type Echec = { statut: Exclude<StatutHistorique, 'lu'>; message: string };
 
-/** Une lecture : le faux fichier (dev) ou un GET à HA. Ne lève jamais : un échec rend les arrosages inconnus. */
-export async function lireHistorique(d: DemandeHistorique): Promise<Historique> {
-  const entites = d.entites.filter((e) => ENTITE.test(e));
-  const finir = (brut: Record<string, EtatHa[]>): Historique => ({
-    source: d.source, statut: 'lu', message: null,
-    vannes: Object.fromEntries(Object.entries(brut).map(([e, etats]) => [e, restreindre(etats, d.debut, d.fin)])),
-  });
-  if (d.source === 'faux' && !d.fetchImpl) {
-    try {
-      // Le faux fichier : { _lisez_moi, reponse } ; `reponse` a la forme de la réponse de HA.
-      const json = JSON.parse(readFileSync(fichierHistoriqueFaux(d.racine), 'utf8')) as { reponse?: unknown };
-      return finir(lireReponseHistorique(json.reponse, entites));
-    } catch {
-      return sansLecture('faux', 'erreur', 'exemples/ha-historique-faux/history.json illisible : arrosages inconnus.');
-    }
-  }
+/** Le GET commun aux deux lectures. Ne lève jamais : un échec dit sa cause, sans l'adresse ni le jeton. */
+async function interroger<T>(d: DemandeHistorique, entites: string[], genre: GenreHistorique, lire: (json: unknown) => T): Promise<{ lu: T } | Echec> {
   const haUrl = (d.env.HA_URL ?? '').trim();
   const jeton = (d.env.HA_JETON ?? '').trim();
-  if (!jeton) return sansLecture(d.source, 'jeton_absent', 'HA_JETON est vide dans .env : arrosages inconnus (jeton à créer par le maraîcher, utilisateur HA non administrateur).');
+  if (!jeton) return { statut: 'jeton_absent', message: 'HA_JETON est vide dans .env : arrosages inconnus (jeton à créer par le maraîcher, utilisateur HA non administrateur).' };
   const defaut = defautJeton(jeton);
-  if (defaut) return sansLecture(d.source, 'jeton_illisible', `${defaut} : arrosages inconnus (npm run ha:tester pour vérifier).`);
-  const url = haUrl ? adresseHistorique(haUrl, d.debut, d.fin, entites) : null;
-  if (!url) return sansLecture(d.source, 'adresse_absente', 'HA_URL est vide ou illisible dans .env : arrosages inconnus.');
-  if (!entites.length || !adresseHistoriquePermise(url, haUrl)) return sansLecture(d.source, 'erreur', 'Adresse de HA hors liste blanche : refusée, arrosages inconnus.');
+  if (defaut) return { statut: 'jeton_illisible', message: `${defaut} : arrosages inconnus (npm run ha:tester pour vérifier).` };
+  const url = haUrl ? adresseHistorique(haUrl, d.debut, d.fin, entites, genre) : null;
+  if (!url) return { statut: 'adresse_absente', message: 'HA_URL est vide ou illisible dans .env : arrosages inconnus.' };
+  if (!entites.length || !adresseHistoriquePermise(url, haUrl, genre)) return { statut: 'erreur', message: 'Adresse de HA hors liste blanche : refusée, arrosages inconnus.' };
   const requete: RequeteHa = d.fetchImpl ?? ((u, init) => fetch(u, init));
   const controleur = new AbortController();
   const minuteur = setTimeout(() => controleur.abort(), DELAI_HA_MS);
@@ -217,18 +254,54 @@ export async function lireHistorique(d: DemandeHistorique): Promise<Historique> 
       reponse = await requete(url, { method: 'GET', headers: { Authorization: `Bearer ${jeton}`, Accept: 'application/json' }, signal: controleur.signal, redirect: 'error' });
     } catch (err) {
       // Lot 25, NA : la cause technique (codes seulement), sans l'adresse ni le jeton.
-      return sansLecture(d.source, 'erreur', controleur.signal.aborted ? 'Home Assistant : délai dépassé, arrosages inconnus.' : `Home Assistant injoignable (${causeTechnique(err)}) : arrosages inconnus (npm run ha:tester pour vérifier).`);
+      return { statut: 'erreur', message: controleur.signal.aborted ? 'Home Assistant : délai dépassé, arrosages inconnus.' : `Home Assistant injoignable (${causeTechnique(err)}) : arrosages inconnus (npm run ha:tester pour vérifier).` };
     }
     if (reponse.status === 401 || reponse.status === 403) {
-      return sansLecture(d.source, 'refuse', `Home Assistant a refusé le jeton (${reponse.status}) : arrosages inconnus. Vérifier HA_JETON dans .env (une seule ligne HA_JETON).`);
+      return { statut: 'refuse', message: `Home Assistant a refusé le jeton (${reponse.status}) : arrosages inconnus. Vérifier HA_JETON dans .env (une seule ligne HA_JETON).` };
     }
-    if (!reponse.ok) return sansLecture(d.source, 'erreur', `Home Assistant a répondu ${reponse.status} : arrosages inconnus.`);
+    if (!reponse.ok) return { statut: 'erreur', message: `Home Assistant a répondu ${reponse.status} : arrosages inconnus.` };
     try {
-      return finir(lireReponseHistorique(await reponse.json(), entites));
+      return { lu: lire(await reponse.json()) };
     } catch {
-      return sansLecture(d.source, 'erreur', controleur.signal.aborted ? 'Home Assistant : délai dépassé, arrosages inconnus.' : 'Réponse de Home Assistant illisible : arrosages inconnus.');
+      return { statut: 'erreur', message: controleur.signal.aborted ? 'Home Assistant : délai dépassé, arrosages inconnus.' : 'Réponse de Home Assistant illisible : arrosages inconnus.' };
     }
   } finally {
     clearTimeout(minuteur);
   }
+}
+
+/** Une lecture : le faux fichier (dev) ou un GET à HA. Ne lève jamais : un échec rend les arrosages inconnus. */
+export async function lireHistorique(d: DemandeHistorique): Promise<Historique> {
+  const entites = d.entites.filter((e) => ENTITES.vannes.test(e));
+  const lire = (json: unknown) => Object.fromEntries(Object.entries(lireReponseHistorique(json, entites)).map(([e, etats]) => [e, restreindre(etats, d.debut, d.fin)]));
+  if (d.source === 'faux' && !d.fetchImpl) {
+    try {
+      // Le faux fichier : { _lisez_moi, reponse } ; `reponse` a la forme de la réponse de HA.
+      const json = JSON.parse(readFileSync(fichierHistoriqueFaux(d.racine), 'utf8')) as { reponse?: unknown };
+      return { source: 'faux', statut: 'lu', message: null, vannes: lire(json.reponse) };
+    } catch {
+      return { source: 'faux', statut: 'erreur', message: 'exemples/ha-historique-faux/history.json illisible : arrosages inconnus.', vannes: {} };
+    }
+  }
+  const r = await interroger(d, entites, 'vannes', lire);
+  return 'lu' in r ? { source: d.source, statut: 'lu', message: null, vannes: r.lu } : { source: d.source, ...r, vannes: {} };
+}
+
+/**
+ * Lot 27c-bis : les programmes de Solem vus par HA pendant la période, par capteur de programmation. `null` : pas lus
+ * (l'appelant se sert des départs déclarés dans solem.yaml). Ne lève jamais.
+ */
+export async function lireProgrammes(d: DemandeHistorique): Promise<Record<string, ProgrammesLus[]> | null> {
+  const entites = d.entites.filter((e) => ENTITES.programmes.test(e));
+  if (!entites.length) return null;
+  const lire = (json: unknown) => lireReponseProgrammes(json, entites);
+  if (d.source === 'faux' && !d.fetchImpl) {
+    try {
+      return lire((JSON.parse(readFileSync(fichierProgrammesFaux(d.racine), 'utf8')) as { reponse?: unknown }).reponse);
+    } catch {
+      return null;
+    }
+  }
+  const r = await interroger(d, entites, 'programmes', lire);
+  return 'lu' in r ? r.lu : null;
 }

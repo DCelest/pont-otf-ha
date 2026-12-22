@@ -22,7 +22,19 @@ export type ProgrammeSolem = {
   ouverture_max_min: number | null;
   observation_seulement: boolean;
   stations: StationSolem[];
+  /** Lot 27c-bis : le capteur de programmation du programmateur dans HA, s'il ne suit pas le nom de l'interrupteur. */
+  capteur_programmation?: string;
 };
+
+/**
+ * Lot 27c-bis : le capteur de HA qui montre les programmes de ce programmateur (jours, heures, durées) : celui de
+ * solem.yaml, sinon le nom que l'intégration Solem donne en français. `null` : pas déductible.
+ */
+export function capteurProgrammation(p: { interrupteur: string; capteur_programmation?: string }): string | null {
+  const nom = /^switch\.([a-z0-9_]+)_arrosage_active$/.exec(p.interrupteur)?.[1];
+  return p.capteur_programmation ?? (nom ? `sensor.${nom}_programmation` : null);
+}
+
 export type ReglagesPlan = {
   /** Part de la pluie prévue comptée (Q-C : 0,5). */
   part_pluie_prevue: number;
@@ -164,6 +176,9 @@ export function validerSolem(brut: unknown, vannesConnues: string[]): Validation
     const ouverture = p.ouverture_max_min ?? null;
     if (ouverture !== null && !entier(ouverture, 1, 24 * 60)) erreurs.push(`${lieu} : « ouverture_max_min » doit être un nombre de minutes entier.`);
 
+    const capteur = p.capteur_programmation ?? null;
+    if (capteur !== null && !(typeof capteur === 'string' && /^sensor\.[a-z0-9_]+$/.test(capteur))) erreurs.push(`${lieu} : « capteur_programmation » doit être une entité sensor.… (celle de la programmation du programmateur), ou absent.`);
+
     const stations: StationSolem[] = [];
     if (!Array.isArray(p.stations) || p.stations.length === 0) erreurs.push(`${lieu} : « stations » doit être une liste non vide.`);
     else {
@@ -186,7 +201,7 @@ export function validerSolem(brut: unknown, vannesConnues: string[]): Validation
         interrupteur, programme: nom, departs,
         minutes_min: typeof min === 'number' ? min : null, minutes_max: typeof max === 'number' ? max : null,
         ouverture_max_min: typeof ouverture === 'number' ? ouverture : null, observation_seulement: observation, stations,
-        ...(departsAbsents ? { departs_absents: true } : {}),
+        ...(departsAbsents ? { departs_absents: true } : {}), ...(typeof capteur === 'string' ? { capteur_programmation: capteur } : {}),
       });
     }
   });

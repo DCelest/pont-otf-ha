@@ -12,7 +12,8 @@
 // - Jamais la nuit de dimanche à lundi (le plan change) ; ni une nuit qui touche un jour interdit ; ni une nuit de
 //   changement d'heure (départ sauté, ou deux programmes en même temps).
 // - Trop longue pour la nuit : une nuit de plus pour tous ; toutes les nuits prises et toujours trop longue : rien.
-// - En cours de semaine : mêmes nuits, une seule ajoutée au plus, comme pour la chaîne de jour.
+// - En cours de semaine : mêmes nuits, une seule ajoutée au plus, comme pour la chaîne de jour : nuits passées, durée au
+//   plafond, ou chaîne devenue trop longue pour la nuit (lot 27c-bis).
 import { addDaysToDateKey } from '../repris/dates.ts';
 import type { ArrosageDuJour } from '../repris/moteur/moteur-hydrique.mjs';
 import { bornesDuJour } from '../repris/moteur/moteur-hydrique.mjs';
@@ -115,6 +116,8 @@ export function choisirNuits(e: EntreeNuits): ResultatNuits {
 
   let nuits: JourSemaine[];
   let pourquoi: string;
+  /** En semaine : la nuit qui peut encore être ajoutée (une seule par semaine). */
+  let ajout = e.programmes.some((p) => p.jour_deja_ajoute) ? undefined : permises.find((j) => !gardees.includes(j));
   const calculer = (n: JourSemaine[]) => new Map(actifs.map((p) => [p.cle, dureesDuProgramme(p, etatDe(p), nbNuits(n))]));
   const sansDepart = (): ResultatNuits => {
     for (const p of actifs) Object.assign(etatDe(p), { statut: 'sans_depart', jours: gardees });
@@ -126,12 +129,12 @@ export function choisirNuits(e: EntreeNuits): ResultatNuits {
     nuits = gardees;
     pourquoi = 'nuits du plan de la semaine';
     const passees = nbNuits(nuits) === 0;
-    const ajout = e.programmes.some((p) => p.jour_deja_ajoute) ? undefined : permises.find((j) => !nuits.includes(j));
     if (ajout && (passees || [...calculer(nuits).values()].some((d) => d.nonCouvert))) {
       const raison = passees ? 'ses nuits sont passées, besoin non couvert' : 'durée au plafond, besoin non couvert';
       nuits = trierJours([...nuits, ajout]);
       pourquoi = `nuits du plan de la semaine, plus ${ajout} (${raison})`;
       alertes.push(`Chaîne de nuit : nuit de ${ajout} ajoutée à celles de la semaine (${raison}).`);
+      ajout = undefined;
     } else if (passees) return sansDepart();
   } else {
     if (!permises.length) return sansDepart();
@@ -151,8 +154,15 @@ export function choisirNuits(e: EntreeNuits): ResultatNuits {
     nuits = plus;
     pourquoi = 'nuit trop courte avec moins de nuits';
   }
+  // En semaine, trop longue (durées plus grandes que le dimanche) : une nuit de plus, si elle suffit.
+  if (gardees.length && ajout && total(nuits) > permis && total([...nuits, ajout]) <= permis) {
+    const raison = 'chaîne trop longue pour la nuit';
+    nuits = trierJours([...nuits, ajout]);
+    pourquoi = `nuits du plan de la semaine, plus ${ajout} (${raison})`;
+    alertes.push(`Chaîne de nuit : nuit de ${ajout} ajoutée à celles de la semaine (${raison}).`);
+  }
   if (total(nuits) > permis) {
-    const refus = `la chaîne de nuit durerait ${total(nuits)} min, ${permis} au plus de ${e.debut} à ${e.fin}, ${gardees.length ? 'avec les nuits déjà choisies pour la semaine' : 'même en arrosant toutes les nuits permises'}`;
+    const refus = `la chaîne de nuit durerait ${total(nuits)} min, ${permis} au plus de ${e.debut} à ${e.fin}, ${gardees.length ? (ajout ? 'même avec une nuit de plus que celles de la semaine' : 'avec les nuits déjà choisies pour la semaine') : 'même en arrosant toutes les nuits permises'}`;
     for (const etat of etats.values()) Object.assign(etat, { statut: 'refuse', jours: [], pourquoi: null });
     alertes.push(`Nuits et heures non proposées : ${refus}. Solem garde ses programmes de nuit.`);
     return rien(refus);

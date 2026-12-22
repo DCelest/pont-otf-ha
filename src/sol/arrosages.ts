@@ -3,14 +3,15 @@
 // de la vanne ce jour-là. Fonctions pures. L'eau reste INCONNUE (jamais 0) si :
 // - la vanne reste ouverte plus de `ouverture_max_min` (état figé probable : liaison perdue) ;
 // - elle devient indisponible (ou inconnue) pendant l'arrosage ;
-// - elle est indisponible à l'heure d'un départ déclaré dans config/solem.yaml (le jour entier est alors inconnu) ;
+// - elle est indisponible à l'heure d'un départ (le jour entier est alors inconnu) : l'heure réelle, lue dans les programmes de
+//   Solem vus par HA (lot 27c-bis) ; pas lue ce jour-là : l'heure déclarée dans config/solem.yaml ;
 // - elle est indisponible plus de `indisponible_max_min` cumulées dans la journée, même hors départ (lot 24, MA :
 //   un arrosage à la main pendant la coupure ne serait pas compté ; le jour entier est alors inconnu) ;
 // - l'intensité du système est inconnue (`null`) ;
 // - l'historique n'a pas été lu (jeton absent ou refusé, HA éteint) ou ne contient pas la vanne.
 import { bornesDuJour } from '../repris/moteur/moteur-hydrique.mjs';
 import { arroseLe, type Departs } from '../plan/departs.ts';
-import type { EtatHa } from './historique-ha.ts';
+import type { EtatHa, ProgrammesLus } from './historique-ha.ts';
 
 /** États où l'eau coule (une vanne qui s'ouvre ou se ferme coule encore). */
 export const ETATS_OUVERTS = new Set(['open', 'opening', 'closing']);
@@ -35,6 +36,37 @@ export function instantParis(date: string, heure: string): number {
   return Date.UTC(a, mo - 1, j, h - 1, m);
 }
 
+const CODES_JOURS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
+/**
+ * Lot 27c-bis : les heures où un programme de Solem devait partir ce jour-là, d'après ce que HA en montrait à ce moment
+ * (un programme changé à midi : ses anciennes heures le matin, les nouvelles l'après-midi). `null` : pas connu ce jour-là.
+ * « Tous les N jours » : HA ne dit pas lesquels, chaque jour compte comme un départ possible (côté prudent).
+ */
+export function departsReels(lus: ProgrammesLus[] | undefined, programme: string, date: string): string[] | null {
+  const { debut, fin } = bornesDuJour(date);
+  if (!lus?.length || Date.parse(lus[0]!.instant) > debut) return null;
+  const jour = new Date(`${date}T12:00:00Z`);
+  const quantieme = jour.getUTCDate();
+  const heures = new Set<string>();
+  for (const [i, l] of lus.entries()) {
+    const de = Date.parse(l.instant);
+    const a = i + 1 < lus.length ? Date.parse(lus[i + 1]!.instant) : Infinity;
+    if (a <= debut || de >= fin) continue;
+    const trouves = l.programmes.filter((p) => p.nom === programme);
+    if (trouves.length !== 1) return null;
+    const p = trouves[0]!;
+    const possible: Record<string, boolean> = { weekly: p.jours.includes(CODES_JOURS[jour.getUTCDay()]!), even_days: quantieme % 2 === 0, odd_days: quantieme % 2 === 1, odd_days_not_31: quantieme % 2 === 1 && quantieme !== 31, interval: true };
+    if (possible[p.type] === undefined) return null;
+    if (!p.actif || !possible[p.type]) continue;
+    for (const h of p.heures) {
+      const t = instantParis(date, h);
+      if (t >= de && t < a) heures.add(h);
+    }
+  }
+  return [...heures].sort();
+}
+
 const iso = (t: number) => new Date(t).toISOString();
 const minutes = (ms: number) => Math.round(ms / 60_000);
 
@@ -52,6 +84,10 @@ export type EntreeArrosages = {
   intensite: (date: string) => number | null;
   /** Départs déclarés du programme de la vanne ; `null` : vanne absente de solem.yaml. */
   departs: Departs | null;
+  /** Lot 27c-bis : les heures de départ réelles d'un jour (`departsReels`) ; `null` : pas lues, `departs` sert. */
+  reels?: (date: string) => string[] | null;
+  /** Lot 27c-bis : fin de la lecture (ms) si le dernier jour n'est pas fini ; absent : la fin du dernier jour. */
+  finLecture?: number;
 };
 
 /** Les arrosages de chaque jour de la fenêtre. */
@@ -65,7 +101,7 @@ export function arrosagesDesJours(e: EntreeArrosages): Record<string, ArrosagesJ
   if (e.nonLu !== null) return inconnu(e.nonLu);
   if (!e.etats || e.etats.length === 0) return inconnu("vanne absente de l'historique de Home Assistant");
   const debutFenetre = bornesDuJour(e.jours[0]!).debut;
-  const finFenetre = bornesDuJour(e.jours.at(-1)!).fin;
+  const finFenetre = Math.min(bornesDuJour(e.jours.at(-1)!).fin, e.finLecture ?? Infinity);
   const etats = e.etats.map((x) => ({ etat: x.etat, t: Math.max(debutFenetre, Date.parse(x.instant)) })).filter((x) => x.t < finFenetre);
   if (!etats.length) return inconnu("vanne absente de l'historique de Home Assistant");
   for (const d of e.jours) sortie[d] = { connus: true, raison: null, ouvertures: [] };
@@ -109,16 +145,15 @@ export function arrosagesDesJours(e: EntreeArrosages): Record<string, ArrosagesJ
     }
   }
 
-  // Vanne indisponible à l'heure d'un départ déclaré : ce jour-là, on ne sait pas si elle a arrosé.
-  if (e.departs) {
-    for (const d of e.jours) {
-      if (arroseLe(e.departs.jours, d) === false) continue;
-      for (const h of e.departs.heures) {
-        const t = instantParis(d, h);
-        const avant = etats.filter((x) => x.t <= t).at(-1);
-        if (avant && ETATS_INCONNUS.has(avant.etat) && sortie[d]!.connus) {
-          sortie[d] = { ...sortie[d]!, connus: false, raison: `indisponible au départ de ${h}` };
-        }
+  // Vanne indisponible à l'heure d'un départ (réel si on le connaît, sinon déclaré) : on ne sait pas si elle a arrosé.
+  const heuresDe = (d: string): string[] | null => e.reels?.(d) ?? (e.departs ? (arroseLe(e.departs.jours, d) === false ? [] : e.departs.heures) : null);
+  for (const d of e.jours) {
+    for (const h of heuresDe(d) ?? []) {
+      const t = instantParis(d, h);
+      if (t >= finFenetre) continue; // pas encore parti
+      const avant = etats.filter((x) => x.t <= t).at(-1);
+      if (avant && ETATS_INCONNUS.has(avant.etat) && sortie[d]!.connus) {
+        sortie[d] = { ...sortie[d]!, connus: false, raison: `indisponible au départ de ${h}` };
       }
     }
   }
@@ -137,14 +172,13 @@ export function arrosagesDesJours(e: EntreeArrosages): Record<string, ArrosagesJ
       sortie[d] = { ...sortie[d]!, connus: false, raison: `indisponible ${minutes(ms)} min ce jour-là (plus de ${e.indisponibleMaxMin} min cumulées)` };
     }
   }
-  // Sans départs déclarés (vanne absente de solem.yaml), on ne peut pas dire si une indisponibilité a caché un
-  // arrosage : le jour est inconnu (relecture du lot 23).
-  if (!e.departs) {
-    for (const d of e.jours) {
-      const { debut, fin } = bornesDuJour(d);
-      const masque = etats.some((x, k) => ETATS_INCONNUS.has(x.etat) && x.t < fin && (etats[k + 1]?.t ?? finFenetre) > debut);
-      if (masque && sortie[d]!.connus) sortie[d] = { ...sortie[d]!, connus: false, raison: 'indisponible ce jour-là (départs inconnus : pas déclarés dans solem.yaml)' };
-    }
+  // Sans aucun départ connu (vanne absente de solem.yaml, programme pas lu), on ne peut pas dire si une indisponibilité a
+  // caché un arrosage : le jour est inconnu (relecture du lot 23).
+  for (const d of e.jours) {
+    if (heuresDe(d) !== null) continue;
+    const { debut, fin } = bornesDuJour(d);
+    const masque = etats.some((x, k) => ETATS_INCONNUS.has(x.etat) && x.t < fin && (etats[k + 1]?.t ?? finFenetre) > debut);
+    if (masque && sortie[d]!.connus) sortie[d] = { ...sortie[d]!, connus: false, raison: 'indisponible ce jour-là (départs inconnus : pas déclarés dans solem.yaml)' };
   }
   return sortie;
 }

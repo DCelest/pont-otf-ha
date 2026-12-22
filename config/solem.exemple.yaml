@@ -5,12 +5,14 @@
 # Pour chaque programme :
 # - interrupteur : l'entité switch.…_arrosage_active du programmateur (cible de set_program_schedule) ;
 # - programme : le nom EXACT dans l'appli Solem (majuscules et fautes comprises) ;
-# - departs : heures de départ et jours, déclarés par le maraîcher (HA ne les lit pas). Avec « choix_jours: pont », le plan
-#   ne s'en sert plus ; les garder tant que Solem tourne avec (le bilan du sol y regarde si une vanne était indisponible) ;
+# - departs : heures de départ et jours, déclarés par le maraîcher. Avec « choix_jours: pont », le plan
+#   ne s'en sert plus ; les garder tant que Solem tourne avec (le bilan du sol y regarde si une vanne était indisponible, quand HA ne montre pas les vrais programmes de Solem) ;
 #     jours: tous                                  → chaque jour
 #     jours: { tous_les: 3, depuis: 2027-06-15 }   → un jour sur 3, à compter d'un jour où il arrose
 #     jours: [lundi, jeudi]                        → ces jours-là
 #   heures: [] (aucune) → pas de proposition (« programme sans départ »).
+# - capteur_programmation : facultatif, l'entité sensor.… de HA qui montre les programmes de ce programmateur. Absent :
+#   switch.<nom>_arrosage_active → sensor.<nom>_programmation ;
 # - minutes_min / minutes_max : plancher et plafond de la durée par départ (1 à 240). Le plafond est un simple garde-fou, à
 #   changer librement : avec « choix_jours: pont », un besoin plus grand donne un jour de plus. Le plancher ne sert que
 #   si le besoin est plus grand que 0 ; besoin 0 (pluie suffisante) ou vanne sans culture : 0 min ;
