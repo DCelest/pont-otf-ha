@@ -212,6 +212,11 @@ export type PlanSemaine = {
   choix_jours?: 'declare' | 'pont';
   /** Lot 27c : la chaîne de nuit des vergers (absente : pas réglée). */
   chaine_nuit?: ChaineNuitPlan;
+  /**
+   * Lot 28 : les jours (chaîne de nuit : les soirs) choisis depuis le début de la semaine, ce plan compris, et si un jour a
+   * déjà été ajouté. Gardé dans donnees/ (pas publié) : un recalcul écrase le précédent, pas ce qu'il savait.
+   */
+  jours_semaine?: Array<{ interrupteur: string; programme: string } & JoursGardes>;
   vannes: VannePlan[];
 };
 
@@ -253,6 +258,9 @@ export function nomLisible(interrupteur: string): string {
   return mots.map((m) => m.charAt(0).toUpperCase() + m.slice(1)).join(' ');
 }
 
+/** Heure de Paris (« 09:28 »). */
+const heureParis = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
 /** 2,7 (une décimale au plus, virgule). */
 const mmLisible = (v: number) => String(Math.round(v * 10) / 10).replace('.', ',');
 
@@ -272,20 +280,24 @@ export function meteoDesJours(meteo: Meteo, jours: string[], part_prevue: number
   };
 }
 
+export type JoursGardes = { jours: JourSemaine[]; ajoute: boolean };
+
 /**
  * Lot 27b (docs/PROPOSITION-7.md § 4.5) : les jours déjà choisis par le pont pour cette semaine, par programme. Réunion
  * de tous les plans de la semaine : un jour ajouté le mercredi reste le jeudi, jamais un jour n'est retiré.
  * `ajoute` : il y a déjà un jour de plus que dans le premier plan de la semaine (un seul ajout permis).
  */
-export function joursDeLaSemaine(plans: PlanSemaine[], semaine: string): Map<string, { jours: JourSemaine[]; ajoute: boolean }> {
-  const sortie = new Map<string, { jours: JourSemaine[]; ajoute: boolean }>();
+export function joursDeLaSemaine(plans: PlanSemaine[], semaine: string): Map<string, JoursGardes> {
+  const sortie = new Map<string, JoursGardes>();
   for (const p of [...plans].sort((a, b) => Date.parse(a.calcule_le) - Date.parse(b.calcule_le))) {
     if (p.semaine !== semaine || p.erreur !== null || p.choix_jours !== 'pont') continue;
-    for (const x of p.envois) {
-      if (!x.jours?.length) continue;
+    // Lot 28 : ce que ce plan savait déjà de la semaine (un plan écrasé depuis compris) ; absent avant la 0.9.0.
+    const connus = [...(p.jours_semaine ?? []), ...p.envois.map((x) => ({ interrupteur: x.interrupteur, programme: x.programme, jours: x.jours ?? [], ajoute: false }))];
+    for (const x of connus) {
+      if (!x.jours.length) continue;
       const avant = sortie.get(cleProgramme(x));
       const jours = trierJours([...(avant?.jours ?? []), ...x.jours]);
-      sortie.set(cleProgramme(x), { jours, ajoute: avant !== undefined && (avant.ajoute || jours.length > avant.jours.length) });
+      sortie.set(cleProgramme(x), { jours, ajoute: x.ajoute || (avant !== undefined && (avant.ajoute || jours.length > avant.jours.length)) });
     }
   }
   return sortie;
@@ -486,6 +498,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
   }
   const soirsDe = (nuits: JourSemaine[]) => soirs.filter((d) => nuits.includes(jourSemaine(d)));
   let nuit: ResultatNuits | null = null;
+  let gardes = new Map<string, JoursGardes>();
   const programmesDeNuit = (reglagesNuit?.ordre ?? []).map((r) => e.solem.programmes.find((p) => cleProgramme(p) === cleProgramme(r))!);
   const estDeNuit = (p: ProgrammeSolem) => programmesDeNuit.some((x) => cleProgramme(x) === cleProgramme(p));
   /** Départ d'une station de nuit : après celles de numéro plus petit (Solem les arrose par numéro). */
@@ -494,7 +507,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
   if (pontChoisit) {
     const { ordre, debut, marge_min, heure_limite } = e.solem.enchainement!;
     const heureDebut = debut![0]!;
-    const gardes = e.type === 'dimanche' ? new Map<string, { jours: JourSemaine[]; ajoute: boolean }>() : joursDeLaSemaine(e.plansDeLaSemaine ?? [], semaine);
+    if (e.type !== 'dimanche') gardes = joursDeLaSemaine(e.plansDeLaSemaine ?? [], semaine);
     const prepDe = (entite: string) => preparations.find((x) => x.v.entite === entite)!;
     const programmePont = (r: { interrupteur: string; programme: string }): ProgrammePont => {
       const p = e.solem.programmes.find((x) => cleProgramme(x) === cleProgramme(r))!;
@@ -666,11 +679,25 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
       Object.assign(x, { jours: etat.jours, weekdays: codesJours(etat.jours), jours_texte: joursLisibles(etat.jours), pourquoi_jours: etat.pourquoi });
     }
   }
+  // Lot 28 : la mémoire de la semaine. Un programme sans proposition cette fois garde ce qu'on savait de lui.
+  const joursSemaine = e.solem.programmes.flatMap((p) => {
+    const avant = gardes.get(cleProgramme(p));
+    const choisis = envois.find((x) => cleProgramme(x) === cleProgramme(p))?.jours ?? [];
+    const js = trierJours([...(avant?.jours ?? []), ...choisis]);
+    if (!js.length) return [];
+    return [{ interrupteur: p.interrupteur, programme: p.programme, jours: js, ajoute: avant !== undefined && (avant.ajoute || js.length > avant.jours.length) }];
+  });
   // Lot 26 (GE) : heures de départ enchaînées, d'après les durées proposées. Chaîne refusée (lot 27b) : aucune heure, déjà dit.
   const ench = choix?.refus ? { plan: null, startTimes: new Map<string, string[]>(), alertes: [] } : enchainer({ solem: solemEffectif, envois, jours, depuis, toutOuRien: choix !== null });
   for (const x of envois) if (x.chaine !== 'nuit') x.start_times = ench.startTimes.get(cleProgramme(x)) ?? [];
   alertes.push(...ench.alertes);
   if (nuit) alertes.push(...chevauchements(e.solem, nuit, ench.plan));
+  // Lot 28 : calcul pendant un arrosage. En tête : la fin d'une longue notification peut être coupée.
+  const ouvertes = (bilanOk?.vannes ?? []).filter((v) => v.eau_du_jour?.ouverte_depuis);
+  if (ouvertes.length) {
+    const depuisQuand = (v: BilanVanne) => heureParis.format(new Date(v.eau_du_jour!.ouverte_depuis!));
+    alertes.unshift(`Calcul fait pendant un arrosage (${ouvertes.map((v) => `${v.vanne}, ouverte depuis ${depuisQuand(v)}`).join(' ; ')}) : seule l'eau déjà coulée est comptée, les durées peuvent être trop longues. Recalculer quand l'arrosage est fini.`);
+  }
   const stations = envois.reduce((n, x) => n + Object.keys(x.durations).length, 0);
   const resume = envois.length
     ? envois.map((x) => `${nomLisible(x.interrupteur)} « ${x.programme} » : ${x.jours_texte ? `${x.jours_texte} : ` : ''}${Object.entries(x.durations).map(([s, m]) => `st. ${s} ${m} min (${mmLisible(x.besoins_mm[s]!)} mm)`).join(', ')}`).join(' ; ')
@@ -694,7 +721,7 @@ export function calculerPlan(e: EntreePlan): PlanSemaine {
     observation: vannes.filter((v) => v.situation === 'observation').map((v) => ({ vanne: v.vanne, besoin_mm: v.besoin_mm })),
     sans_proposition: vannes.filter((v) => v.situation === 'sans_proposition').map((v) => ({ vanne: v.vanne, raison: v.raison ?? 'kc_inconnu' })),
     alertes, resume, a_proposer, reference: reference ? { calcule_le: reference.calcule_le } : null, erreur: null, origine: null,
-    enchainement: ench.plan, choix_jours: e.solem.choix_jours,
+    enchainement: ench.plan, choix_jours: e.solem.choix_jours, ...(choix ? { jours_semaine: joursSemaine } : {}),
     ...(nuit && reglagesNuit ? { chaine_nuit: chaineNuitPlan(reglagesNuit, programmesDeNuit.map((p) => ({ cle: cleProgramme(p), nom: nomLisible(p.interrupteur), interrupteur: p.interrupteur, programme: p.programme })), nuit) } : {}),
     vannes,
   };

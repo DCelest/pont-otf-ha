@@ -55,7 +55,10 @@ export type JourBilan = {
  * Lot 27c-bis : l'eau déjà coulée le jour du calcul, de minuit à `jusqu_a` (le manque du bilan s'arrête au soir de la veille).
  * `mm` `null` : pas connue, avec la raison.
  */
-export type EauDuJour = { mm: number | null; raison: string | null; jusqu_a: string; ouvertures: Array<{ debut: string; fin: string; mm: number }> };
+export type EauDuJour = { mm: number | null; raison: string | null; jusqu_a: string; ouvertures: Array<{ debut: string; fin: string; mm: number }>;
+  /** Lot 28 : la vanne est ouverte au moment du calcul, depuis cet instant ; absent : fermée. */
+  ouverte_depuis?: string;
+};
 
 export type BilanVanne = {
   vanne: string;

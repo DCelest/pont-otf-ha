@@ -21,7 +21,7 @@ import { bornesDuJour } from '../repris/moteur/moteur-hydrique.mjs';
 import type { Appel } from '../zones/commandes.ts';
 import { lireYaml } from '../zones/commun.ts';
 import { intensiteVanne } from '../zones/intensite.ts';
-import { arrosagesDesJours, departsReels, type ArrosagesJour } from './arrosages.ts';
+import { arrosagesDesJours, departsReels, ouverteDepuis, type ArrosagesJour } from './arrosages.ts';
 import { bilanEnErreur, calculerBilanSol, jeuDuSol, type BilanSol } from './calcul.ts';
 import { validerSol } from './config.ts';
 import { lireHistorique, lireProgrammes, lireSourceHistorique, type RequeteHa } from './historique-ha.ts';
@@ -180,7 +180,8 @@ export async function preparerBilanSol(d: DemandeBilan): Promise<BilanSol> {
         const a = arrosages.get(v.vanne)?.[d.date];
         if (!a) continue;
         const ouvertures = a.ouvertures.flatMap((o) => (o.mm === null ? [] : [{ debut: o.debut, fin: o.fin, mm: o.mm }]));
-        v.eau_du_jour = { mm: a.connus ? ouvertures.reduce((t, o) => t + o.mm, 0) : null, raison: a.raison, jusqu_a: new Date(finLecture).toISOString(), ouvertures };
+        const depuis = historique.statut === 'lu' ? ouverteDepuis(historique.vannes[v.vanne], finLecture) : null;
+        v.eau_du_jour = { mm: a.connus ? ouvertures.reduce((t, o) => t + o.mm, 0) : null, raison: a.raison, jusqu_a: new Date(finLecture).toISOString(), ouvertures, ...(depuis ? { ouverte_depuis: depuis } : {}) };
       }
     }
     bilan.alertes.unshift(...alertes);

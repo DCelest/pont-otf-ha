@@ -392,6 +392,24 @@ describe('mercredi et recalcul', () => {
     expect(joursDeLaSemaine([base], '2027-06-21').size).toBe(0);
     expect(joursDeLaSemaine([{ ...base, choix_jours: 'declare' }, { ...base, erreur: 'panne' }], '2027-06-14').size).toBe(0);
   });
+  it('lot 28 : sans plan du dimanche, un recalcul écrasé avait déjà ajouté un jour : le suivant n\'en ajoute pas un second', () => {
+    const cle = `${PRE_P.interrupteur}|${PRE_P.programme}`;
+    const recalcul = (date: string, avant: PlanSemaine[], plus: Partial<EntreePlan> = {}) => plan({ type: 'recalcul', date, calculeLe: new Date(`${date}T05:00:00Z`), heure: '07:00', plansDeLaSemaine: avant, ...plus });
+    const jours = (p: PlanSemaine) => p.envois.find((x) => x.programme === 'Pré')?.jours;
+    // Lundi, peu de besoin : premier choix de la semaine. Mardi, ET0 plus forte : un jour de plus. Seul ce plan reste dans donnees/.
+    const lundi = recalcul('2027-06-14', [], { meteo: meteo(3) });
+    const mardi = recalcul('2027-06-15', [lundi], { meteo: meteo(8) });
+    expect(jours(mardi)!.length).toBe(jours(lundi)!.length + 1);
+    expect(joursDeLaSemaine([mardi], '2027-06-14').get(cle)).toEqual({ jours: jours(mardi), ajoute: true });
+    const jeudi = recalcul('2027-06-17', [mardi], { meteo: meteo(8) });
+    expect(jours(jeudi)).toEqual(jours(mardi));
+    // Un recalcul où ce programme n'est pas proposé ne fait pas oublier ses jours.
+    const troue = recalcul('2027-06-17', [mardi], { kcDuJour: (d) => kc(d, null) });
+    expect(jours(troue)).toBeUndefined();
+    expect(joursDeLaSemaine([troue], '2027-06-14').get(cle)).toEqual({ jours: jours(mardi), ajoute: true });
+    // Gardé dans donnees/ seulement.
+    expect(messagesPlan(lireEnvironnement('dev'), mardi).etats.at(-1)!.charge).not.toContain('jours_semaine');
+  });
   it('recalcul avant le début de la chaîne : le jour même compte ; à 09:00 et après : à partir du lendemain', () => {
     const p = (heure: string) => plan({ type: 'recalcul', date: '2027-06-17', heure, plansDeLaSemaine: [plan()] }).debut;
     expect([p('08:59'), p('09:00'), p('15:00')]).toEqual(['2027-06-17', '2027-06-18', '2027-06-18']);

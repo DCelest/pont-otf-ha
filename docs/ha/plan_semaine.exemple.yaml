@@ -458,6 +458,18 @@ script:
           # Lot 27d : « Valider » envoie aussi les jours.
           ligne_jours: >-
             {{ "« Valider » envoie jours, heures et durées (programme complet ou rien)" if plan.choix_jours == 'pont' else '' }}
+          # Lot 28 : un programmateur « en attente » (souvent en Bluetooth seul) retiendrait toute sa chaîne à l'envoi : dit dès
+          # la proposition. Attribut absent : dit aussi, l'envoi serait refusé de la même façon.
+          ligne_attente: >-
+            {% set ns = namespace(attente=[], inconnu=[]) %}
+            {% for c in plan.envois | map(attribute='capteur') | map('default', '', true) | select('ne', '') | unique %}
+              {% set nom = c | replace('sensor.', '') | replace('_programmation', '') | replace('_', ' ') | title %}
+              {% if is_state_attr(c, 'pending_push', true) %}{% set ns.attente = ns.attente + [nom] %}
+              {% elif not is_state_attr(c, 'pending_push', false) %}{% set ns.inconnu = ns.inconnu + [nom] %}
+              {% endif %}
+            {% endfor %}
+            {{ (([ns.attente | join(', ') ~ " EN ATTENTE : le dernier changement n'est pas encore arrivé au programmateur (Bluetooth ?). Aller à côté avec l'appli Solem. Sinon « Valider » ne lui enverra rien, ni au reste de sa chaîne."] if ns.attente else [])
+               + ([ns.inconnu | join(', ') ~ " : capteur de programmation illisible, « Valider » n'enverra rien à sa chaîne."] if ns.inconnu else [])) | join(' ') }}
           ligne_filtre: >-
             {% if filtre in ['unknown', 'unavailable'] %}{{ '' if a_blanc else 'Filtre des stations pas réglé : rien ne partira' }}
             {% elif filtre | string | trim %}Filtre, seulement : {{ filtre }}
@@ -501,7 +513,7 @@ script:
       - variables:
           # Téléphone : une ligne par programme, pas de ligne vide ; le plus utile d'abord, car la fin peut être coupée.
           texte_court: >-
-            {% set ns = namespace(l=[ligne_meteo, ligne_jours, ligne_validation, ligne_filtre, ligne_heures]) %}
+            {% set ns = namespace(l=[ligne_attente, ligne_meteo, ligne_jours, ligne_validation, ligne_filtre, ligne_heures]) %}
             {% for p in lignes if p.actif and not p.zero %}{% set ns.l = ns.l + [p.nom ~ ' : ' ~ p.stations] %}{% endfor %}
             {% set zeros = lignes | selectattr('zero') | map(attribute='nom') | list %}
             {% set inactifs = lignes | rejectattr('actif') | map(attribute='nom') | list %}
@@ -512,7 +524,7 @@ script:
             {{ ns.l | select('ne', '') | join('\n') }}
           # Home Assistant : le texte complet, avec les noms exacts des programmes.
           detail: >-
-            {% set ns = namespace(l=['Du ' ~ plan.debut ~ ' au ' ~ plan.fin ~ ', minutes par départ.', ligne_meteo, ligne_jours, ligne_validation, ligne_filtre, ligne_heures], p=[]) %}
+            {% set ns = namespace(l=['Du ' ~ plan.debut ~ ' au ' ~ plan.fin ~ ', minutes par départ.', ligne_attente, ligne_meteo, ligne_jours, ligne_validation, ligne_filtre, ligne_heures], p=[]) %}
             {% for p in lignes %}{% set ns.p = ns.p + ['- ' ~ p.complet ~ ('' if p.actif else ' (programmateur pas actif : sera sauté)') ~ ' : ' ~ p.stations] %}{% endfor %}
             {% set ns.l = ns.l + [ns.p | join('\n')] %}
             {% if plan.alertes %}{% set ns.l = ns.l + ['Alertes : ' ~ plan.alertes | join(' / ')] %}{% endif %}
@@ -813,7 +825,7 @@ script:
                 {% elif solem.type | default('') == 'weekly' and not solem.days | default([], true) %}{% set motif = 'désactivé à la main dans Solem' %}
                 {% elif intrus %}{% set motif = 'autre programme actif, inconnu du pont : ' ~ intrus | join(', ') %}
                 {% elif etrangeres %}{% set motif = 'station ' ~ etrangeres | join(', ') ~ ' arrose dans Solem mais inconnue du pont' %}
-                {% elif not is_state_attr(capteur, 'pending_push', false) %}{% set motif = 'un changement attend déjà dans Solem (ou état inconnu)' %}
+                {% elif not is_state_attr(capteur, 'pending_push', false) %}{% set motif = 'un changement attend déjà dans Solem, pas encore reçu par le programmateur (Bluetooth ?)' if is_state_attr(capteur, 'pending_push', true) else 'on ne sait pas si un changement attend déjà dans Solem' %}
                 {% elif t.encours %}{% set motif = 'arrosage en cours, ou dans moins de 15 min, sur ce programmateur' %}
                 {% elif t.depuis or t.passe %}{% set motif = "heure d'arrosage passée depuis le calcul : recalculer le plan" %}
                 {% elif t.avant != t.apres %}{% set motif = "cet envoi changerait un arrosage d'avant le début du plan (" ~ premier ~ ') : recalculer ce jour-là, tôt le matin' %}

@@ -359,6 +359,12 @@ describe('avec le bilan du sol', () => {
     expect(vanne(avec, 'valve.pruniers').manque_prevu_mm![0]).toBeCloseTo(38, 6);
     expect(vanne(avec, 'valve.pruniers').eau_du_jour_mm).toBe(6);
   });
+  it('lot 28 : calcul pendant un arrosage → alerte en tête, avec la vanne et l\'heure de Paris ; vanne fermée : rien', () => {
+    const b = avecEau(bilan('2027-06-13', '2027-06-12', 36), {});
+    expect(plan({ bilan: b }).alertes.some((a) => a.includes('pendant un arrosage'))).toBe(false);
+    b.vannes.find((v) => v.vanne === 'valve.pruniers')!.eau_du_jour!.ouverte_depuis = '2027-06-13T15:40:00.000Z';
+    expect(plan({ bilan: b }).alertes[0]).toMatch(/^Calcul fait pendant un arrosage \(valve\.pruniers, ouverte depuis 17:40\)/);
+  });
   it('lot 27c-bis, recalcul du mercredi 7 h : la période commence ce jour, 6 mm coulés après minuit ôtés une seule fois', () => {
     const o = { debut: '2027-06-15T22:34:00.000Z', fin: '2027-06-15T23:14:00.000Z', mm: 6 };
     const faire = (b: BilanSol) => plan({ type: 'mercredi', date: '2027-06-16', heure: '07:00', plansDeLaSemaine: [plan()], bilan: b });

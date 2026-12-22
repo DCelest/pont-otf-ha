@@ -70,6 +70,17 @@ export function departsReels(lus: ProgrammesLus[] | undefined, programme: string
 const iso = (t: number) => new Date(t).toISOString();
 const minutes = (ms: number) => Math.round(ms / 60_000);
 
+/**
+ * Lot 28 : depuis quand la vanne est ouverte à la fin de la lecture (instant ISO) ; `null` : fermée, ou état inconnu.
+ * Un état figé (liaison perdue) compte aussi comme ouvert : c'est dit, le maraîcher vérifie.
+ */
+export function ouverteDepuis(etats: EtatHa[] | undefined, finLecture: number): string | null {
+  const lus = (etats ?? []).filter((x) => Date.parse(x.instant) <= finLecture);
+  let depuis: string | null = null;
+  for (let i = lus.length - 1; i >= 0 && ETATS_OUVERTS.has(lus[i]!.etat); i -= 1) depuis = lus[i]!.instant;
+  return depuis;
+}
+
 export type EntreeArrosages = {
   /** États de la vanne dans la fenêtre, triés ; `undefined` : la vanne n'est pas dans l'historique lu. */
   etats: EtatHa[] | undefined;

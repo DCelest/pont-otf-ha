@@ -235,6 +235,16 @@ describe('package HA du plan de la semaine', () => {
     expect(pv.detail).toContain('ligne_heures');
   });
 
+  it('lot 28 : programmateur en attente (Bluetooth) dit en tête de la proposition, comme à l\'envoi ; les conditions d\'envoi ne changent pas', () => {
+    const v = (x: Objet) => Object.assign({}, ...(x.sequence as Objet[]).map((o) => o.variables ?? {})) as Record<string, string>;
+    const p = v(modele.script.ferme_plan_proposer!);
+    expect(p.ligne_attente).toContain("is_state_attr(c, 'pending_push', true)");
+    expect(p.ligne_attente).toContain("elif not is_state_attr(c, 'pending_push', false)");
+    expect(p.texte_court).toContain('l=[ligne_attente, ligne_meteo');
+    expect(p.detail).toContain('ligne_attente');
+    expect(v(modele.script.ferme_plan_envoyer!).controles).toContain("{% elif not is_state_attr(capteur, 'pending_push', false) %}{% set motif = 'un changement attend déjà dans Solem, pas encore reçu");
+  });
+
   describe('lot 27d : envoi complet des jours choisis par le pont', () => {
     const variables = (x: Objet) => Object.assign({}, ...(x.sequence as Objet[]).map((o) => o.variables ?? {})) as Record<string, string>;
     const p = variables(modele.script.ferme_plan_proposer!);

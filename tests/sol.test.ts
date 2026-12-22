@@ -6,7 +6,7 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { preparerPlanDetail } from '../src/plan/commande.ts';
 import { sujetPermis, lireEnvironnement } from '../src/publication/sujets.ts';
-import { arrosagesDesJours, departsReels, instantParis } from '../src/sol/arrosages.ts';
+import { arrosagesDesJours, departsReels, instantParis, ouverteDepuis } from '../src/sol/arrosages.ts';
 import { calculerBilanSol, jeuDuSol, type EntreeBilan } from '../src/sol/calcul.ts';
 import { commandeBilan, lignesBilan, preparerBilanSol, retenirBilanPublie } from '../src/sol/commande.ts';
 import { reserveUtile, validerSol, type ConfigSol } from '../src/sol/config.ts';
@@ -630,6 +630,13 @@ describe('jour du calcul et départs réels dans les arrosages (lot 27c-bis)', (
     expect(b.alertes.some((a) => a.startsWith('Pour information : départs réels de Solem pas lus') && !a.includes(`${capteur} « ${champ2.programme} »`))).toBe(true);
     const etat = JSON.parse(messagesBilan(lireEnvironnement('dev'), b).etats.find((m) => m.sujet.includes('exemple_serre_1'))!.charge) as Record<string, unknown>;
     expect(etat.arrosage_du_jour_mm).toBe(7);
+  });
+  it('lot 28 : vanne encore ouverte à la fin de la lecture, depuis son premier état ouvert ; fermée, indisponible ou pas lue : rien', () => {
+    const e = (etat: string, h: string) => ({ etat, instant: `2027-06-13T${h}:00.000Z` });
+    const fin = Date.parse('2027-06-13T05:00:00Z');
+    expect(ouverteDepuis([e('closed', '01:00'), e('opening', '04:40'), e('open', '04:41')], fin)).toBe('2027-06-13T04:40:00.000Z');
+    expect(ouverteDepuis([e('open', '04:40'), e('closed', '05:10')], fin)).toBe('2027-06-13T04:40:00.000Z');
+    for (const l of [[e('open', '04:00'), e('closed', '04:40')], [e('open', '04:00'), e('unavailable', '04:40')], [], undefined]) expect(ouverteDepuis(l, fin)).toBeNull();
   });
   it('jour du calcul pas commencé (date de dev à venir) : rien lu de plus, pas d\'eau du jour', async () => {
     const d = racine();

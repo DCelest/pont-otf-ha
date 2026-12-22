@@ -33,7 +33,7 @@ Un appel par programme : jours de la semaine, heure de départ, durée de toutes
 Un seul doute **retient toute la chaîne** (jour ou nuit), car les heures se suivent ; l'autre chaîne peut partir. Un programmateur inactif ou un programme désactivé à la main est sauté sans retenir les autres.
 **Filtre** : citer **toutes** les stations d'un programme, sinon il ne part pas. Un programme écarté garde ses anciens jours et heures : il peut arroser en même temps que les autres. Le message le dit.
 **Après**, Home Assistant relit Solem toutes les 20 s, 10 min au plus. Tout est identique et reçu : « Relu dans Solem : identique ». Sinon : « À VÉRIFIER », avec ce qui diffère et le nom de la sauvegarde. Rien n'est renvoyé tout seul. Si un appel échoue, le reste de sa chaîne ne part pas.
-Un programmateur en Bluetooth seul (sans passerelle) peut rester « en attente » : sa chaîne est alors toujours retenue.
+Un programmateur en Bluetooth seul (sans passerelle) peut rester « en attente » : sa chaîne est alors toujours retenue. La notification le dit dès la proposition, en première ligne : « … EN ATTENTE ». Aller à côté du programmateur avec l'appli Solem, vérifier que le changement est passé, puis recalculer.
 
 ### Premier envoi réel d'un programme complet
 Une semaine à blanc d'abord. Puis, un jour où l'on est sur place et où le programme choisi doit arroser bientôt :
