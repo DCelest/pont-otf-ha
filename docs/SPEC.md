@@ -91,6 +91,14 @@ Une planche OTF non rattachée n'est jamais ignorée en silence : si son jardin 
 - seul un emplacement illisible arrête la lecture.
 Une culture sur jardin entier **compte dans le Kc de la vanne du jardin**. Les compteurs sont affichés par `otf:verifier` ; à l'étape 5 ils iront dans un capteur d'alerte, jamais ignorés en silence.
 
+## 4 bis. Où vivent les réglages (session 9a)
+- **Sans migration** : `config/*.yaml`, et par-dessus `donnees/reglages-<env>.json` (réglages faits dans HA).
+- **Après `npm run reglages -- migrer`** : `donnees/config/<version>/` contient les cinq fichiers, au même format, et `version.json` (quand, qui, quoi) ; `donnees/config/actuelle.json` dit quelle version sert, et pour quelle source OTF (le faux plan ne lit jamais les réglages du vrai, ni l'inverse). `config/` n'est plus lu ; un changement dedans est dit.
+- HA écrit alors dans le fichier. `reglages-<env>.json` ne garde que les groupes incomplets (heures, ordre).
+- Migration et import : config calculée avant et après, comparée ; une différence, une erreur ou un réglage changé entre-temps : rien n'est fait.
+- `donnees/config/` présent mais illisible : pas de calcul, une alerte ; jamais un retour à `config/` sans qu'on le demande.
+- Export : `{ format, version, cree_le, source, config, reglages, bilan }`, un fichier JSON, aucun secret.
+
 ## 5. Kc du jour
 Commande : `npm run kc -- AAAA-MM-JJ` (sans date : aujourd'hui). Elle lit le plan (cache ou lecture), `zones.yaml` (faux plan : `config/zones.exemple.yaml`), `especes.yaml` et `methodes.yaml` (sinon leurs exemples), affiche le Kc de chaque vanne, les lignes « à traiter » et les informations ; elle ne publie rien.
 

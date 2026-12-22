@@ -43,7 +43,7 @@ Quand une étape importante est terminée (fonction livrée, projet mis en pause
 ## Calculs
 - Chaque formule a un test chiffré, et un test par cas piège (planche vide, culture sans Kc connu, ET0 manquante, deux cultures sur une planche, serre).
 - Formules et coefficients viennent d'une source citée (module OTF, moteur commun, FAO-56, CRIIAM). Une valeur inconnue reste **inconnue** (`null`), jamais 0.
-- Tout coefficient propre à la ferme est dans `config/`, jamais en dur dans le code.
+- Tout coefficient propre à la ferme est dans `config/` (ou `donnees/config/` après la migration de la session 9a), jamais en dur dans le code. Lire la config par `cheminConfig`, jamais un chemin écrit à la main.
 
 ## Technique
 - Node 26 LTS installé sur le PC (code compatible Node >=22.19, exigence des dépôts repris), TypeScript strict, `vitest` pour les tests, paquet `mqtt` pour MQTT. Le moins de dépendances possible.

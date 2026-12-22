@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { chargerPlan } from '../otf/charger.ts';
+import { dossierActif } from '../reglages/depot.ts';
 import { isValidDateKey } from '../repris/dates.ts';
 import { ErreurZones, estObjet, jardinsDuPlan, lireYaml } from '../zones/commun.ts';
 import type { Appel } from '../zones/commandes.ts';
@@ -19,11 +20,15 @@ export function aujourdhui(maintenant = new Date()): string {
 }
 
 /**
- * Fichier de config : l'option, sinon le vrai fichier (plan réel seulement), sinon le modèle suivi.
+ * Fichier de config : l'option, sinon la version en cours de donnees/config/ (migration faite, session 9a), sinon le vrai
+ * fichier (plan réel seulement), sinon le modèle suivi.
  * Avec le faux plan, toujours le modèle : le vrai fichier décrit la vraie ferme.
  */
 export function cheminConfig(racine: string, option: string | undefined, nom: string, source: 'faux' | 'vrai'): string {
   if (option) return path.resolve(racine, option);
+  const depot = dossierActif(racine, source);
+  // Fichier absent de donnees/config/ : la lecture échoue et le dit, jamais config/ à sa place.
+  if (depot) return path.join(depot, `${nom}.yaml`);
   const vrai = path.join(racine, 'config', `${nom}.yaml`);
   if (source === 'vrai' && existsSync(vrai)) return vrai;
   return path.join(racine, 'config', `${nom}.exemple.yaml`);

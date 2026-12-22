@@ -56,16 +56,19 @@ const OUVERTURE_DEFAUT_MIN = 240;
 const SELON_FICHIER = 'fichier';
 const RELIT = 'le bilan du sol relit aussi ses derniers jours avec ce réglage';
 
-/** `solem` : le fichier seul, déjà vérifié. */
-export function definitions(solem: Solem, zones: Zones): Definition[] {
-  return toutes(solem, zones).filter((d, _i, l) => l.filter((x) => x.id === d.id).length === 1);
+/**
+ * `solem` : le fichier seul, déjà vérifié. `depot` : réglages rangés dans donnees/config/ (session 9a) ; le fichier y est la
+ * seule valeur, celle que HA change.
+ */
+export function definitions(solem: Solem, zones: Zones, depot = false): Definition[] {
+  return toutes(solem, zones, depot).filter((d, _i, l) => l.filter((x) => x.id === d.id).length === 1);
 }
 /** Deux noms qui donnent le même identifiant : aucun des deux n'est montré, et c'est dit (jamais l'un à la place de l'autre). */
 export function nonMontres(solem: Solem, zones: Zones): string[] {
   return toutes(solem, zones).filter((d, _i, l) => l.filter((x) => x.id === d.id).length > 1).map((d) => d.nom);
 }
 
-function toutes(solem: Solem, zones: Zones): Definition[] {
+function toutes(solem: Solem, zones: Zones, depot = false): Definition[] {
   const sortie: Definition[] = [];
   const e = solem.enchainement;
   const pont = solem.choix_jours === 'pont';
@@ -127,9 +130,12 @@ function toutes(solem: Solem, zones: Zones): Definition[] {
   for (const p of solem.programmes) {
     const siennes = p.stations.map((s) => s.vanne).filter((x) => jardins.some((v) => v.entite === x));
     if (!siennes.length || (pont && !enChaine.has(cle(p)) && !p.observation_seulement)) continue;
+    // Une seule valeur : le type de ses vannes, s'il est commun. Vannes différentes : dit, et choisir un type les change toutes.
+    const siens = [...new Set(siennes.map((x) => jardins.find((v) => v.entite === x)!.systeme))];
+    const actuel = depot && siens.length === 1 && types.includes(siens[0]!) ? siens[0]! : SELON_FICHIER;
     sortie.push({
-      id: `type_arrosage_${morceau(programmateur(p.interrupteur))}_${morceau(p.programme)}`, genre: 'select', nom: `Type d'arrosage : ${nomProgramme(p)}`, icone: 'mdi:sprinkler', fichier: SELON_FICHIER, note: RELIT,
-      options: [{ valeur: SELON_FICHIER, libelle: 'Selon le fichier' }, ...types.map((s) => ({ valeur: s, libelle: s }))],
+      id: `type_arrosage_${morceau(programmateur(p.interrupteur))}_${morceau(p.programme)}`, genre: 'select', nom: `Type d'arrosage : ${nomProgramme(p)}`, icone: 'mdi:sprinkler', fichier: actuel, note: RELIT,
+      options: [...(actuel === SELON_FICHIER ? [{ valeur: SELON_FICHIER, libelle: depot ? 'Selon chaque vanne' : 'Selon le fichier' }] : []), ...types.map((s) => ({ valeur: s, libelle: s }))],
       poser: (c, v) => { if (v !== SELON_FICHIER) for (const x of c.zones.vannes) if (siennes.includes(x.entite)) x.systeme = v as string; },
     });
   }

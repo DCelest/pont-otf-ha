@@ -1,5 +1,16 @@
 # Notes de version
 
+## 0.12.0 (décembre 2026) : les réglages peuvent vivre dans donnees/config/, avec des versions
+- **Rien ne change sans rien faire** : tant que `npm run reglages -- migrer` n'est pas lancé, `config/` et les réglages de Home Assistant servent comme en 0.11.0.
+- **Migration à la demande** : copie `config/*.yaml` dans `donnees/config/`, y pose les réglages faits dans HA, calcule la config avant et après, et s'arrête à la première différence. Les fichiers de `config/` ne sont ni modifiés ni effacés ; ensuite ils ne sont plus lus, et un changement dedans est signalé.
+- **Après la migration, une seule valeur par réglage** : une entité HA change le fichier lui-même. Chaque changement crée une version (les 50 dernières, plus la première). Le même réglage changé plusieurs fois en 10 minutes : une seule version.
+- Le bouton « Revenir au fichier » devient alors « Annuler le dernier changement » : même entité, le tableau de bord marche sans modification (il affiche encore l'ancien nom).
+- **Export** : un seul fichier, réglages et journal du sol, refusé s'il contient un mot de passe. **Import**, et **extraction** des YAML pour revenir à `config/`.
+- Une fois, au premier plan après la migration, « Réglages changés » peut dire « Type d'arrosage : Selon le fichier → … » : c'est le nouveau libellé, pas un changement.
+- Rien ne change dans le calcul ni dans l'envoi à Solem. Aucun port ouvert.
+- **Avant de revenir à une version plus ancienne** : `quitter` d'abord (`MISE-EN-SERVICE.md`, § P), sinon les réglages de HA, interdictions comprises, ne comptent plus.
+- **Jamais essayé dans un vrai Home Assistant ni sur le NAS.** Relu.
+
 ## 0.11.0 (décembre 2026) : levée, type d'arrosage et engrais verts réglables
 - **Durée de la micro-aspersion après un semis direct : 14 jours par défaut** (21 avant), réglable dans `config/zones.yaml` (`jours`) et dans Home Assistant (« Levée des semis directs : durée »).
 - **Type d'arrosage par programme, dans Home Assistant** : « Selon le fichier », aspersion, micro-aspersion, pendulaires, goutte-à-goutte, serres comprises. Par vanne : `systeme` dans le fichier, comme avant.

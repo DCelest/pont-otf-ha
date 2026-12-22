@@ -4,6 +4,8 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { chargerPlan } from '../otf/charger.ts';
 import { ErreurOtf } from '../otf/erreurs.ts';
+import { lireSource } from '../otf/source.ts';
+import { dossierActif } from '../reglages/depot.ts';
 import { construireBrouillon, ecrireSansEcraser } from './brouillon.ts';
 import { ErreurZones, cheminListeVannes, estObjet, jardinsDuPlan, lireYaml } from './commun.ts';
 import { lireListeVannes } from './liste-vannes.ts';
@@ -50,7 +52,8 @@ export async function commandeValider(appel: Appel): Promise<number> {
     args: appel.args,
     options: { vannes: { type: 'string' }, fichier: { type: 'string' }, relire: { type: 'boolean' } },
   });
-  const fichier = path.resolve(appel.racine, values.fichier ?? path.join('config', 'zones.yaml'));
+  const depot = values.fichier ? null : dossierActif(appel.racine, lireSource(appel.env.SOURCE_OTF));
+  const fichier = path.resolve(appel.racine, values.fichier ?? path.join(depot ?? 'config', 'zones.yaml'));
   if (!existsSync(fichier)) throw new ErreurZones(`${fichier} n'existe pas : lancer d'abord zones:brouillon.`);
   const zones = lireYaml(fichier).toJS() as unknown;
   const { liste, plan, source } = await preparer(appel, values);

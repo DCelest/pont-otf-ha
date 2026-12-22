@@ -138,5 +138,22 @@ Une seule requête de lecture (`GET /api/`, avec le jeton) ; rien n'est écrit, 
 
 Réponses : « Home Assistant répond (200) et accepte le jeton » = tout va bien. « refuse le jeton (401) » : recréer le jeton, une seule ligne `HA_JETON`. « injoignable : connexion refusée (ECONNREFUSED) » : port ou HA arrêté. « nom de machine introuvable (ENOTFOUND) » : adresse mal écrite. « HA_JETON est entre guillemets » : retirer les guillemets.
 
+## P. Ranger les réglages dans donnees/config/ (0.12.0, facultatif)
+Pas nécessaire aujourd'hui : cela prépare la page « Réglages ». Sans cette commande, rien ne change. Attendre la fin de la semaine à blanc.
+Sur le NAS : terminal du conteneur `pont-otf-ha` (§ O), commande `node src/reglages/reglages-cli.ts` suivie d'un mot. Sur le PC : `npm run reglages -- ` suivi du mot. Ne pas toucher aux réglages dans HA pendant la commande.
+
+| Mot | Effet |
+| --- | --- |
+| `exporter` | écrit `donnees/exports/reglages-….json` (réglages et journal du sol, sans mot de passe) ; marche aussi avant la migration |
+| `migrer --a-blanc` | montre ce qui serait fait, n'écrit rien |
+| `migrer` | `donnees/config/` sert à la place de `config/` ; redémarrer ensuite le conteneur |
+| `versions` | liste les versions, qui a changé quoi |
+| `revenir` ou `revenir 12` | reprend la version d'avant, ou la 12 ; rien n'est effacé |
+| `importer <fichier>` | remplace **tous** les réglages par ceux d'un export, et dit ce qui change, interdictions d'abord (essayer avant avec `--a-blanc`) |
+| `extraire <fichier>` | écrit les YAML d'un export, à remettre dans `config/` |
+| `quitter` | revient à `config/` et aux réglages de HA d'avant la migration ; **ceux changés depuis ne comptent plus**, interdictions comprises |
+
+**Avant de remettre une image plus ancienne que la 0.12.0 : `quitter` d'abord.**
+
 ## Sauvegarde
 Sauvegarder le dossier `pont-otf-ha` du partage Docker : `config/`, `donnees/` et `.env` (qui contient des secrets).

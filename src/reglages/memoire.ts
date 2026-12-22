@@ -33,19 +33,24 @@ export const fichierReglages = (racine: string, env: NomEnv) => path.join(racine
 
 const estValeur = (v: unknown): v is Valeur => typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v));
 
+export const estMemoire = (m: unknown): m is Memoire => estObjet(m) && m.version === 1 && estObjet(m.valeurs) && estObjet(m.complets)
+  && Object.values(m.valeurs).every((e) => estObjet(e) && estValeur(e.valeur) && typeof e.le === 'string' && (e.fichier === null || estValeur(e.fichier)))
+  && Object.values(m.complets).every((g) => estObjet(g) && Object.values(g).every(estValeur));
+
+/** Le bouton de HA qui efface les réglages (fichiers) ou annule le dernier (donnees/config/). */
+export const nomRevenir = (depot: boolean) => (depot ? 'Annuler le dernier changement' : 'Revenir au fichier');
+
 /** Absent : aucun réglage. Illisible ou de forme inconnue : `ReglagesAbimes`. */
-export function lireMemoire(racine: string, env: NomEnv): Memoire {
+export function lireMemoire(racine: string, env: NomEnv, depot = false): Memoire {
   const fichier = fichierReglages(racine, env);
   if (!existsSync(fichier)) return memoireVide();
   try {
     const m = JSON.parse(readFileSync(fichier, 'utf8')) as unknown;
-    if (estObjet(m) && m.version === 1 && estObjet(m.valeurs) && estObjet(m.complets)
-      && Object.values(m.valeurs).every((e) => estObjet(e) && estValeur(e.valeur) && typeof e.le === 'string' && (e.fichier === null || estValeur(e.fichier)))
-      && Object.values(m.complets).every((g) => estObjet(g) && Object.values(g).every(estValeur))) return m as Memoire;
+    if (estMemoire(m)) return m;
   } catch {
     // dit plus bas
   }
-  throw new ReglagesAbimes(`donnees/${path.basename(fichier)} est abîmé : une interdiction d'arroser était peut-être dedans, donc pas de plan. Toucher « Revenir au fichier » dans Home Assistant, puis refaire les réglages.`);
+  throw new ReglagesAbimes(`donnees/${path.basename(fichier)} est abîmé : une interdiction d'arroser était peut-être dedans, donc pas de plan. Toucher « ${nomRevenir(depot)} » dans Home Assistant, puis refaire les réglages.`);
 }
 
 /** Écriture atomique. Lève une erreur si donnees/ refuse : l'appelant doit alors refuser le réglage. */
@@ -56,10 +61,12 @@ export function ecrireMemoire(racine: string, env: NomEnv, m: Memoire): void {
   renameSync(`${fichier}.tmp`, fichier);
 }
 
+/** Où `mettreDeCote` les range. */
+export const fichierDeCote = (racine: string, env: NomEnv, maintenant: Date) => fichierReglages(racine, env).replace(/\.json$/, `.avant-${maintenant.toISOString().replace(/[:.]/g, '-')}.json`);
 /** « Revenir au fichier » : les réglages (même abîmés) sont mis de côté, pas effacés. */
 export function mettreDeCote(racine: string, env: NomEnv, maintenant: Date): void {
   const fichier = fichierReglages(racine, env);
-  if (existsSync(fichier)) renameSync(fichier, fichier.replace(/\.json$/, `.avant-${maintenant.toISOString().replace(/[:.]/g, '-')}.json`));
+  if (existsSync(fichier)) renameSync(fichier, fichierDeCote(racine, env, maintenant));
 }
 
 const deGroupe = (defs: Definition[], g: Groupe) => defs.filter((d) => d.groupe === g);
@@ -109,6 +116,22 @@ function controler(c: Cible, chaine: boolean): ReturnType<typeof validerSolem> {
   return v.solem && chaine && !v.solem.enchainement ? { ...v, solem: null, erreurs: v.avertissements.filter((a) => a.startsWith('Enchaînement')) } : v;
 }
 const aUneChaine = (c: Cible) => validerSolem(c.solem, c.zones.vannes.map((x) => x.entite)).solem?.enchainement != null;
+
+/**
+ * Session 9a, une seule valeur par réglage : ce qui compte est posé dans la config elle-même (`cible`), et la mémoire ne garde
+ * (`reste`) que les groupes en cours de changement, qui ne vont pas encore ensemble.
+ */
+export function verser(m: Memoire, defs: Definition[], base: Cible): { cible: Cible; reste: Memoire; changes: Array<{ id: string; texte: string }> } {
+  const valeurs = retenus(m, defs);
+  const changes = defs.flatMap((d) => (valeurs.has(d.id) && valeurs.get(d.id) !== d.fichier ? [{ id: d.id, texte: `${d.nom} : ${lisible(d, d.fichier)} → ${lisible(d, valeurs.get(d.id)!)}` }] : []));
+  const reste = memoireVide();
+  for (const g of Object.keys(m.complets) as Groupe[]) {
+    if (ordreDepasse(m, defs, g)) continue;
+    reste.complets[g] = {};
+    for (const d of deGroupe(defs, g)) if (m.valeurs[d.id]) reste.valeurs[d.id] = { ...m.valeurs[d.id]!, fichier: valeurs.get(d.id) ?? d.fichier };
+  }
+  return { cible: poser(base, defs, valeurs), reste, changes };
+}
 
 export type Reception = { memoire: Memoire; /** Pourquoi c'est refusé ; `null` : accepté. */ refus: string | null; incomplet: boolean };
 
@@ -185,10 +208,10 @@ function texteInterdictions(solem: Solem, attente: string[]): string {
 }
 
 /** Fichier, puis réglages de HA par-dessus, puis contrôle complet. Une erreur : pas de plan, jamais une valeur devinée. */
-export function appliquerReglages(m: Memoire, solemBrut: unknown, zones: Zones): Application {
+export function appliquerReglages(m: Memoire, solemBrut: unknown, zones: Zones, depot = false): Application {
   const seul = validerSolem(solemBrut, zones.vannes.map((v) => v.entite));
   if (!seul.solem) return { ...seul, zones, alertes: [], definitions: [], interdictions: null, effectifs: [] };
-  const defs = definitions(seul.solem, zones);
+  const defs = definitions(seul.solem, zones, depot);
   const enVigueur = retenus(m, defs);
   const cible = poser({ solem: solemBrut as Record<string, unknown>, zones }, defs, enVigueur);
   const v = controler(cible, seul.solem.enchainement !== null);
@@ -210,7 +233,7 @@ export function appliquerReglages(m: Memoire, solemBrut: unknown, zones: Zones):
   }
   const orphelins = Object.keys(m.valeurs).filter((id) => !defs.some((d) => d.id === id) && !/^ordre_(jour|nuit)_/.test(id));
   if (orphelins.length) alertes.push(`Réglages de Home Assistant sans objet dans la config, ignorés : ${orphelins.join(', ')}.`);
-  const erreurs = v.erreurs.map((x) => `avec les réglages de Home Assistant (« Revenir au fichier » les efface), ${x}`);
+  const erreurs = v.erreurs.map((x) => `avec les réglages de Home Assistant (« ${nomRevenir(depot)} » les efface), ${x}`);
   const effectifs = defs.map((d) => ({ id: d.id, nom: d.nom, valeur: lisible(d, enVigueur.get(d.id) ?? d.fichier) }));
   const attente = m.complets.heures ? deGroupe(defs, 'heures').filter((d) => valeurMontree(m, defs, d) !== (enVigueur.get(d.id) ?? d.fichier)).map((d) => `${d.nom} ${lisible(d, valeurMontree(m, defs, d))}`) : [];
   return { solem: v.solem, zones: cible.zones, erreurs, avertissements: v.avertissements, alertes, definitions: defs, interdictions: v.solem ? texteInterdictions(v.solem, attente) : null, effectifs };

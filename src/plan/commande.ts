@@ -23,6 +23,7 @@ import { lireYaml } from '../zones/commun.ts';
 import { calculerPlan, lundiDe, planEnErreur, typeDuJour, type OrigineCalcul, type PlanSemaine, type TypePlan } from './calcul.ts';
 import { discoveryPlanCommune, etatSansPlan, EXPIRE_PLAN_S, messagesPlan } from './messages.ts';
 import { alertesPlage } from './plage.ts';
+import { configPresente, dossierActif } from '../reglages/depot.ts';
 import { appliquerReglages, lireMemoire, reglagesChanges, type ReglageEffectif } from '../reglages/memoire.ts';
 import { capteurReglages } from '../reglages/gestion.ts';
 import { lignesBilan, preparerBilanSol, retenirBilanPublie, type DemandeBilan, type EntreesBilan } from '../sol/commande.ts';
@@ -245,8 +246,8 @@ export async function preparerPlanDetail(d: DemandePlan): Promise<{ plan: PlanSe
     const prodReelle = environnement.nom === 'prod' && source === 'vrai';
     if (prodReelle) {
       if (!d.env.OTF_SAISON) throw new Error('OTF_SAISON est vide dans .env.');
-      for (const n of ['zones', 'especes', 'solem']) {
-        if (!existsSync(path.join(d.racine, 'config', `${n}.yaml`))) throw new Error(`config/${n}.yaml manque : pas de plan.`);
+      for (const n of ['zones', 'especes', 'solem'] as const) {
+        if (!configPresente(d.racine, n, source)) throw new Error(`config/${n}.yaml manque : pas de plan.`);
       }
     }
 
@@ -266,7 +267,8 @@ export async function preparerPlanDetail(d: DemandePlan): Promise<{ plan: PlanSe
     const nomSolem = path.relative(d.racine, fichierSolem).replaceAll('\\', '/');
     if (!existsSync(fichierSolem)) throw new Error(`${nomSolem} manque : pas de plan.`);
     // Lot 29 : les réglages faits dans HA, par-dessus les fichiers. Abîmés : pas de plan.
-    const v = appliquerReglages(lireMemoire(d.racine, environnement.nom), lireYaml(fichierSolem).toJS(), config.zones);
+    const depot = dossierActif(d.racine, source) !== null;
+    const v = appliquerReglages(lireMemoire(d.racine, environnement.nom, depot), lireYaml(fichierSolem).toJS(), config.zones, depot);
     lu.solem = v.solem;
     lu.zones = v.zones;
     // La levée, le type d'arrosage et les engrais verts réglés dans HA changent aussi le calcul de chaque jour.

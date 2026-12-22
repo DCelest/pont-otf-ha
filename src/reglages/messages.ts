@@ -3,7 +3,7 @@
 import { discovery, APPAREIL_MODELE, type Message } from '../publication/messages.ts';
 import { sujetDiscoveryReglage, sujetEcouteReglages, sujetReglage, sujetReglageSet, sujetReglages, type Environnement, type GenreEntite } from '../publication/sujets.ts';
 import { etatMqtt, lisible, type Definition } from './definitions.ts';
-import { valeurMontree, type Memoire } from './memoire.ts';
+import { nomRevenir, valeurMontree, type Memoire } from './memoire.ts';
 
 export const ID_REVENIR = 'revenir_au_fichier';
 
@@ -26,8 +26,8 @@ export function discoveryReglage(env: Environnement, d: Definition): Message {
   return { sujet: sujetDiscoveryReglage(env, d.genre, d.id), charge: JSON.stringify(config), retain: true };
 }
 
-export function discoveryRevenir(env: Environnement): Message {
-  return { sujet: sujetDiscoveryReglage(env, 'button', ID_REVENIR), charge: JSON.stringify({ ...commun(env, ID_REVENIR, 'button', 'Revenir au fichier (tous les réglages)', 'mdi:file-undo-outline'), payload_press: 'PRESS' }), retain: true };
+export function discoveryRevenir(env: Environnement, depot = false): Message {
+  return { sujet: sujetDiscoveryReglage(env, 'button', ID_REVENIR), charge: JSON.stringify({ ...commun(env, ID_REVENIR, 'button', depot ? `${nomRevenir(true)} des réglages` : 'Revenir au fichier (tous les réglages)', 'mdi:file-undo-outline'), payload_press: 'PRESS' }), retain: true };
 }
 
 export const discoveryReglages = (env: Environnement): Message =>

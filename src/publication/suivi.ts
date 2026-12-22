@@ -31,6 +31,13 @@ export type Bilan = {
   erreur: string | null;
 };
 
+/** Un secret (ou l'adresse de HA) de .env est-il dans ce texte ? (Un export doit pouvoir sortir de la machine.) */
+export const contientSecret = (texte: string, env: Record<string, string | undefined>): boolean =>
+  ['OTF_API_TOKEN', 'MQTT_MOT_DE_PASSE', 'HA_JETON', 'MQTT_URL', 'HA_URL'].some((n) => {
+    const s = (env[n] ?? '').trim();
+    return s.length >= 4 && (texte.includes(s) || texte.includes(JSON.stringify(s).slice(1, -1)));
+  });
+
 const SECRETS = ['OTF_API_TOKEN', 'MQTT_MOT_DE_PASSE', 'HA_JETON', 'MQTT_URL', 'HA_URL'];
 
 /** Retire d'un texte les secrets de .env, les adresses du broker et de HA, et toute adresse IP. */

@@ -5,7 +5,7 @@
 // les seuls appels à HA sont les GET de l'historique (liste blanche, src/sol/historique-ha.ts).
 // Lot 27c-bis : le jour du calcul est lu aussi, de minuit à maintenant (jamais écrit dans le journal), et les départs
 // viennent des programmes réels de Solem quand HA les montre, sinon de config/solem.yaml.
-import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ResultatKc, VanneZones, Zones } from '../kc/calcul.ts';
@@ -23,6 +23,7 @@ import { lireYaml } from '../zones/commun.ts';
 import { intensiteDeCeJour } from '../zones/intensite.ts';
 import { arrosagesDesJours, departsReels, ouverteDepuis, type ArrosagesJour } from './arrosages.ts';
 import { bilanEnErreur, calculerBilanSol, jeuDuSol, type BilanSol } from './calcul.ts';
+import { configPresente } from '../reglages/depot.ts';
 import { validerSol } from './config.ts';
 import { lireHistorique, lireProgrammes, lireSourceHistorique, type ProgrammesLus, type RequeteHa } from './historique-ha.ts';
 import { ajouterAuJournal, fusionner, lireDebutSuivi, lireJour, retenirDebutSuivi, type JourJournal, type Sources, type VanneJournal } from './journal.ts';
@@ -73,8 +74,7 @@ export async function preparerBilanSol(d: DemandeBilan): Promise<BilanSol> {
     const { zones, kcDuJour } = d.entrees;
     if (!zones || !kcDuJour) throw new Error(d.entrees.erreur ?? 'plan OTF ou config/zones.yaml non lus.');
     // Avec le vrai plan, jamais le modèle inventé : config/sol.yaml est obligatoire.
-    const vrai = path.join(d.racine, 'config', 'sol.yaml');
-    if (sourceOtf === 'vrai' && !existsSync(vrai)) throw new Error('config/sol.yaml manque : pas de bilan du sol.');
+    if (sourceOtf === 'vrai' && !configPresente(d.racine, 'sol', sourceOtf)) throw new Error('config/sol.yaml manque : pas de bilan du sol.');
     const fichierSol = cheminConfig(d.racine, undefined, 'sol', sourceOtf);
     const nomSol = path.relative(d.racine, fichierSol).replaceAll('\\', '/');
     const v = validerSol(lireYaml(fichierSol).toJS());

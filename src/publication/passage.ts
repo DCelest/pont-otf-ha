@@ -1,12 +1,12 @@
 // Un passage du pont : lire OTF, calculer le Kc du jour, préparer les messages. N'envoie rien lui-même.
 // Si OTF ne répond pas, le dernier plan lu (donnees/) est republié et marqué `perime` ; quand la boucle abandonne
 // après ses nouveaux essais, l'état passe à `erreur` (lot 14, AE).
-import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { calculerKc, type ResultatKc, type Zones } from '../kc/calcul.ts';
 import { aujourdhui } from '../kc/commande.ts';
 import { chargerConfigKc } from '../kc/config.ts';
 import type { Especes } from '../kc/especes.ts';
+import { alerteOrigine, configPresente } from '../reglages/depot.ts';
 import { zonesReglees } from '../reglages/gestion.ts';
 import type { RequeteFetch } from '../otf/client.ts';
 import { ErreurOtf } from '../otf/erreurs.ts';
@@ -144,8 +144,8 @@ export async function preparerPassage(d: DemandePassage): Promise<Passage> {
     if (!Number.isInteger(saison)) throw new Error('OTF_SAISON doit être une année, par exemple 2027.');
     etat.saison = saison;
     if (prodReelle) {
-      for (const n of ['zones', 'especes']) {
-        if (!existsSync(path.join(d.racine, 'config', `${n}.yaml`))) throw new Error(`config/${n}.yaml manque : rien n'est calculé.`);
+      for (const n of ['zones', 'especes'] as const) {
+        if (!configPresente(d.racine, n, source)) throw new Error(`config/${n}.yaml manque : rien n'est calculé.`);
       }
     }
 
@@ -164,6 +164,8 @@ export async function preparerPassage(d: DemandePassage): Promise<Passage> {
       const reglees = zonesReglees({ racine: d.racine, environnement: env }, source, config.zones);
       zones = reglees.zones;
       if (reglees.message) informations.push(reglees.message);
+      const origine = alerteOrigine(d.racine, source);
+      if (origine) informations.push(origine);
       especes = config.especes;
       resultat = calculerKc(plan, zones, especes, config.methodes, date);
       // La boucle qui abandonne (plus d'essai) le dit : `erreur`, même si les Kc du dernier plan sont republiés.

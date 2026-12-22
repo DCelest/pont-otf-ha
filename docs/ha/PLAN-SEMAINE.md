@@ -62,7 +62,7 @@ Appareil « Pont OTF », rubrique **Configuration**. Demande **Home Assistant 20
 | Type d'arrosage, par programme (pont 0.11.0) | « Selon le fichier », ou un type dont l'intensité est connue |
 | Levée des semis directs : durée (pont 0.11.0) | 1 à 90 jours, 14 au départ |
 | Arroser les engrais verts (pont 0.11.0) | éteint au départ |
-| **Revenir au fichier** (bouton) | efface **tous** les réglages faits dans HA |
+| **Revenir au fichier** (bouton) | efface **tous** les réglages faits dans HA. Après la migration (0.12.0, `MISE-EN-SERVICE.md` § P) : « Annuler le dernier changement », un seul à la fois |
 
 **Ce que ça fait**
 - La valeur de Home Assistant **passe devant** le fichier. Le pont la garde (`donnees/`), même après un redémarrage.

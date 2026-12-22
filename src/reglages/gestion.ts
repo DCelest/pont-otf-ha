@@ -1,16 +1,18 @@
 // La vie des réglages dans la boucle : recevoir un message de HA, le contrôler, le garder, republier. Rien d'autre :
 // un réglage ne lance aucun calcul, n'envoie rien à Solem et n'appelle aucun service de HA.
 // Au plus une écriture par seconde : les messages arrivés entre-temps sont traités ensemble (automatisation en boucle).
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { parse } from 'yaml';
 import { cheminConfig } from '../kc/commande.ts';
 import type { Zones } from '../kc/calcul.ts';
 import { lireSource, type Source } from '../otf/source.ts';
 import type { Message } from '../publication/messages.ts';
 import { sujetDiscoveryReglage, sujetReglage, sujetReglageSet, type Environnement } from '../publication/sujets.ts';
 import { estObjet, lireYaml } from '../zones/commun.ts';
-import { appliquerReglages, ecrireMemoire, lireMemoire, memoireVide, mettreDeCote, recevoir, ReglagesAbimes, type Application, type Memoire } from './memoire.ts';
-import type { Definition, Genre } from './definitions.ts';
+import { alerteOrigine, annuler, dossierActif, dossierDepot, enregistrer, lireActuelle, lireVersion, modifierYaml, versions } from './depot.ts';
+import { appliquerReglages, ecrireMemoire, fichierReglages, lireMemoire, memoireVide, mettreDeCote, nomRevenir, recevoir, ReglagesAbimes, verser, type Application, type Memoire } from './memoire.ts';
+import { lisible, type Definition, type Genre } from './definitions.ts';
 import { discoveryReglage, discoveryReglages, discoveryRevenir, etatReglage, ID_REVENIR, listeReglages, messageReglages, type EtatReglages } from './messages.ts';
 
 export const ECART_ECRITURE_MS = 1000;
@@ -28,7 +30,7 @@ export type Gestion = {
 };
 
 type Contexte = { racine: string; env: Record<string, string | undefined>; environnement: Environnement; maintenant: () => Date; ecrire: (l: string) => void; ecartMs?: number };
-type Lu = { memoire: Memoire | null; application: Application | null; base: { solem: Record<string, unknown>; zones: Zones } | null; erreur: string | null };
+type Lu = { memoire: Memoire | null; application: Application | null; base: { solem: Record<string, unknown>; zones: Zones } | null; erreur: string | null; /** Réglages rangés dans donnees/config/ (session 9a). */ depot: boolean };
 
 const fichierPublies = (c: Pick<Contexte, 'racine' | 'environnement'>) => path.join(c.racine, 'donnees', `reglages-publies-${c.environnement.nom}.json`);
 
@@ -36,8 +38,14 @@ const fichierPublies = (c: Pick<Contexte, 'racine' | 'environnement'>) => path.j
 function lire(c: Pick<Contexte, 'racine' | 'env' | 'environnement'>): Lu {
   let memoire: Memoire | null = null;
   let erreur: string | null = null;
+  let depot = false;
   try {
-    memoire = lireMemoire(c.racine, c.environnement.nom);
+    depot = dossierActif(c.racine, lireSource(c.env.SOURCE_OTF)) !== null;
+  } catch (e) {
+    return { memoire: null, application: null, base: null, erreur: e instanceof Error ? e.message : 'réglages illisibles', depot: existsSync(dossierDepot(c.racine)) };
+  }
+  try {
+    memoire = lireMemoire(c.racine, c.environnement.nom, depot);
   } catch (e) {
     if (!(e instanceof ReglagesAbimes)) throw e;
     erreur = e.message;
@@ -48,11 +56,11 @@ function lire(c: Pick<Contexte, 'racine' | 'env' | 'environnement'>): Lu {
     const zones = lireYaml(cheminConfig(c.racine, undefined, 'zones', source)).toJS() as unknown;
     if (!estObjet(solem) || !estObjet(zones) || !Array.isArray(zones.vannes) || !zones.vannes.every((v) => estObjet(v) && typeof v.entite === 'string')) throw new Error('forme inconnue');
     const base = { solem, zones: zones as unknown as Zones };
-    const application = appliquerReglages(memoire ?? memoireVide(), solem, base.zones);
+    const application = appliquerReglages(memoire ?? memoireVide(), solem, base.zones, depot);
     if (!application.definitions.length && application.erreurs.length) erreur ??= 'config/solem.yaml a des erreurs : aucun réglage possible depuis Home Assistant (voir le plan).';
-    return { memoire, application, base, erreur };
+    return { memoire, application, base, erreur, depot };
   } catch {
-    return { memoire, application: null, base: null, erreur: erreur ?? 'config/solem.yaml ou config/zones.yaml illisible : aucun réglage possible depuis Home Assistant.' };
+    return { memoire, application: null, base: null, depot, erreur: erreur ?? 'config/solem.yaml ou config/zones.yaml illisible : aucun réglage possible depuis Home Assistant.' };
   }
 }
 
@@ -62,9 +70,10 @@ function lire(c: Pick<Contexte, 'racine' | 'env' | 'environnement'>): Lu {
  */
 export function zonesReglees(c: Pick<Contexte, 'racine' | 'environnement'>, source: Source, zones: Zones): { zones: Zones; message: string | null } {
   try {
-    const memoire = lireMemoire(c.racine, c.environnement.nom);
+    const depot = dossierActif(c.racine, source) !== null;
+    const memoire = lireMemoire(c.racine, c.environnement.nom, depot);
     if (!Object.keys(memoire.valeurs).length) return { zones, message: null };
-    const a = appliquerReglages(memoire, lireYaml(cheminConfig(c.racine, undefined, 'solem', source)).toJS() as unknown, zones);
+    const a = appliquerReglages(memoire, lireYaml(cheminConfig(c.racine, undefined, 'solem', source)).toJS() as unknown, zones, depot);
     if (a.definitions.length) return { zones: a.zones, message: null };
   } catch {
     // dit ci-dessous
@@ -72,12 +81,36 @@ export function zonesReglees(c: Pick<Contexte, 'racine' | 'environnement'>, sour
   return { zones, message: 'Réglages faits dans Home Assistant non appliqués au Kc du jour (réglages ou config/solem.yaml illisibles) : ceux des fichiers servent.' };
 }
 
+/** Rangement dans donnees/config/ : les réglages qui ne valent plus ce qu'ils valaient dans la première version (la migration). */
+function changesDepuisLeDebut(c: Pick<Contexte, 'racine'>, lu: Lu): EtatReglages['reglages'] {
+  try {
+    const l = versions(c.racine);
+    const [premiere, actuelle] = [l[0], l.find((v) => v.actuelle)];
+    if (!premiere || !actuelle || !lu.application) return [];
+    const t = lireVersion(c.racine, premiere.nom);
+    const avant = appliquerReglages(memoireVide(), parse(t.solem) as unknown, parse(t.zones) as Zones, true).definitions;
+    return lu.application.definitions.flatMap((d) => {
+      const a = avant.find((x) => x.id === d.id);
+      return a && a.fichier !== d.fichier ? [{ nom: d.nom, valeur: lisible(d, d.fichier), fichier: lisible(a, a.fichier), le: actuelle.le }] : [];
+    });
+  } catch {
+    return []; // Une vieille version abîmée ne gêne que cette liste.
+  }
+}
+
 /** Le capteur « Réglages » : ce que le pont interdit maintenant, et ses alertes. */
-function capteur(env: Environnement, lu: Lu, refus: EtatReglages['dernier_refus']): Message {
-  const liste = lu.memoire ? listeReglages(lu.memoire, lu.application?.definitions ?? []) : null;
-  return messageReglages(env, {
+function capteur(c: Pick<Contexte, 'racine' | 'env' | 'environnement'>, lu: Lu, refus: EtatReglages['dernier_refus']): Message {
+  const enCours = lu.memoire ? listeReglages(lu.memoire, lu.application?.definitions ?? []) : null;
+  const liste = enCours && lu.depot ? [...enCours, ...changesDepuisLeDebut(c, lu).filter((x) => !enCours.some((y) => y.nom === x.nom))] : enCours;
+  let origine: string | null = null;
+  try {
+    origine = alerteOrigine(c.racine, lireSource(c.env.SOURCE_OTF));
+  } catch {
+    // Rangement abîmé : `lu.erreur` le dit déjà.
+  }
+  return messageReglages(c.environnement, {
     nombre: liste?.length ?? null, interdictions: lu.memoire ? (lu.application?.interdictions ?? null) : null, reglages: liste ?? [],
-    alertes: [...(lu.erreur ? [lu.erreur] : []), ...(lu.application?.alertes ?? []), ...(lu.erreur ? [] : (lu.application?.erreurs ?? []))], dernier_refus: refus,
+    alertes: [...(lu.erreur ? [lu.erreur] : []), ...(origine ? [origine] : []), ...(lu.application?.alertes ?? []), ...(lu.erreur ? [] : (lu.application?.erreurs ?? []))], dernier_refus: refus,
   });
 }
 
@@ -86,7 +119,17 @@ function capteur(env: Environnement, lu: Lu, refus: EtatReglages['dernier_refus'
  * Sans cela, une heure changée dans le fichier ferait refuser le nouveau plan, à tort.
  */
 export function capteurReglages(c: Pick<Contexte, 'racine' | 'env' | 'environnement'>): { discovery: Message; etat: Message } {
-  return { discovery: discoveryReglages(c.environnement), etat: capteur(c.environnement, lire(c), null) };
+  return { discovery: discoveryReglages(c.environnement), etat: capteur(c, lire(c), null) };
+}
+
+/** Un réglage accepté, rangé dans donnees/config/ : une version de plus ; un groupe pas encore complet reste en attente à côté. */
+function ranger(c: Pick<Contexte, 'racine' | 'environnement'>, lu: Lu, defs: Definition[], memoire: Memoire, maintenant: Date): void {
+  const { cible, reste, changes } = verser(memoire, defs, lu.base!);
+  if (changes.length) {
+    const t = lireActuelle(c.racine);
+    enregistrer(c.racine, { ...t, solem: modifierYaml(t.solem, cible.solem), zones: modifierYaml(t.zones, cible.zones) }, { qui: 'Home Assistant', quoi: changes.map((x) => x.texte), reglages: changes.map((x) => x.id) }, maintenant);
+  }
+  if (Object.keys(reste.valeurs).length || existsSync(fichierReglages(c.racine, c.environnement.nom))) ecrireMemoire(c.racine, c.environnement.nom, reste);
 }
 
 export function creerGestion(c: Contexte): Gestion {
@@ -103,7 +146,7 @@ export function creerGestion(c: Contexte): Gestion {
     const defs = defsDe(lu);
     // Réglages abîmés : HA garde ce qu'il montrait, l'alerte dit pourquoi.
     const valeurs = lu.memoire ? defs.map((d) => etatReglage(env, lu.memoire!, defs, d)) : [];
-    return [...valeurs, capteur(env, lu, refus)];
+    return [...valeurs, capteur(c, lu, refus)];
   };
 
   /** Les entités d'avant qui n'existent plus sont retirées de HA. Config illisible : on ne retire rien. */
@@ -127,7 +170,20 @@ export function creerGestion(c: Contexte): Gestion {
     }
     return avant.filter((x) => !maintenant.some((y) => y.id === x.id)).flatMap((x) => [sujetDiscoveryReglage(env, x.genre, x.id), sujetReglage(env, x.id)].map((sujet) => ({ sujet, charge: '', retain: true })));
   };
-  const tout = (lu: Lu): Message[] => [...retirees(lu), ...defsDe(lu).map((d) => discoveryReglage(env, d)), discoveryRevenir(env), discoveryReglages(env), ...etats(lu)];
+  const decouvertes = (lu: Lu): Message[] => [...defsDe(lu).map((d) => discoveryReglage(env, d)), discoveryRevenir(env, lu.depot)];
+  const tout = (lu: Lu): Message[] => [...retirees(lu), ...decouvertes(lu), discoveryReglages(env), ...etats(lu)];
+
+  /** Le bouton. Réglages dans config/ : les réglages de HA ne comptent plus. Dans donnees/config/ : le dernier changement est annulé. */
+  function revenir(lu: Lu, maintenant: Date): string {
+    // Réglages en attente ou abîmés : c'est eux, le dernier geste.
+    if (!lu.depot || !lu.memoire || Object.keys(lu.memoire.valeurs).length) {
+      mettreDeCote(c.racine, nom, maintenant);
+      return lu.depot ? `« ${nomRevenir(true)} » : les réglages en attente ne comptent plus (copie gardée dans donnees/).` : '« Revenir au fichier » : les réglages faits dans Home Assistant ne comptent plus (copie gardée dans donnees/).';
+    }
+    const annule = versions(c.racine).find((x) => x.actuelle);
+    const { reprise } = annuler(c.racine, maintenant);
+    return `« ${nomRevenir(true)} » : retour à la version ${reprise} (annulé : ${annule?.quoi.join(' ; ') || 'rien'}).`;
+  }
 
   function traiter(): void {
     minuteur = null;
@@ -141,15 +197,16 @@ export function creerGestion(c: Contexte): Gestion {
     };
     let lu = lire(c);
     let retour = false;
+    const avant = JSON.stringify(decouvertes(lu));
     for (const m of messages) {
       if (m.id === ID_REVENIR) {
         try {
-          mettreDeCote(c.racine, nom, maintenant);
+          const fait = revenir(lu, maintenant);
           refus = null;
           retour = true;
-          c.ecrire('« Revenir au fichier » : les réglages faits dans Home Assistant ne comptent plus (copie gardée dans donnees/).');
-        } catch {
-          refuser('Revenir au fichier', "donnees/ n'est pas modifiable");
+          c.ecrire(fait);
+        } catch (e) {
+          refuser(nomRevenir(lu.depot), lu.depot && e instanceof Error && !('code' in e) ? e.message : "donnees/ n'est pas modifiable");
         }
         lu = lire(c);
         continue;
@@ -171,7 +228,8 @@ export function creerGestion(c: Contexte): Gestion {
         continue;
       }
       try {
-        ecrireMemoire(c.racine, nom, r.memoire);
+        if (lu.depot) ranger(c, lu, defs, r.memoire, maintenant);
+        else ecrireMemoire(c.racine, nom, r.memoire);
       } catch {
         refuser(d.nom, "donnees/ n'est pas modifiable, le réglage serait perdu");
         continue;
@@ -180,7 +238,8 @@ export function creerGestion(c: Contexte): Gestion {
       lu = lire(c);
       c.ecrire(`Réglage reçu de Home Assistant : ${d.nom} = ${m.charge.trim()}${r.incomplet ? ' (incomplet : les derniers réglages complets servent)' : ''}. Il compte au prochain calcul.`);
     }
-    publier?.(retour ? tout(lu) : etats(lu));
+    // Rangé dans donnees/config/, un réglage peut changer les choix d'un autre : HA doit les connaître avant les valeurs.
+    publier?.(retour || (lu.depot && JSON.stringify(decouvertes(lu)) !== avant) ? tout(lu) : etats(lu));
   }
 
   return {
